@@ -21,7 +21,10 @@ describe('adviseSpec', () => {
     for (const spec of EXAMPLE_SPECS) {
       // dev-dashboard is a deliberately dense wall of small labels near the edges:
       // its undeclared captions draw the caption flavour of text-safe-area.
-      const warnings = adviseSpec(spec).filter((w) => !(spec.id === 'dev-dashboard' && w.code === 'text-safe-area'));
+      const isCaption = (w: { code: string; message: string }) => spec.id === 'dev-dashboard' && w.code === 'text-safe-area' && w.message.includes("without role: 'read'");
+      const all = adviseSpec(spec);
+      if (spec.id === 'dev-dashboard') expect(all.some(isCaption), 'dev-dashboard keeps its expected caption advisory').toBe(true);
+      const warnings = all.filter((w) => !isCaption(w));
       expect(warnings, `${spec.id} should produce zero warnings`).toEqual([]);
     }
   });
