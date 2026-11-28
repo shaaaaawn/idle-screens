@@ -916,13 +916,6 @@ function isAtmosphere(layer: LayerSpec): boolean {
   return (s.kind === 'text' || s.kind === 'textBlock') && s.role === 'atmosphere';
 }
 
-/**
- * Every static text box of `spec` (built as `entities`) — `text` entities and
- * `textBlock`s, through rotation and the layer / group transform — as the
- * renderer would place them. The single-instant checks (off-screen, layout,
- * legibility, safe area) read these at the sample time; the overlap check
- * reads them at each key boundary (`textOverlapSamples`).
- */
 /** `text-safe-area` for one layer: the union of its boxes within 5 % of an edge. */
 function safeAreaWarning(li: number, label: string, noun: 'text' | 'caption', boxes: Array<{ x0: number; y0: number; x1: number; y1: number }>, w: number, h: number, asFraction: (b: { x0: number; y0: number; x1: number; y1: number }) => WarningBox): SpecWarning | null {
   if (boxes.length === 0) return null;
@@ -944,6 +937,13 @@ function safeAreaWarning(li: number, label: string, noun: 'text' | 'caption', bo
   };
 }
 
+/**
+ * Every static text box of `spec` (built as `entities`) — `text` entities and
+ * `textBlock`s, through rotation and the layer / group transform — as the
+ * renderer would place them. The single-instant checks (off-screen, layout,
+ * legibility, safe area) read these at the sample time; the overlap check
+ * reads them at each key boundary (`textOverlapSamples`).
+ */
 function staticTextBoxes(spec: SaverSpec, allEntities: Entity[][], hidden: boolean[] | null, w: number, h: number, scale: number, only?: ReadonlySet<number>): TextBoxAt[] {
   const textBoxes: TextBoxAt[] = [];
   for (let li = 0; li < spec.layers.length; li++) {
