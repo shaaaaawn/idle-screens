@@ -645,7 +645,11 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   composited over that background — a glow parked under a caption is
   measured, dust is not; both ratios appear in the message when an additive layer is beneath — a plate-less read reports only the background ratio. `text-safe-area`
   fires when the box (a `list`'s whole extent) lies within **5 %** of any
-  viewport edge, where bezels and overscan hide it. Each is judged at the
+  viewport edge, where bezels and overscan hide it. It also fires, with no declaration,
+  for a `text` / `textBlock` layer that is not `role: 'read'` when one of its
+  lines is **5 or more words** and lies within that 5 % — a caption is a caption
+  whatever it was labelled, and the site's control bar covers the bottom edge.
+  Short labels and `atmosphere` texture stay silent. Each is judged at the
   viewport passed to `adviseSpec` — check the portrait one too. `role` is a
   declaration only: it changes **no pixel anywhere, on any client**, is not
   in the structural signature, and native players ignore it with nothing to

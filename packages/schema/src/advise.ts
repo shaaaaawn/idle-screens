@@ -41,6 +41,8 @@ const READ_LEGIBILITY_FLOOR = 4.5;
 
 /** A `role: 'read'` box closer than this to any edge is in the overscan / bezel zone. */
 const READ_SAFE_AREA = 0.05;
+/** Undeclared text this long is judged as a caption for `text-safe-area`. */
+const CAPTION_MIN_WORDS = 5;
 
 /**
  * Alpha-weighted area (in viewport-areas) that additive `lighter`/`screen`
@@ -886,23 +888,23 @@ export function adviseSpec(
 
     // Safe area: readable text that sits in the outer 5 % of the frame lands
     // in the bezel / overscan zone on a real display.
-    const edges: string[] = [];
-    const x0 = Math.min(...boxes.map((x) => x.x0));
-    const x1 = Math.max(...boxes.map((x) => x.x1));
-    const y0 = Math.min(...boxes.map((x) => x.y0));
-    const y1 = Math.max(...boxes.map((x) => x.y1));
-    if (x0 < w * READ_SAFE_AREA) edges.push('left');
-    if (x1 > w * (1 - READ_SAFE_AREA)) edges.push('right');
-    if (y0 < h * READ_SAFE_AREA) edges.push('top');
-    if (y1 > h * (1 - READ_SAFE_AREA)) edges.push('bottom');
-    if (edges.length > 0) {
-      warnings.push({
-        path: `layers[${b.li}]`,
-        code: 'text-safe-area',
-        message: `${b.label} is declared role: 'read' but its box is within ${READ_SAFE_AREA * 100}% of the ${edges.join(' and ')} edge${edges.length === 1 ? '' : 's'} at ${w}×${h} — displays crop and bezels hide that zone; move it inward`,
-        boxes: [asFraction({ x0, y0, x1, y1 })],
-      });
-    }
+    const warn = safeAreaWarning(b.li, b.label, 'text', boxes, w, h, asFraction);
+    if (warn) warnings.push(warn);
+  }
+
+  // Long text that did not declare `role: 'read'` is still a caption to whoever
+  // is watching: an `atmosphere` line (or a bare textBlock) of 5+ words in the
+  // outer 5 % is cropped by bezels and sits under the viewer's control bar just
+  // the same. Short labels and texture stay silent; a `read` layer is judged above.
+  const captionChecked = new Set<number>();
+  for (const b of textBoxes) {
+    if (captionChecked.has(b.li)) continue;
+    const s = spec.layers[b.li]!.sprite;
+    if ((s.kind !== 'text' && s.kind !== 'textBlock') || s.role === 'read') continue;
+    captionChecked.add(b.li);
+    const long = textBoxes.filter((x) => x.li === b.li && x.str.trim().split(/\s+/).length >= CAPTION_MIN_WORDS);
+    const warn = safeAreaWarning(b.li, b.label, 'caption', long, w, h, asFraction);
+    if (warn) warnings.push(warn);
   }
 
   return warnings;
@@ -921,6 +923,27 @@ function isAtmosphere(layer: LayerSpec): boolean {
  * legibility, safe area) read these at the sample time; the overlap check
  * reads them at each key boundary (`textOverlapSamples`).
  */
+/** `text-safe-area` for one layer: the union of its boxes within 5 % of an edge. */
+function safeAreaWarning(li: number, label: string, noun: 'text' | 'caption', boxes: Array<{ x0: number; y0: number; x1: number; y1: number }>, w: number, h: number, asFraction: (b: { x0: number; y0: number; x1: number; y1: number }) => WarningBox): SpecWarning | null {
+  if (boxes.length === 0) return null;
+  const edges: string[] = [];
+  const x0 = Math.min(...boxes.map((x) => x.x0));
+  const x1 = Math.max(...boxes.map((x) => x.x1));
+  const y0 = Math.min(...boxes.map((x) => x.y0));
+  const y1 = Math.max(...boxes.map((x) => x.y1));
+  if (x0 < w * READ_SAFE_AREA) edges.push('left');
+  if (x1 > w * (1 - READ_SAFE_AREA)) edges.push('right');
+  if (y0 < h * READ_SAFE_AREA) edges.push('top');
+  if (y1 > h * (1 - READ_SAFE_AREA)) edges.push('bottom');
+  if (edges.length === 0) return null;
+  return {
+    path: `layers[${li}]`,
+    code: 'text-safe-area',
+    message: `${label} ${noun === 'caption' ? "is a long line of text without role: 'read'" : "is declared role: 'read'"} but its box is within ${READ_SAFE_AREA * 100}% of the ${edges.join(' and ')} edge${edges.length === 1 ? '' : 's'} at ${w}×${h} — displays crop and bezels hide that zone; move it inward`,
+    boxes: [asFraction({ x0, y0, x1, y1 })],
+  };
+}
+
 function staticTextBoxes(spec: SaverSpec, allEntities: Entity[][], hidden: boolean[] | null, w: number, h: number, scale: number, only?: ReadonlySet<number>): TextBoxAt[] {
   const textBoxes: TextBoxAt[] = [];
   for (let li = 0; li < spec.layers.length; li++) {
