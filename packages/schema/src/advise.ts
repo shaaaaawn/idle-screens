@@ -770,8 +770,9 @@ export function adviseSpec(
   }
 
   // Legibility, for text that declared it must be read (`role: 'read'`).
-  // Everything below is opt-in: a layer without the role is never measured,
-  // so the atmospheric text the examples paint at 2–3:1 stays silent.
+  // Everything below is opt-in: a layer without the role is never measured
+  // for legibility, so the atmospheric text the examples paint at 2–3:1 stays
+  // silent. (Safe area also judges long undeclared text, below.)
   const readFlagged = new Set<number>();
   // Entities per scene structure, for the F160 settle instants (built on demand).
   const settleBuilt = new Map<string, Entity[][]>([[structuralSignature(spec), allEntities]]);
@@ -902,7 +903,12 @@ export function adviseSpec(
     const s = spec.layers[b.li]!.sprite;
     if ((s.kind !== 'text' && s.kind !== 'textBlock') || s.role === 'read') continue;
     captionChecked.add(b.li);
-    const long = textBoxes.filter((x) => x.li === b.li && x.str.trim().split(/\s+/).length >= CAPTION_MIN_WORDS);
+    // A textBlock is judged by its rendered (wrapped, `\n`-split) lines, not its source string.
+    const wordsPerLine = (str: string): number =>
+      s.kind === 'textBlock'
+        ? Math.max(0, ...breakTextBlock(str, (s.maxWidth * scale) / (s.fontSize * scale), textMetricsClassFor(s.font)).map((l) => l.text.trim().split(/\s+/).filter(Boolean).length))
+        : str.trim().split(/\s+/).filter(Boolean).length;
+    const long = textBoxes.filter((x) => x.li === b.li && wordsPerLine(x.str) >= CAPTION_MIN_WORDS);
     const warn = safeAreaWarning(b.li, b.label, 'caption', long, w, h, asFraction);
     if (warn) warnings.push(warn);
   }

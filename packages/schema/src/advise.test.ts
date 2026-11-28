@@ -1183,6 +1183,15 @@ describe('adviseSpec — text-safe-area on long undeclared text', () => {
     expect(safe(line('Now playing', 0.98, 'atmosphere'))).toEqual([]);
     expect(safe(line(long, 0.5, 'atmosphere'))).toEqual([]);
   });
+  it('judges a textBlock by its rendered lines, not its source word count', () => {
+    const block = (text: string, maxWidth: number): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ count: 1, position: { x: 0.05, y: 0.98 }, motion: { type: 'static' }, sprite: { kind: 'textBlock', text, font: 'Georgia', fontSize: 0.02, maxWidth } } as SaverSpec['layers'][number]],
+    });
+    expect(safe(block('one two\nthree four\nfive six', 0.5))).toEqual([]);
+    expect(safe(block(long, 0.9))).toHaveLength(1);
+  });
   it("a role: 'read' line is judged once, by its own message", () => {
     const w = safe(line(long, 0.98, 'read'));
     expect(w).toHaveLength(1);

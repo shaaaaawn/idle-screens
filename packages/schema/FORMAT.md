@@ -649,7 +649,7 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   for a `text` / `textBlock` layer that is not `role: 'read'` when one of its
   lines is **5 or more words** and lies within that 5 % — a caption is a caption
   whatever it was labelled, and the site's control bar covers the bottom edge.
-  Short labels and `atmosphere` texture stay silent. Each is judged at the
+  Short labels stay silent; long `atmosphere` lines are judged as captions. Each is judged at the
   viewport passed to `adviseSpec` — check the portrait one too. `role` is a
   declaration only: it changes **no pixel anywhere, on any client**, is not
   in the structural signature, and native players ignore it with nothing to
@@ -1320,7 +1320,7 @@ stands still.
   `textBlock` sprite): `text-legibility` (WCAG ratio below 4.5:1 against the
   background at the box centre, or the solid chip painted under the whole box,
   or under the brightest additive layer that can sit beneath the line) and `text-safe-area` (the box within 5 % of an edge,
-  with its box in `boxes`). Undeclared text is never measured for either.
+  with its box in `boxes`). Undeclared text is never measured for `text-legibility`; for `text-safe-area` only long (5+ word) lines are, as captions.
   `overlap-seams` catches the trap the other channels are blind to: a layer
   whose entities bury each other (so it was drawn as one shape) but whose paint
   settings make every overlap visible. It is gated to stay off deliberate
