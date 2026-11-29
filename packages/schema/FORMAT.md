@@ -645,7 +645,11 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   composited over that background — a glow parked under a caption is
   measured, dust is not; both ratios appear in the message when an additive layer is beneath — a plate-less read reports only the background ratio. `text-safe-area`
   fires when the box (a `list`'s whole extent) lies within **5 %** of any
-  viewport edge, where bezels and overscan hide it. Each is judged at the
+  viewport edge, where bezels and overscan hide it. It also fires, with no declaration,
+  for a `text` / `textBlock` layer that is not `role: 'read'` when one of its
+  lines is **5 or more words** and lies within that 5 % — a caption is a caption
+  whatever it was labelled, and the site's control bar covers the bottom edge.
+  Short labels stay silent; long `atmosphere` lines are judged as captions. Each is judged at the
   viewport passed to `adviseSpec` — check the portrait one too. `role` is a
   declaration only: it changes **no pixel anywhere, on any client**, is not
   in the structural signature, and native players ignore it with nothing to
@@ -1316,7 +1320,7 @@ stands still.
   `textBlock` sprite): `text-legibility` (WCAG ratio below 4.5:1 against the
   background at the box centre, or the solid chip painted under the whole box,
   or under the brightest additive layer that can sit beneath the line) and `text-safe-area` (the box within 5 % of an edge,
-  with its box in `boxes`). Undeclared text is never measured for either.
+  with its box in `boxes`). Undeclared text is never measured for `text-legibility`; for `text-safe-area` only long (5+ word) lines are, as captions.
   `overlap-seams` catches the trap the other channels are blind to: a layer
   whose entities bury each other (so it was drawn as one shape) but whose paint
   settings make every overlap visible. It is gated to stay off deliberate

@@ -19,7 +19,12 @@ const base: SaverSpec = {
 describe('adviseSpec', () => {
   it('returns zero warnings for all shipped examples', () => {
     for (const spec of EXAMPLE_SPECS) {
-      const warnings = adviseSpec(spec);
+      // dev-dashboard is a deliberately dense wall of small labels near the edges:
+      // its undeclared captions draw the caption flavour of text-safe-area.
+      const isCaption = (w: { code: string; message: string }) => spec.id === 'dev-dashboard' && w.code === 'text-safe-area' && w.message.includes("without role: 'read'");
+      const all = adviseSpec(spec);
+      if (spec.id === 'dev-dashboard') expect(all.some(isCaption), 'dev-dashboard keeps its expected caption advisory').toBe(true);
+      const warnings = all.filter((w) => !isCaption(w));
       expect(warnings, `${spec.id} should produce zero warnings`).toEqual([]);
     }
   });
@@ -477,7 +482,8 @@ describe("adviseSpec — legibility, opt-in by role: 'read' (#59, plan 1e)", () 
       const today = adviseSpec(withRole(spec, undefined));
       expect(adviseSpec(spec), spec.id).toEqual(today);
       expect(adviseSpec(withRole(spec, 'atmosphere')), spec.id).toEqual(today);
-      expect(today.filter((w) => LEGIBILITY_CODES.has(w.code)), spec.id).toEqual([]);
+      // The caption flavour of text-safe-area judges undeclared long text; only the declared one is opt-in.
+      expect(today.filter((w) => LEGIBILITY_CODES.has(w.code) && !w.message.includes("without role: 'read'")), spec.id).toEqual([]);
     }
   });
 
@@ -1160,5 +1166,38 @@ describe('F160 (X969): with no `t`, keyed visibility is judged at its peak, not 
     it('control: an unkeyed glow under the caption still warns', () => {
       expect(codes(withGlow(1, []))).toContain('text-legibility');
     });
+  });
+});
+
+describe('adviseSpec — text-safe-area on long undeclared text', () => {
+  const line = (str: string, y: number, role?: 'atmosphere' | 'read'): SaverSpec => ({
+    ...base,
+    units: 'viewport',
+    layers: [{ count: 1, position: { x: 0.5, y }, motion: { type: 'static' }, sprite: { kind: 'text', strings: [str], font: '19px Georgia', ...(role ? { role } : {}) } }],
+  });
+  const safe = (spec: SaverSpec) => adviseSpec(spec, { width: 1920, height: 1080 }).filter((w) => w.code === 'text-safe-area');
+  const long = 'a square wheel rolls smoothly on a road of arcs';
+
+  it('flags a long atmosphere or role-less line in the outer 5 %', () => {
+    expect(safe(line(long, 0.98, 'atmosphere'))).toHaveLength(1);
+    expect(safe(line(long, 0.02))).toHaveLength(1);
+  });
+  it('stays silent for a short label, a line inside the safe area, and say-so', () => {
+    expect(safe(line('Now playing', 0.98, 'atmosphere'))).toEqual([]);
+    expect(safe(line(long, 0.5, 'atmosphere'))).toEqual([]);
+  });
+  it('judges a textBlock by its rendered lines, not its source word count', () => {
+    const block = (text: string, maxWidth: number): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ count: 1, position: { x: 0.05, y: 0.98 }, motion: { type: 'static' }, sprite: { kind: 'textBlock', text, font: 'Georgia', fontSize: 0.02, maxWidth } } as SaverSpec['layers'][number]],
+    });
+    expect(safe(block('one two\nthree four\nfive six', 0.5))).toEqual([]);
+    expect(safe(block(long, 0.9))).toHaveLength(1);
+  });
+  it("a role: 'read' line is judged once, by its own message", () => {
+    const w = safe(line(long, 0.98, 'read'));
+    expect(w).toHaveLength(1);
+    expect(w[0]!.message).toContain("declared role: 'read'");
   });
 });

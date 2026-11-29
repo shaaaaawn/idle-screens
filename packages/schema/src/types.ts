@@ -617,9 +617,11 @@ export interface TextNumber {
 /**
  * What a text layer is *for* — a declaration, not a pixel. `read` says the
  * words must be readable from across the room and opts the layer into
- * `adviseSpec`'s legibility advisories (`text-legibility`, `text-safe-area`).
+ * `adviseSpec`'s legibility advisories (`text-legibility`, `text-safe-area`);
+ * `text-safe-area` also judges undeclared lines of 5+ words as captions.
  * `atmosphere` says the text is texture (a haiku fading in a corner, dim
- * labels on a wall board): silent on legibility, like absent, and also left
+ * labels on a wall board): silent on legibility, like absent (long lines still
+ * get the `text-safe-area` caption check), and also left
  * out of the layout checks (`text-overlap`, `layout-text-overlap`,
  * `list-length-mismatch`) that still judge undeclared text. Changes no
  * pixel anywhere, on any client; never part of the structural signature.
