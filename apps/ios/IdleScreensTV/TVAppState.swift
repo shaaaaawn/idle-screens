@@ -501,6 +501,12 @@ final class TVAppState {
         historyTask?.cancel()
         historyTask = Task { [weak self] in
             guard let self else { return }
+            // Let a Replay/Shuffle/panel load finish first, so both never ask
+            // for the same `before:` page and append it twice.
+            if let running = self.historyLoad, running.channelId == channelId {
+                _ = await running.task.value
+                guard !Task.isCancelled, self.selectedChannelId == channelId else { return }
+            }
             if older, self.historyEvents.isEmpty || self.atOldestLoadedStop, self.historyHasMore {
                 // First Left fetches a page; reaching its oldest stop fetches
                 // the next, so the past keeps going instead of hitting a wall
@@ -648,6 +654,9 @@ final class TVAppState {
     /// the current mode. Live has no next; its previous is Replay one back.
     func skipScene(forward: Bool) {
         guard let channelId = selectedChannelId else { return }
+        // A new scene while paused gets a full hold on resume, not what was
+        // left of the one before.
+        if modePaused { pausedRemaining = nil }
         switch playMode {
         case .live:
             if !forward { replayFromOneBack() } else if timeline != .live { returnToLive() }
@@ -671,7 +680,9 @@ final class TVAppState {
                 if forward || self.shuffleTrail.count < 2 {
                     await self.runMode(first: false, channelId: channelId)
                 } else {
-                    self.shuffleTrail.removeLast()
+                    // The scene backed away from goes to the front of the
+                    // round, so Right comes back to it, as a playlist would.
+                    self.shuffleBag.insert(self.shuffleTrail.removeLast(), at: 0)
                     if let id = self.shuffleTrail.last,
                        let i = self.historyStops.firstIndex(where: { $0.sceneId == id }) {
                         await self.showStop(i, channelId: channelId)
@@ -735,10 +746,13 @@ final class TVAppState {
             index = nextShuffleIndex()
         }
         guard let index else { fallBackToLive(); return }
-        await showStop(index, channelId: channelId)
+        let shown = await showStop(index, channelId: channelId)
         guard !Task.isCancelled, selectedChannelId == channelId else { return }
-        if playMode == .shuffle { shuffleTrail.append(historyStops[index].sceneId) }
-        scheduleAdvance(after: Self.sceneHoldSeconds, channelId: channelId)
+        if shown, playMode == .shuffle { shuffleTrail.append(historyStops[index].sceneId) }
+        // A scene that failed to load moves on soon rather than leaving the
+        // old picture up for a whole hold.
+        scheduleAdvance(after: shown ? Self.sceneHoldSeconds : Swift.min(5, Self.sceneHoldSeconds),
+                        channelId: channelId)
     }
 
     private func scheduleAdvance(after seconds: TimeInterval, channelId: String) {
@@ -779,7 +793,8 @@ final class TVAppState {
         let task = Task { await self.fetchHistoryPages(channelId: channelId) }
         historyLoad = (channelId, task)
         let loaded = await task.value
-        if historyLoad?.channelId == channelId { historyLoad = nil }
+        // Only clear our own entry: a reset may have started a newer load.
+        if historyLoad?.task == task { historyLoad = nil }
         return loaded
     }
 
@@ -818,14 +833,17 @@ final class TVAppState {
         return !historyStops.isEmpty
     }
 
-    private func showStop(_ i: Int, channelId: String) async {
+    /// True when the scene is now on screen.
+    @discardableResult
+    private func showStop(_ i: Int, channelId: String) async -> Bool {
         guard historyStops.indices.contains(i),
               let scene = try? await gallery.fetchScene(channelId: channelId,
                                                          sceneId: historyStops[i].sceneId),
-              !Task.isCancelled, selectedChannelId == channelId else { return }
+              !Task.isCancelled, selectedChannelId == channelId else { return false }
         timeline = .past(i)
         pastScene = scene
         show(scene)
+        return true
     }
 
     /// Every event fetched so far, newest pages first, and whether the server
@@ -841,6 +859,9 @@ final class TVAppState {
     private func resetTimeline() {
         historyTask?.cancel()
         stopMode()
+        // Cancel, not just forget: a page still in flight would otherwise
+        // land in the next visit's history if the same channel reopens.
+        historyLoad?.task.cancel()
         historyLoad = nil
         shuffleBag = []
         shuffleTrail = []
@@ -1207,6 +1228,9 @@ final class TVAppState {
                 // when the timeline already reads live.
                 historyTask?.cancel()
                 historyTask = nil
+                // Replay/Shuffle's timer would otherwise pull the viewer
+                // back into the past on its next tick.
+                stopMode()
                 returnToLive()
             }
         }

@@ -13,6 +13,9 @@ struct ScreenSaverView: View {
     @State private var chrome: Chrome = .hidden
     @State private var panelTab: PlayerPanelTab = .scenes
     @FocusState private var focus: PlayerFocus?
+    /// The last thing that had focus. An open Menu takes focus out of this
+    /// view (`focus` goes nil), and the hide timer must know it was a menu.
+    @State private var lastFocus: PlayerFocus?
     @State private var hideTask: Task<Void, Never>?
     /// The corner banner while the controls are hidden.
     @State private var banner: Banner?
@@ -245,7 +248,10 @@ struct ScreenSaverView: View {
         .onChange(of: app.playMode) { _, mode in
             if chrome == .hidden, mode == .live { showBanner(sceneBanner) }
         }
-        .onChange(of: focus) { _, _ in armHide() }
+        .onChange(of: focus) { _, new in
+            if let new { lastFocus = new }
+            armHide()
+        }
         .onChange(of: showReport, initial: true) { _, open in
             if open { reportTarget = app.selectedChannelId }
         }
@@ -344,7 +350,9 @@ struct ScreenSaverView: View {
         guard chrome == .controls else { return }
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
-            guard !Task.isCancelled, chrome == .controls, focus == .scrubber || focus == nil else { return }
+            // nil focus after a round button is its menu being open: stay.
+            let holder = focus ?? lastFocus
+            guard !Task.isCancelled, chrome == .controls, holder == .scrubber || holder == nil else { return }
             hideAll()
         }
     }
