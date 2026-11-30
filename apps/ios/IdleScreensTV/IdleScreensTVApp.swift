@@ -83,8 +83,14 @@ struct IdleScreensTVApp: App {
                 } else if let resume = appState.resumeChannelId {
                     // "Start where I left off" — same settle delay as -channel.
                     try? await Task.sleep(for: .milliseconds(300))
-                    // A voice request that launched the app wins over resume.
-                    if !TVIntentRouter.shared.handledRequest { appState.selectChannel(resume) }
+                    // A voice request that launched the app wins over resume,
+                    // and the TV stays reachable for a paired phone (a no-op
+                    // when the request already opened a channel's socket).
+                    if TVIntentRouter.shared.handledRequest {
+                        appState.startControlSocket()
+                    } else {
+                        appState.selectChannel(resume)
+                    }
                 } else {
                     // Idle on the grid, but reachable: a paired phone can
                     // push a switch through this control socket.
