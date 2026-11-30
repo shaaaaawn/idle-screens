@@ -60,6 +60,7 @@ struct IdleScreensTVApp: App {
             .environment(appState)
             .preferredColorScheme(.dark)
             .task {
+                appState.startGalleryRefresh()
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
                 // jumps straight into a channel, bypassing the grid (CLI testing).
                 let args = ProcessInfo.processInfo.arguments

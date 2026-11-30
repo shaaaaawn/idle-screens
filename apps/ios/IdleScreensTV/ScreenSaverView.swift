@@ -6,11 +6,20 @@ import SwiftUI
 /// channel name and the way out shows on entry and on any click, then fades.
 struct ScreenSaverView: View {
     @Environment(TVAppState.self) private var app
-    @State private var showChrome = false
-    @State private var chromeTask: Task<Void, Never>?
-    /// Play/Pause: Report or Hide this channel. `-options` / `-report` open
-    /// them on arrival (QA and store shots — simctl cannot press the remote).
-    @State private var showOptions = ProcessInfo.processInfo.arguments.contains("-options")
+    /// What is drawn over the picture, Apple-player style: nothing; the
+    /// controls (Select, swipe up); or the Info · Scenes · Channels panel
+    /// (swipe down). Back peels them off one at a time, then leaves.
+    enum Chrome: Equatable { case hidden, controls, panel }
+    @State private var chrome: Chrome = .hidden
+    @State private var panelTab: PlayerPanelTab = .scenes
+    @FocusState private var focus: PlayerFocus?
+    @State private var hideTask: Task<Void, Never>?
+    /// The corner banner while the controls are hidden.
+    @State private var banner: Banner?
+    @State private var bannerTask: Task<Void, Never>?
+    struct Banner: Equatable { let kicker: String; let title: String; let symbol: String }
+    /// `-options` opens the Info tab (Report / Hide) on arrival and `-report`
+    /// the report flow: QA and store shots — simctl cannot press the remote.
     @State private var showReport = ProcessInfo.processInfo.arguments.contains("-report")
     /// The channel the Report flow is about, pinned when it opens: the
     /// "hide it too?" alert must not follow an auto-rotate to the next one.
@@ -168,9 +177,43 @@ struct ScreenSaverView: View {
                     .transition(.opacity)
             }
 
-            if showChrome {
-                channelChrome
+            switch chrome {
+            case .hidden:
+                // Invisible, full screen, and focused: Select lands here.
+                Button { showControls() } label: {
+                    Color.clear.contentShape(Rectangle())
+                }
+                .buttonStyle(CatcherButtonStyle())
+                .focused($focus, equals: .catcher)
+                .onMoveCommand(perform: hiddenMove)
+                .accessibilityLabel(channelLabel)
+                .accessibilityIdentifier("player-catcher")
+                if let banner {
+                    PlayerBanner(kicker: banner.kicker, title: banner.title, symbol: banner.symbol)
+                        .padding(.top, 60)
+                        .padding(.trailing, TV.gutter)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .allowsHitTesting(false)
+                }
+            case .controls:
+                PlayerControlsView(title: channelLabel, subtitle: controlsSubtitle, focus: $focus,
+                                   onScrubberMove: scrubberMove,
+                                   onReport: { showReport = true },
+                                   onHide: hideCurrent)
                     .transition(.opacity)
+            case .panel:
+                VStack {
+                    Spacer()
+                    PlayerPanelView(tab: $panelTab, focus: $focus,
+                                    onPlayStop: { i in app.replayFrom(stop: i); hideAll() },
+                                    onLive: { app.setPlayMode(.live); hideAll() },
+                                    onChannel: { id in app.selectChannel(id, from: app.presentingSurface); hideAll() },
+                                    onReport: { showReport = true },
+                                    onHide: hideCurrent,
+                                    onCloseUp: { showControls() })
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.4), value: app.overlayText)
@@ -182,42 +225,27 @@ struct ScreenSaverView: View {
         .animation(app.sceneCrossfade > 0 ? .easeInOut(duration: app.sceneCrossfade) : nil,
                    value: app.sceneRevision)
         .animation(.easeInOut(duration: 0.45), value: app.timeline)
-        // Stepping through time is slower than reading a label: keep the
-        // chrome up while the viewer is in the past, so "this is not live"
-        // never silently disappears.
-        .onChange(of: app.timeline) { revealChrome() }
         .animation(.easeInOut(duration: 0.8), value: app.sleeping)
-        .animation(.easeInOut(duration: 0.25), value: showChrome)
+        .animation(.easeInOut(duration: 0.3), value: chrome)
+        .animation(.easeInOut(duration: 0.35), value: banner)
         .ignoresSafeArea()
-        // The saver has no buttons, so give the remote somewhere to land and
-        // handle the exits explicitly — Menu/Back must never feel dead.
-        .focusable()
-        .onExitCommand { app.exitChannel() }
-        // Up/Down change the channel without leaving the player — the
-        // iPhone feed's vertical axis, and the oldest convention a TV has.
-        .onMoveCommand { direction in
-            switch direction {
-            case .up: app.surf(-1)
-            case .down: app.surf(1)
-            // The phone's other axis: sideways is time. Left steps into this
-            // channel's past, Right comes back toward what is live.
-            case .left: app.stepTimeline(older: true)
-            case .right: app.stepTimeline(older: false)
-            @unknown default: return
-            }
-            revealChrome()
-        }
+        // Back peels one layer at a time — panel, then controls, then the
+        // player — and must never feel dead.
+        .onExitCommand(perform: back)
+        // Play/Pause is playback, as everywhere on Apple TV: pause Replay and
+        // Shuffle, or hold a live scene still.
         .onPlayPauseCommand {
-            revealChrome()
-            showOptions = true
+            app.togglePause()
+            if chrome == .hidden { showBanner(pauseBanner) } else { armHide() }
         }
-        .confirmationDialog(channelLabel, isPresented: $showOptions, titleVisibility: .visible) {
-            Button("Report this channel…") { showReport = true }
-            Button("Hide this channel", role: .destructive) {
-                if let id = app.selectedChannelId { app.hideChannel(id) }
-            }
-            Button("Cancel", role: .cancel) {}
+        // A scene change while nothing is up gets the corner banner.
+        .onChange(of: app.timeline) { _, _ in
+            if chrome == .hidden, app.playMode != .live || app.timeline != .live { showBanner(sceneBanner) }
         }
+        .onChange(of: app.playMode) { _, mode in
+            if chrome == .hidden, mode == .live { showBanner(sceneBanner) }
+        }
+        .onChange(of: focus) { _, _ in armHide() }
         .onChange(of: showReport, initial: true) { _, open in
             if open { reportTarget = app.selectedChannelId }
         }
@@ -227,9 +255,172 @@ struct ScreenSaverView: View {
                                try await app.reportChannel(id, reason: reason)
                            },
                            hide: { if let id = reportTarget { app.hideChannel(id) } })
-        .onTapGesture { revealChrome() }
-        .onAppear { revealChrome() }
-        .onDisappear { chromeTask?.cancel() }
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("-options") {
+                openPanel(.info)
+            } else {
+                // Say what this is on the way in, as the TV app does.
+                showControls()
+            }
+        }
+        .onDisappear {
+            hideTask?.cancel()
+            bannerTask?.cancel()
+        }
+    }
+
+    // MARK: Remote
+
+    /// Arrows with nothing on screen. Up and Down bring the controls (never a
+    /// channel change); Left and Right are the previous and next scene.
+    private func hiddenMove(_ direction: MoveCommandDirection) {
+        switch direction {
+        case .up: showControls()
+        case .down: openPanel(.scenes)
+        case .left: app.skipScene(forward: false)
+        case .right:
+            app.skipScene(forward: true)
+            if app.playMode == .live, app.timeline == .live { showBanner(sceneBanner) }
+        @unknown default: return
+        }
+    }
+
+    /// Arrows on the bar: Left/Right step scenes, Down opens the panel. Up is
+    /// left to the focus engine (it moves to the round buttons).
+    private func scrubberMove(_ direction: MoveCommandDirection) {
+        switch direction {
+        case .left: app.skipScene(forward: false)
+        case .right: app.skipScene(forward: true)
+        case .down: openPanel(.scenes)
+        default: break
+        }
+        armHide()
+    }
+
+    private func back() {
+        switch chrome {
+        case .panel: showControls()
+        case .controls: hideAll()
+        case .hidden: app.exitChannel()
+        }
+    }
+
+    private func showControls() {
+        chrome = .controls
+        bannerTask?.cancel()
+        banner = nil
+        Task { @MainActor in
+            await Task.yield()
+            focus = .scrubber
+            armHide()
+        }
+    }
+
+    private func openPanel(_ tab: PlayerPanelTab) {
+        hideTask?.cancel()
+        panelTab = tab
+        chrome = .panel
+        bannerTask?.cancel()
+        banner = nil
+        Task { @MainActor in
+            await Task.yield()
+            focus = .tab(tab)
+        }
+    }
+
+    private func hideAll() {
+        hideTask?.cancel()
+        chrome = .hidden
+        Task { @MainActor in
+            await Task.yield()
+            focus = .catcher
+        }
+    }
+
+    /// The controls fade after a while untouched — but only from the bar: a
+    /// menu open on a round button must not vanish under the viewer.
+    private func armHide() {
+        hideTask?.cancel()
+        guard chrome == .controls else { return }
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled, chrome == .controls, focus == .scrubber || focus == nil else { return }
+            hideAll()
+        }
+    }
+
+    private func hideCurrent() {
+        if let id = app.selectedChannelId { app.hideChannel(id) }
+    }
+
+    private func showBanner(_ next: Banner?) {
+        bannerTask?.cancel()
+        banner = next
+        guard next != nil else { return }
+        bannerTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            // A held or paused scene keeps saying so.
+            if app.timeline == .held || app.modePaused { return }
+            banner = nil
+        }
+    }
+
+    private var sceneBanner: Banner? {
+        let channel = channelLabel.uppercased()
+        switch app.playMode {
+        case .live:
+            if app.timeline == .held { return pauseBanner }
+            return Banner(kicker: "LIVE · \(channel)", title: liveTitle, symbol: "dot.radiowaves.left.and.right")
+        case .replay, .shuffle:
+            return Banner(kicker: "\(app.playMode.title.uppercased()) · \(channel)", title: pastTitle,
+                          symbol: app.playMode.symbol)
+        }
+    }
+
+    private var pauseBanner: Banner? {
+        let channel = channelLabel.uppercased()
+        switch app.playMode {
+        case .live:
+            return app.timeline == .held
+                ? Banner(kicker: "HOLDING · \(channel)", title: "Play/Pause to follow live", symbol: "pause.fill")
+                : Banner(kicker: "LIVE · \(channel)", title: liveTitle, symbol: "play.fill")
+        case .replay, .shuffle:
+            return app.modePaused
+                ? Banner(kicker: "PAUSED · \(channel)", title: pastTitle, symbol: "pause.fill")
+                : Banner(kicker: "\(app.playMode.title.uppercased()) · \(channel)", title: pastTitle, symbol: "play.fill")
+        }
+    }
+
+    private var currentChannel: PublicChannel? {
+        app.channels.first { $0.id == app.selectedChannelId }
+    }
+
+    private var liveTitle: String {
+        currentChannel?.saverLabel ?? channelLabel
+    }
+
+    private var pastTitle: String {
+        if let label = app.pastScene?.label, !label.isEmpty { return label }
+        if case .past(let i) = app.timeline, app.historyStops.indices.contains(i) {
+            return PlayerChrome.sceneTitle(app.historyStops[i].event)
+        }
+        return "Earlier"
+    }
+
+    /// The line under the title: the scene on screen and who made it.
+    private var controlsSubtitle: String {
+        switch app.timeline {
+        case .live, .held:
+            return creditLine ?? ""
+        case .pinned:
+            return [pastTitle, "sent from your phone"].joined(separator: " · ")
+        case .past(let i):
+            guard app.historyStops.indices.contains(i) else { return pastTitle }
+            let event = app.historyStops[i].event
+            return [pastTitle, SteerLine.namedActor(event.actor), "aired " + SteerLine.ago(Int(event.at))]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
     }
 
     /// The scene being replaced, drawn under the incoming one for the dissolve.
@@ -271,75 +462,11 @@ struct ScreenSaverView: View {
         }
     }
 
-    /// Bottom scrim with the channel name and the way back — visible for a
-    /// few seconds on entry and on any click, then gone.
-    private var channelChrome: some View {
-        VStack {
-            Spacer()
-            HStack(alignment: .center, spacing: 32) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(channelLabel)
-                        .font(.tvScreenTitle)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    // What is on, and who put it there — the product is
-                    // agents authoring these, so the credit belongs on screen.
-                    if case .past = app.timeline {
-                        Label(pastLine, systemImage: "clock.arrow.circlepath")
-                            .font(.tvMeta)
-                            .foregroundStyle(Color.appAccent)
-                            .lineLimit(1)
-                    } else if let credit = creditLine {
-                        Text(credit)
-                            .font(.tvMeta)
-                            .foregroundStyle(.white.opacity(0.75))
-                            .lineLimit(1)
-                    }
-                    if let viewers = app.viewers, viewers > 0 {
-                        HStack(spacing: 10) {
-                            Circle().fill(Color.appAccent).frame(width: 10, height: 10)
-                            Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
-                        }
-                        .font(.tvMeta)
-                        .foregroundStyle(.white.opacity(0.75))
-                    }
-                }
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 8) {
-                    if let position = PlayerChrome.positionLine(timeline: app.timeline,
-                                                                stops: app.historyStops.count,
-                                                                surf: app.surfPosition) {
-                        Label(position, systemImage: app.timeline == .live
-                              ? "chevron.up.chevron.down" : "chevron.left.chevron.right")
-                    }
-                    Label("Options", systemImage: "playpause")
-                    Label("Back to browse", systemImage: "chevron.backward")
-                }
-                .font(.tvMeta)
-                .foregroundStyle(.white.opacity(0.75))
-            }
-            .padding(.horizontal, 40)
-            .padding(.vertical, 28)
-            // Glass reads the artwork moving underneath it instead of
-            // stamping a black gradient over the thing you came to watch.
-            .glassPanel(shape: RoundedRectangle(cornerRadius: TV.panelRadius))
-            .padding(.horizontal, TV.gutter)
-            .padding(.bottom, TV.gutter)
-        }
-    }
-
     private var creditLine: String? {
         PlayerChrome.creditLine(for: app.channels.first { $0.id == app.selectedChannelId })
     }
 
     private var timelineKey: String { PlayerChrome.timelineKey(app.timeline) }
-
-    private var pastLine: String {
-        if case .pinned = app.timeline { return app.pastScene?.label ?? "Earlier" }
-        guard case .past(let i) = app.timeline, app.historyStops.indices.contains(i)
-        else { return "Earlier" }
-        return PlayerChrome.pastLine(stop: app.historyStops[i], sceneLabel: app.pastScene?.label)
-    }
 
     private var reportLabel: String {
         guard let id = reportTarget else { return channelLabel }
@@ -351,15 +478,12 @@ struct ScreenSaverView: View {
         return app.channels.first(where: { $0.id == id })?.displayLabel ?? id
     }
 
-    private func revealChrome() {
-        showChrome = true
-        chromeTask?.cancel()
-        chromeTask = Task {
-            try? await Task.sleep(for: .seconds(3.5))
-            guard !Task.isCancelled else { return }
-            if case .past = app.timeline { return }   // "not live" stays said
-            showChrome = false
-        }
+}
+
+/// Focusable, invisible, no platter: the catcher only has to receive Select.
+private struct CatcherButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 

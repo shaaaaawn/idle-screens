@@ -49,7 +49,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Ambient")
                 } footer: {
-                    Text("Leave it running and it moves through the channels on its own. In the player, Up and Down change channel; Left and Right step through a channel's past.")
+                    Text("Leave it running and it moves through the channels on its own. In the player, click for controls and swipe down for Info, Scenes and Channels; Left and Right step through scenes, and Play/Pause pauses.")
                 }
 
                 Section {
