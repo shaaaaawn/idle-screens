@@ -55,8 +55,18 @@ struct SearchView: View {
         }
         .task {
             if query.isEmpty { query = initialQuery }
+            takePendingSearch()
             if app.channels.isEmpty { await app.loadGallery() }
         }
+        .onChange(of: app.pendingSearch) { takePendingSearch() }
+    }
+
+    /// A voice search lands here with its words already typed.
+    private func takePendingSearch() {
+        guard let term = app.pendingSearch else { return }
+        filter = nil
+        query = term
+        app.pendingSearch = nil
     }
 
     private var found: some View {

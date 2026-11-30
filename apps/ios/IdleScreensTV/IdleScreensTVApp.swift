@@ -60,6 +60,8 @@ struct IdleScreensTVApp: App {
             .environment(appState)
             .preferredColorScheme(.dark)
             .task {
+                appState.startGalleryRefresh()
+                TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
                 // jumps straight into a channel, bypassing the grid (CLI testing).
                 let args = ProcessInfo.processInfo.arguments
@@ -81,7 +83,14 @@ struct IdleScreensTVApp: App {
                 } else if let resume = appState.resumeChannelId {
                     // "Start where I left off" — same settle delay as -channel.
                     try? await Task.sleep(for: .milliseconds(300))
-                    appState.selectChannel(resume)
+                    // A voice request that launched the app wins over resume,
+                    // and the TV stays reachable for a paired phone (a no-op
+                    // when the request already opened a channel's socket).
+                    if TVIntentRouter.shared.handledRequest {
+                        appState.startControlSocket()
+                    } else {
+                        appState.selectChannel(resume)
+                    }
                 } else {
                     // Idle on the grid, but reachable: a paired phone can
                     // push a switch through this control socket.
@@ -202,6 +211,10 @@ private struct MainTabView: View {
             if app.selectedChannelId != nil, app.presentingSurface == .grid {
                 selection = .channels
             }
+        }
+        // "Search idle screens for …": straight to the Search tab.
+        .onChange(of: app.pendingSearch) { _, term in
+            if term != nil { selection = .search }
         }
     }
 }

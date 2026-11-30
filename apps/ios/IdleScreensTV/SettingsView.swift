@@ -49,7 +49,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Ambient")
                 } footer: {
-                    Text("Leave it running and it moves through the channels on its own. In the player, Up and Down change channel; Left and Right step through a channel's past.")
+                    Text("Leave it running and it moves through the channels on its own. In the player, click for controls and swipe down for Info, Scenes and Channels; Left and Right step through scenes, and Play/Pause pauses.")
                 }
 
                 Section {
@@ -81,7 +81,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Hidden channels")
                     } footer: {
-                        Text("Hidden on this Apple TV only. Hold Select on a channel, or press Play/Pause while watching, to hide or report one.")
+                        Text("Hidden on this Apple TV only. Hold Select on a channel, or use More or the Info tab while watching, to hide or report one.")
                     }
                 }
 

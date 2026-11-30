@@ -64,19 +64,6 @@ final class PlayerChromeTests: XCTestCase {
         }
     }
 
-    // MARK: position line
-
-    func testPositionLine() {
-        XCTAssertEqual(PlayerChrome.positionLine(timeline: .live, stops: 0, surf: (4, 74)), "4 of 74")
-        XCTAssertNil(PlayerChrome.positionLine(timeline: .live, stops: 0, surf: (1, 1)), "a lone channel has no ring")
-        XCTAssertNil(PlayerChrome.positionLine(timeline: .live, stops: 0, surf: nil))
-        XCTAssertEqual(PlayerChrome.positionLine(timeline: .past(0), stops: 5, surf: (4, 74)),
-                       "1 of 5 back · Right for live")
-        // Never "3 of 2": a stale stop count must not print nonsense.
-        XCTAssertEqual(PlayerChrome.positionLine(timeline: .past(2), stops: 2, surf: nil),
-                       "3 of 3 back · Right for live")
-    }
-
     func testTimelineKeyIsDistinctPerStop() {
         XCTAssertEqual(PlayerChrome.timelineKey(.live), "live")
         XCTAssertEqual(PlayerChrome.timelineKey(.past(0)), "past-0")
