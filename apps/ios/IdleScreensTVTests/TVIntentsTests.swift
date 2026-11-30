@@ -28,8 +28,10 @@ import XCTest
     }
 
     func testNoIntentTextNamesAnApplePlatform() throws {
-        let reserved: Set<String> = ["apple", "mac", "macos", "iphone", "ipad", "siri", "ios", "tvos",
-                                     "watchos", "visionos", "airplay", "homepod", "icloud", "facetime"]
+        // Same list as AppIntentsMetadataTests.reserved on the iPhone target.
+        let reserved: Set<String> = ["apple", "mac", "macos", "macbook", "imac", "iphone", "ipad", "ipados", "ipod",
+                                     "siri", "ios", "tvos", "watchos", "visionos", "airpods", "airplay", "homepod",
+                                     "carplay", "facetime", "icloud"]
         let url = try XCTUnwrap(Bundle.main.url(forResource: "extract", withExtension: "actionsdata",
                                                 subdirectory: "Metadata.appintents"))
         var offenders: [String] = []

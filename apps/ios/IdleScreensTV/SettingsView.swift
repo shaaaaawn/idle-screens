@@ -81,7 +81,7 @@ struct SettingsView: View {
                     } header: {
                         Text("Hidden channels")
                     } footer: {
-                        Text("Hidden on this Apple TV only. Hold Select on a channel, or press Play/Pause while watching, to hide or report one.")
+                        Text("Hidden on this Apple TV only. Hold Select on a channel, or use More or the Info tab while watching, to hide or report one.")
                     }
                 }
 

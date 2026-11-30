@@ -79,6 +79,8 @@ enum PlayerChrome {
         case .live:
             if timeline == .held { return "Holding this scene · Play/Pause to follow live" }
             if case .pinned = timeline { return "Sent from your phone" }
+            // A phone's push that is already in the history lands on `.past`.
+            if case .past = timeline { return "An earlier scene" }
             let watching = (viewers ?? 0) > 0 ? " · \(viewers ?? 0) watching" : ""
             return "Following the agents as they steer" + watching
         case .replay:
@@ -88,7 +90,7 @@ enum PlayerChrome {
             }()
             return "Replay" + position + (paused ? " · paused" : "")
         case .shuffle:
-            return "Shuffle · \(stops) scenes" + (paused ? " · paused" : "")
+            return "Shuffle · \(stops) scene\(stops == 1 ? "" : "s")" + (paused ? " · paused" : "")
         }
     }
 

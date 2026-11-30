@@ -110,6 +110,13 @@ import XCTest
         XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 12, paused: true,
                                              loading: false, viewers: nil),
                        "Shuffle · 12 scenes · paused")
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 1, paused: false,
+                                             loading: false, viewers: nil),
+                       "Shuffle · 1 scene")
+        // A phone's push already in the history: Live, but not following.
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .past(2), stops: 5, paused: false,
+                                             loading: false, viewers: 3),
+                       "An earlier scene")
     }
 
     func testHeldPositionLine() {
