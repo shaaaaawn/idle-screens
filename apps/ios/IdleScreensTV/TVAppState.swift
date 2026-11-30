@@ -207,6 +207,15 @@ final class TVAppState {
         )
     }
 
+    /// Words a voice search asked for; Search takes them and clears this.
+    var pendingSearch: String?
+
+    /// Open Search with `term` typed in, leaving any channel that is up.
+    func requestSearch(_ term: String) {
+        if selectedChannelId != nil { exitChannel() }
+        pendingSearch = term
+    }
+
     /// When the listing last came back from the network.
     private(set) var galleryLoadedAt: Date?
     private var galleryRefreshTask: Task<Void, Never>?

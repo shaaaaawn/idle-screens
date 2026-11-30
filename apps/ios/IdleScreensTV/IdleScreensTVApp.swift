@@ -61,6 +61,7 @@ struct IdleScreensTVApp: App {
             .preferredColorScheme(.dark)
             .task {
                 appState.startGalleryRefresh()
+                TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
                 // jumps straight into a channel, bypassing the grid (CLI testing).
                 let args = ProcessInfo.processInfo.arguments
@@ -203,6 +204,10 @@ private struct MainTabView: View {
             if app.selectedChannelId != nil, app.presentingSurface == .grid {
                 selection = .channels
             }
+        }
+        // "Search idle screens for …": straight to the Search tab.
+        .onChange(of: app.pendingSearch) {
+            if app.pendingSearch != nil { selection = .search }
         }
     }
 }
