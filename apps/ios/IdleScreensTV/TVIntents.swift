@@ -52,6 +52,9 @@ final class TVIntentRouter {
     static let shared = TVIntentRouter()
     private weak var app: TVAppState?
     private var pending: (() -> Void)?
+    /// A voice request has come in this launch, so launch routing ("Start
+    /// where I left off") must not cover it.
+    private(set) var handledRequest = false
 
     func attach(_ app: TVAppState) {
         self.app = app
@@ -62,6 +65,7 @@ final class TVIntentRouter {
 
     /// The best channel for what was said, else Search with the words in it.
     func play(_ term: String) async {
+        handledRequest = true
         guard let app else { pending = { Task { await self.play(term) } }; return }
         if app.channels.isEmpty { await app.loadGallery() }
         if let id = Self.bestChannel(for: term, in: app.channels, categories: app.categories) {
@@ -72,6 +76,7 @@ final class TVIntentRouter {
     }
 
     func search(_ term: String) {
+        handledRequest = true
         guard let app else { pending = { self.search(term) }; return }
         app.requestSearch(term)
     }

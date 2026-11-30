@@ -83,7 +83,8 @@ struct IdleScreensTVApp: App {
                 } else if let resume = appState.resumeChannelId {
                     // "Start where I left off" — same settle delay as -channel.
                     try? await Task.sleep(for: .milliseconds(300))
-                    appState.selectChannel(resume)
+                    // A voice request that launched the app wins over resume.
+                    if !TVIntentRouter.shared.handledRequest { appState.selectChannel(resume) }
                 } else {
                     // Idle on the grid, but reachable: a paired phone can
                     // push a switch through this control socket.
@@ -206,8 +207,8 @@ private struct MainTabView: View {
             }
         }
         // "Search idle screens for …": straight to the Search tab.
-        .onChange(of: app.pendingSearch) {
-            if app.pendingSearch != nil { selection = .search }
+        .onChange(of: app.pendingSearch) { _, term in
+            if term != nil { selection = .search }
         }
     }
 }

@@ -677,8 +677,12 @@ final class TVAppState {
             modeTask?.cancel()
             modeTask = Task { [weak self] in
                 guard let self else { return }
-                if forward || self.shuffleTrail.count < 2 {
+                if forward || self.shuffleTrail.isEmpty {
                     await self.runMode(first: false, channelId: channelId)
+                } else if self.shuffleTrail.count == 1 {
+                    // Nothing earlier this run: Left restarts this scene's
+                    // hold rather than moving on to a new one.
+                    self.scheduleAdvance(after: Self.sceneHoldSeconds, channelId: channelId)
                 } else {
                     // The scene backed away from goes to the front of the
                     // round, so Right comes back to it, as a playlist would.
@@ -741,7 +745,10 @@ final class TVAppState {
         switch playMode {
         case .live: return
         case .replay:
-            index = Self.replayNext(from: timeline, stops: historyStops.count, first: first)
+            // Not on a past scene yet (paused, or a scene failed, before the
+            // first one showed): this is still the start, not "caught up".
+            let started: Bool = { if case .past = timeline { return true }; return false }()
+            index = Self.replayNext(from: timeline, stops: historyStops.count, first: first || !started)
         case .shuffle:
             index = nextShuffleIndex()
         }

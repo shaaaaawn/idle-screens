@@ -29,23 +29,6 @@ enum PlayerChrome {
         return parts.compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The right-hand hint: where you are, and the one key that matters.
-    /// nil when there is nothing to say (a lone channel, live).
-    static func positionLine(timeline: TVAppState.Timeline, stops: Int,
-                             surf: (index: Int, count: Int)?) -> String? {
-        switch timeline {
-        case .past(let i):
-            return "\(i + 1) of \(max(stops, i + 1)) back · Right for live"
-        case .pinned:
-            return "Sent from your phone · Right for live"
-        case .held:
-            return "Holding this scene · Play/Pause for live"
-        case .live:
-            guard let surf, surf.count > 1 else { return nil }
-            return "\(surf.index) of \(surf.count)"
-        }
-    }
-
     /// A past scene's name for a card or a title: the scene's own label when
     /// the event carries one, else the summary with its verb and seed taken
     /// off ("published Aurora (seed 66)" → "Aurora").

@@ -118,9 +118,4 @@ import XCTest
                                              loading: false, viewers: 3),
                        "An earlier scene")
     }
-
-    func testHeldPositionLine() {
-        XCTAssertEqual(PlayerChrome.positionLine(timeline: .held, stops: 3, surf: nil),
-                       "Holding this scene · Play/Pause for live")
-    }
 }
