@@ -365,6 +365,10 @@ struct ChannelCard: View {
             }
             .font(.tvMeta)
             .foregroundStyle(Color.textSecondary)
+        } else {
+            // No signal still holds the line, so every row in the grid is the
+            // same height whether or not any card in it is being watched.
+            Text(" ").font(.tvMeta)
         }
     }
 

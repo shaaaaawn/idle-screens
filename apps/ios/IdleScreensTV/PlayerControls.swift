@@ -236,7 +236,9 @@ private struct ScrubberBar: View {
                     .font(.system(.caption, weight: .bold))
                     .padding(.horizontal, 12).padding(.vertical, 4)
                     .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 8))
-            } else {
+            } else if timeline == .live {
+                // Only while actually following: a phone's push or an earlier
+                // scene in Live mode is not live, and the mode line says so.
                 Text("LIVE")
                     .font(.system(.caption, weight: .bold))
                     .kerning(1.2)
