@@ -78,6 +78,13 @@ struct PlayerControlsView: View {
                 }
             }
             scrubber
+            // The panel below (Info · Scenes · Channels) needs a cue, not a
+            // caption: a bare chevron says "swipe down" without words.
+            Image(systemName: "chevron.down")
+                .font(.tvMeta)
+                .foregroundStyle(.white.opacity(0.5))
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Swipe down for Info, Scenes and Channels")
         }
         .foregroundStyle(.white)
         .padding(.horizontal, TV.gutter)
