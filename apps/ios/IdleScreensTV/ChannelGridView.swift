@@ -342,14 +342,9 @@ struct ChannelCard: View {
     /// the rest sit back — the row reads as one selection, not twelve equal
     /// labels competing at 10 feet.
     private var caption: some View {
+        // A TV card is a poster and a name. Tags, agent, model and age are web
+        // detail; from the couch they are noise. Only a live signal stays.
         VStack(alignment: .leading, spacing: 6) {
-            if let kicker {
-                Text(kicker)
-                    .font(.tvKicker)
-                    .kerning(1.6)
-                    .foregroundStyle(Color.textSecondary)
-                    .lineLimit(1)
-            }
             Text(channel.displayLabel)
                 .font(.tvCardTitle)
                 .foregroundStyle(Color.textPrimary.opacity(isFocused ? 1 : 0.72))
@@ -376,21 +371,7 @@ struct ChannelCard: View {
             }
             .font(.tvMeta)
             .foregroundStyle(Color.textSecondary)
-        } else {
-            // Who made what is on, and when — the same line the phone and the
-            // website print. A space still holds the row's height when a
-            // channel has never been steered: no line beats a fake one.
-            Text(SteerLine.cardLine(for: channel) ?? " ")
-                .font(.tvMeta)
-                .foregroundStyle(Color.textSecondary.opacity(0.8))
-                .lineLimit(1)
         }
-    }
-
-    private var kicker: String? {
-        let hidden = hiddenTags.union(["featured"])
-        guard let tags = channel.tags?.filter({ !hidden.contains($0) }), !tags.isEmpty else { return nil }
-        return tags.prefix(2).joined(separator: " · ").uppercased()
     }
 
     private var accessibilityLabel: String {

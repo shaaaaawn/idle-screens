@@ -91,13 +91,6 @@ struct HeroChannelCard: View {
 
     private var lockup: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let kicker {
-                Text(kicker)
-                    .font(.tvKicker)
-                    .kerning(2)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
-            }
             Text(channel.displayLabel)
                 .font(.tvDisplay)
                 .foregroundStyle(.white)
@@ -112,15 +105,6 @@ struct HeroChannelCard: View {
                     }
                     .foregroundStyle(.white.opacity(0.85))
                 }
-                Text("Featured")
-                    .font(.tvKicker)
-                    .kerning(1.2)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    // Glass, not a flat chip: it sits on moving artwork, which
-                    // is exactly what the material is for.
-                    .glassBadge(tint: Color.appPrimary, shape: Capsule())
             }
             .font(.tvSubtitle)
         }
@@ -128,10 +112,6 @@ struct HeroChannelCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var kicker: String? {
-        guard let tags = channel.tags?.filter({ $0 != "featured" }), !tags.isEmpty else { return nil }
-        return tags.prefix(3).joined(separator: " · ").uppercased()
-    }
 }
 
 private struct HeroFrame: ViewModifier {

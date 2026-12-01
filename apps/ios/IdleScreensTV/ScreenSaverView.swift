@@ -418,17 +418,14 @@ struct ScreenSaverView: View {
 
     /// The line under the title: the scene on screen and who made it.
     private var controlsSubtitle: String {
+        // Just the scene's name. Who made it and when live in the Info tab.
+        // Nothing when it would repeat the channel's own name.
+        let scene: String
         switch app.timeline {
-        case .live, .held:
-            return creditLine ?? ""
-        case .pinned:
-            return [pastTitle, "sent from your phone"].joined(separator: " · ")
-        case .past(let i):
-            guard app.historyStops.indices.contains(i) else { return pastTitle }
-            let event = app.historyStops[i].event
-            return [pastTitle, SteerLine.namedActor(event.actor), "aired " + SteerLine.ago(Int(event.at))]
-                .compactMap { $0 }.joined(separator: " · ")
+        case .live, .held: scene = liveTitle
+        case .pinned, .past: scene = pastTitle
         }
+        return SteerLine.distinct(scene, from: channelLabel) ?? ""
     }
 
     /// The scene being replaced, drawn under the incoming one for the dissolve.

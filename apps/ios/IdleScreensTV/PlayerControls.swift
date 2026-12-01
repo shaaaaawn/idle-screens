@@ -64,10 +64,12 @@ struct PlayerControlsView: View {
                     Text(title)
                         .font(.tvScreenTitle)
                         .lineLimit(1)
-                    Text(subtitle)
-                        .font(.tvSubtitle)
-                        .foregroundStyle(.white.opacity(0.78))
-                        .lineLimit(1)
+                    if !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.tvSubtitle)
+                            .foregroundStyle(.white.opacity(0.78))
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 24) {
@@ -76,10 +78,6 @@ struct PlayerControlsView: View {
                 }
             }
             scrubber
-            Label("Info · Scenes · Channels", systemImage: "chevron.down")
-                .font(.tvMeta)
-                .foregroundStyle(.white.opacity(0.5))
-                .frame(maxWidth: .infinity)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, TV.gutter)
@@ -314,9 +312,7 @@ struct PlayerPanelView: View {
     private var trailingNote: String {
         switch tab {
         case .info: return ""
-        case .scenes:
-            let n = app.historyStops.count
-            return app.modeLoading && n == 0 ? "Loading…" : "\(n) earlier scene\(n == 1 ? "" : "s") · newest first"
+        case .scenes: return app.modeLoading && app.historyStops.isEmpty ? "Loading…" : ""
         case .channels: return "More in \(shelf.title)"
         }
     }
@@ -328,7 +324,7 @@ struct PlayerPanelView: View {
             LazyHStack(alignment: .top, spacing: TV.columnGap) {
                 if let channel {
                     lockup(id: "live", title: channel.saverLabel ?? channel.displayLabel,
-                           meta: "Live now", accent: true,
+                           meta: "Live", accent: true,
                            marker: app.timeline == .live || app.timeline == .held ? "PLAYING" : nil,
                            action: onLive) {
                         ChannelPoster(channel: channel)
@@ -336,7 +332,7 @@ struct PlayerPanelView: View {
                 }
                 ForEach(Array(app.historyStops.enumerated()), id: \.element.id) { i, stop in
                     lockup(id: "scene-\(stop.sceneId)", title: PlayerChrome.sceneTitle(stop.event),
-                           meta: sceneMeta(stop.event), accent: false,
+                           meta: nil, accent: false,
                            marker: app.timeline == .past(i) ? "PLAYING" : nil,
                            action: { onPlayStop(i) }) {
                         ProceduralChannelArt(channelId: "\(app.selectedChannelId ?? "")#\(stop.sceneId)")
@@ -357,7 +353,7 @@ struct PlayerPanelView: View {
             LazyHStack(alignment: .top, spacing: TV.columnGap) {
                 ForEach(shelf.channels) { other in
                     lockup(id: "channel-\(other.id)", title: other.displayLabel,
-                           meta: SteerLine.cardLine(for: other) ?? " ", accent: false, marker: nil,
+                           meta: nil, accent: false, marker: nil,
                            action: { onChannel(other.id) }) {
                         ChannelPoster(channel: other)
                     }
@@ -427,14 +423,9 @@ struct PlayerPanelView: View {
         return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    private func sceneMeta(_ event: ChannelEvent) -> String {
-        [SteerLine.ago(Int(event.at)), SteerLine.namedActor(event.actor)]
-            .compactMap { $0 }.joined(separator: " · ")
-    }
-
     /// An Apple TV lockup: the artwork is the button and lifts; the caption
     /// stays put underneath.
-    private func lockup<Art: View>(id: String, title: String, meta: String, accent: Bool,
+    private func lockup<Art: View>(id: String, title: String, meta: String?, accent: Bool,
                                    marker: String?, action: @escaping () -> Void,
                                    @ViewBuilder art: () -> Art) -> some View {
         VStack(alignment: .leading, spacing: TV.captionGap) {
@@ -460,10 +451,12 @@ struct PlayerPanelView: View {
                 Text(title)
                     .font(.tvCardTitle)
                     .lineLimit(1)
-                Text(meta)
-                    .font(.tvMeta)
-                    .foregroundStyle(accent ? Color(red: 1, green: 0.56, blue: 0.58) : .white.opacity(0.6))
-                    .lineLimit(1)
+                if let meta {
+                    Text(meta)
+                        .font(.tvMeta)
+                        .foregroundStyle(accent ? Color(red: 1, green: 0.56, blue: 0.58) : .white.opacity(0.6))
+                        .lineLimit(1)
+                }
             }
             .frame(width: 400, alignment: .leading)
             .accessibilityHidden(true)
