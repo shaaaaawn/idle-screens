@@ -56,24 +56,23 @@ enum PlayerChrome {
 
     /// The line under the scrubber, left side: what the player is doing.
     static func modeLine(mode: TVAppState.PlayMode, timeline: TVAppState.Timeline,
-                         stops: Int, paused: Bool, loading: Bool, viewers: Int?) -> String {
-        if loading { return mode == .shuffle ? "Shuffling this channel's scenes…" : "Loading this channel's scenes…" }
+                         stops: Int, loading: Bool) -> String {
+        // A TV says less than the web: the LIVE tag, the mode button and the
+        // countdown already speak, so this line only adds what they can't.
+        if loading { return "Loading…" }
         switch mode {
         case .live:
-            if timeline == .held { return "Holding this scene · Play/Pause to follow live" }
-            if case .pinned = timeline { return "Sent from your phone" }
+            // The HELD chip already says it; say how to leave.
+            if timeline == .held { return "Play/Pause for live" }
+            if case .pinned = timeline { return "From your phone" }
             // A phone's push that is already in the history lands on `.past`.
-            if case .past = timeline { return "An earlier scene" }
-            let watching = (viewers ?? 0) > 0 ? " · \(viewers ?? 0) watching" : ""
-            return "Following the agents as they steer" + watching
+            if case .past = timeline { return "Earlier" }
+            return ""
         case .replay:
-            let position: String = {
-                guard case .past(let i) = timeline, stops > 0 else { return "" }
-                return " · scene \(stops - i) of \(stops)"
-            }()
-            return "Replay" + position + (paused ? " · paused" : "")
+            guard case .past(let i) = timeline, stops > 0 else { return "Replay" }
+            return "Replay · \(stops - i) of \(stops)"
         case .shuffle:
-            return "Shuffle · \(stops) scene\(stops == 1 ? "" : "s")" + (paused ? " · paused" : "")
+            return "Shuffle"
         }
     }
 

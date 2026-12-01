@@ -104,8 +104,7 @@ struct ChannelGridView: View {
                                         .padding(.top, TV.sectionGap)
                                         .padding(.bottom, TV.headerGap)
                                     ForEach(Self.rows(of: section.channels)) { row in
-                                        CardRow(channels: row.channels, focusReport: focus,
-                                                hiddenTags: section.ownedTags)
+                                        CardRow(channels: row.channels, focusReport: focus)
                                             .padding(.top, row.index == 0 ? 0 : TV.rowGap)
                                     }
                                 }
@@ -266,16 +265,12 @@ private struct CardRow: View {
     let channels: [PublicChannel]
     /// Where the focused card reports itself, to drive the grid's billboard.
     var focusReport: FocusReport?
-    /// Tags the surrounding shelf already says out loud — a "featured" chip
-    /// under a heading that reads Featured is a word repeated four times.
-    var hiddenTags: Set<String> = []
 
     var body: some View {
         HStack(alignment: .top, spacing: TV.columnGap) {
             ForEach(channels) { channel in
                 ChannelCard(channel: channel,
-                            focusReport: focusReport,
-                            hiddenTags: hiddenTags)
+                            focusReport: focusReport)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(channels.count..<ChannelGridView.columnCount, id: \.self) { _ in
@@ -298,7 +293,6 @@ struct ChannelCard: View {
     let channel: PublicChannel
     /// Told when this card gains focus (the grid's billboard follows it).
     var focusReport: FocusReport? = nil
-    var hiddenTags: Set<String> = []
     /// Which surface is pushing the player, so backing out returns here.
     var surface: TVAppState.ChannelSurface = .grid
 
@@ -342,14 +336,9 @@ struct ChannelCard: View {
     /// the rest sit back — the row reads as one selection, not twelve equal
     /// labels competing at 10 feet.
     private var caption: some View {
+        // A TV card is a poster and a name. Tags, agent, model and age are web
+        // detail; from the couch they are noise. Only a live signal stays.
         VStack(alignment: .leading, spacing: 6) {
-            if let kicker {
-                Text(kicker)
-                    .font(.tvKicker)
-                    .kerning(1.6)
-                    .foregroundStyle(Color.textSecondary)
-                    .lineLimit(1)
-            }
             Text(channel.displayLabel)
                 .font(.tvCardTitle)
                 .foregroundStyle(Color.textPrimary.opacity(isFocused ? 1 : 0.72))
@@ -358,7 +347,7 @@ struct ChannelCard: View {
         }
         .animation(TV.focusAnimation, value: isFocused)
         // The caption belongs to the poster above it; VoiceOver reads the
-        // button's label instead of these three fragments.
+        // button's label instead of these fragments.
         .accessibilityHidden(true)
     }
 
@@ -377,20 +366,10 @@ struct ChannelCard: View {
             .font(.tvMeta)
             .foregroundStyle(Color.textSecondary)
         } else {
-            // Who made what is on, and when — the same line the phone and the
-            // website print. A space still holds the row's height when a
-            // channel has never been steered: no line beats a fake one.
-            Text(SteerLine.cardLine(for: channel) ?? " ")
-                .font(.tvMeta)
-                .foregroundStyle(Color.textSecondary.opacity(0.8))
-                .lineLimit(1)
+            // No signal still holds the line, so every row in the grid is the
+            // same height whether or not any card in it is being watched.
+            Text(" ").font(.tvMeta)
         }
-    }
-
-    private var kicker: String? {
-        let hidden = hiddenTags.union(["featured"])
-        guard let tags = channel.tags?.filter({ !hidden.contains($0) }), !tags.isEmpty else { return nil }
-        return tags.prefix(2).joined(separator: " · ").uppercased()
     }
 
     private var accessibilityLabel: String {

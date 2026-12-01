@@ -91,46 +91,23 @@ struct HeroChannelCard: View {
 
     private var lockup: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let kicker {
-                Text(kicker)
-                    .font(.tvKicker)
-                    .kerning(2)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .lineLimit(1)
-            }
             Text(channel.displayLabel)
                 .font(.tvDisplay)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            HStack(spacing: 16) {
-                if let viewers = channel.viewers, viewers > 0 {
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(Color.appAccent)
-                            .frame(width: 12, height: 12)
-                        Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
-                    }
-                    .foregroundStyle(.white.opacity(0.85))
+            if let viewers = channel.viewers, viewers > 0 {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(Color.appAccent)
+                        .frame(width: 12, height: 12)
+                    Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
                 }
-                Text("Featured")
-                    .font(.tvKicker)
-                    .kerning(1.2)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-                    // Glass, not a flat chip: it sits on moving artwork, which
-                    // is exactly what the material is for.
-                    .glassBadge(tint: Color.appPrimary, shape: Capsule())
+                .font(.tvSubtitle)
+                .foregroundStyle(.white.opacity(0.85))
             }
-            .font(.tvSubtitle)
         }
         .padding(56)
         .accessibilityElement(children: .combine)
-    }
-
-    private var kicker: String? {
-        guard let tags = channel.tags?.filter({ $0 != "featured" }), !tags.isEmpty else { return nil }
-        return tags.prefix(3).joined(separator: " · ").uppercased()
     }
 }
 
