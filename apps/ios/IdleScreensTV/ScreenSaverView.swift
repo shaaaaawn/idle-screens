@@ -420,10 +420,12 @@ struct ScreenSaverView: View {
     private var controlsSubtitle: String {
         // Just the scene's name. Who made it and when live in the Info tab.
         // Nothing when it would repeat the channel's own name.
-        let scene: String
+        let scene: String?
         switch app.timeline {
         case .live, .held: scene = liveTitle
-        case .pinned, .past: scene = pastTitle
+        // A phone's push names itself or says nothing; "Earlier" is no name.
+        case .pinned: scene = app.pastScene?.label
+        case .past: scene = pastTitle
         }
         return SteerLine.distinct(scene, from: channelLabel) ?? ""
     }

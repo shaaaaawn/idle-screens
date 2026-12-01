@@ -106,8 +106,8 @@ import XCTest
                        "Replay · 3 of 12")
         XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 12, loading: false),
                        "Shuffle")
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 1, loading: false),
-                       "Shuffle")
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .live, stops: 0, loading: true),
+                       "Loading…")
         // A phone's push already in the history: Live, but not following.
         XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .past(2), stops: 5, loading: false),
                        "Earlier")
