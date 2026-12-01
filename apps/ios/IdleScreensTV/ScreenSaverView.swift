@@ -416,7 +416,7 @@ struct ScreenSaverView: View {
         return "Earlier"
     }
 
-    /// The line under the title: the scene on screen and who made it.
+    /// The line under the title: the scene on screen.
     private var controlsSubtitle: String {
         // Just the scene's name. Who made it and when live in the Info tab.
         // Nothing when it would repeat the channel's own name.
@@ -465,10 +465,6 @@ struct ScreenSaverView: View {
             SpriteSceneView(layers: app.bedScene, background: app.bedBackground,
                             clockOffset: app.bedClockOffset, seed: app.bedSeed, clock: app.bedClock)
         }
-    }
-
-    private var creditLine: String? {
-        PlayerChrome.creditLine(for: app.channels.first { $0.id == app.selectedChannelId })
     }
 
     private var timelineKey: String { PlayerChrome.timelineKey(app.timeline) }

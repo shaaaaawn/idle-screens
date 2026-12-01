@@ -98,24 +98,18 @@ import XCTest
     }
 
     func testModeLine() {
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .live, stops: 0, paused: false,
-                                             loading: false, viewers: 2),
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .live, stops: 0, loading: false),
                        "")
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .held, stops: 0, paused: false,
-                                             loading: false, viewers: nil),
-                       "Held")
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .replay, timeline: .past(9), stops: 12, paused: false,
-                                             loading: false, viewers: nil),
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .held, stops: 0, loading: false),
+                       "Play/Pause for live")
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .replay, timeline: .past(9), stops: 12, loading: false),
                        "Replay · 3 of 12")
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 12, paused: true,
-                                             loading: false, viewers: nil),
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 12, loading: false),
                        "Shuffle")
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 1, paused: false,
-                                             loading: false, viewers: nil),
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .shuffle, timeline: .past(0), stops: 1, loading: false),
                        "Shuffle")
         // A phone's push already in the history: Live, but not following.
-        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .past(2), stops: 5, paused: false,
-                                             loading: false, viewers: 3),
+        XCTAssertEqual(PlayerChrome.modeLine(mode: .live, timeline: .past(2), stops: 5, loading: false),
                        "Earlier")
     }
 }

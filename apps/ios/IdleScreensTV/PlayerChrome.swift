@@ -56,13 +56,14 @@ enum PlayerChrome {
 
     /// The line under the scrubber, left side: what the player is doing.
     static func modeLine(mode: TVAppState.PlayMode, timeline: TVAppState.Timeline,
-                         stops: Int, paused: Bool, loading: Bool, viewers: Int?) -> String {
+                         stops: Int, loading: Bool) -> String {
         // A TV says less than the web: the LIVE tag, the mode button and the
         // countdown already speak, so this line only adds what they can't.
         if loading { return "Loading…" }
         switch mode {
         case .live:
-            if timeline == .held { return "Held" }
+            // The HELD chip already says it; say how to leave.
+            if timeline == .held { return "Play/Pause for live" }
             if case .pinned = timeline { return "From your phone" }
             // A phone's push that is already in the history lands on `.past`.
             if case .past = timeline { return "Earlier" }

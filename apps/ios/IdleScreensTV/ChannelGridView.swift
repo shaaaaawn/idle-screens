@@ -104,8 +104,7 @@ struct ChannelGridView: View {
                                         .padding(.top, TV.sectionGap)
                                         .padding(.bottom, TV.headerGap)
                                     ForEach(Self.rows(of: section.channels)) { row in
-                                        CardRow(channels: row.channels, focusReport: focus,
-                                                hiddenTags: section.ownedTags)
+                                        CardRow(channels: row.channels, focusReport: focus)
                                             .padding(.top, row.index == 0 ? 0 : TV.rowGap)
                                     }
                                 }
@@ -266,16 +265,12 @@ private struct CardRow: View {
     let channels: [PublicChannel]
     /// Where the focused card reports itself, to drive the grid's billboard.
     var focusReport: FocusReport?
-    /// Tags the surrounding shelf already says out loud — a "featured" chip
-    /// under a heading that reads Featured is a word repeated four times.
-    var hiddenTags: Set<String> = []
 
     var body: some View {
         HStack(alignment: .top, spacing: TV.columnGap) {
             ForEach(channels) { channel in
                 ChannelCard(channel: channel,
-                            focusReport: focusReport,
-                            hiddenTags: hiddenTags)
+                            focusReport: focusReport)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(channels.count..<ChannelGridView.columnCount, id: \.self) { _ in
@@ -298,7 +293,6 @@ struct ChannelCard: View {
     let channel: PublicChannel
     /// Told when this card gains focus (the grid's billboard follows it).
     var focusReport: FocusReport? = nil
-    var hiddenTags: Set<String> = []
     /// Which surface is pushing the player, so backing out returns here.
     var surface: TVAppState.ChannelSurface = .grid
 
@@ -353,7 +347,7 @@ struct ChannelCard: View {
         }
         .animation(TV.focusAnimation, value: isFocused)
         // The caption belongs to the poster above it; VoiceOver reads the
-        // button's label instead of these three fragments.
+        // button's label instead of these fragments.
         .accessibilityHidden(true)
     }
 

@@ -95,23 +95,20 @@ struct HeroChannelCard: View {
                 .font(.tvDisplay)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            HStack(spacing: 16) {
-                if let viewers = channel.viewers, viewers > 0 {
-                    HStack(spacing: 10) {
-                        Circle()
-                            .fill(Color.appAccent)
-                            .frame(width: 12, height: 12)
-                        Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
-                    }
-                    .foregroundStyle(.white.opacity(0.85))
+            if let viewers = channel.viewers, viewers > 0 {
+                HStack(spacing: 10) {
+                    Circle()
+                        .fill(Color.appAccent)
+                        .frame(width: 12, height: 12)
+                    Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
                 }
+                .font(.tvSubtitle)
+                .foregroundStyle(.white.opacity(0.85))
             }
-            .font(.tvSubtitle)
         }
         .padding(56)
         .accessibilityElement(children: .combine)
     }
-
 }
 
 private struct HeroFrame: ViewModifier {

@@ -136,7 +136,7 @@ struct PlayerControlsView: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 ScrubberBar(mode: app.playMode, timeline: app.timeline,
                             stops: app.historyStops.count, paused: app.modePaused,
-                            loading: app.modeLoading, viewers: app.viewers,
+                            loading: app.modeLoading,
                             nextSceneAt: app.nextSceneAt, now: context.date)
             }
         }
@@ -162,7 +162,6 @@ private struct ScrubberBar: View {
     let stops: Int
     let paused: Bool
     let loading: Bool
-    let viewers: Int?
     let nextSceneAt: Date?
     let now: Date
 
@@ -173,7 +172,7 @@ private struct ScrubberBar: View {
                 .animation(TV.focusAnimation, value: isFocused)
             HStack {
                 Text(PlayerChrome.modeLine(mode: mode, timeline: timeline, stops: stops,
-                                           paused: paused, loading: loading, viewers: viewers))
+                                           loading: loading))
                     .foregroundStyle(.white.opacity(0.78))
                 Spacer()
                 trailing
