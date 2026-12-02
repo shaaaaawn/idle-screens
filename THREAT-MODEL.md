@@ -10,18 +10,20 @@ worth something if it's written down precisely.
    DOM, cookies, or network trust exposed to saver content.
 2. **Viewers of idlescreens.com channels.** A channel viewer renders content
    published by others; that content must not be able to run arbitrary code.
-3. **macOS app users.** The app auto-updates its web bundle from the network;
-   that path must not become a code-injection channel.
+3. **Native app users (macOS, Linux, iOS, tvOS).** The desktop apps auto-update
+   their bundled web assets over the network and display remote channels inside
+   system webviews; the Apple TV app renders untrusted `SaverSpec` JSON natively.
+   None of these paths may become a code-injection or photosensitivity vector.
 
 ## Trust levels
 
 | Content | Trust | Why |
 |---|---|---|
 | `SaverSpec` JSON (schema package) | **Untrusted** | Agent- or user-authored data; validated then compiled |
-| Imperative `SaverPlugin`s (classic savers, black hole) | **Trusted** | First-party reviewed JS shipped in npm packages |
+| Imperative `SaverPlugin`s (classic savers, passthrough savers, Metaquarium) | **Trusted** | First-party reviewed JS shipped in npm packages |
 | Control tracks / `setParam` values | **Untrusted** | Steering data from channels/MCP; interpolates validated spec fields only |
 | Channel scene messages (WebSocket) | **Untrusted** | Resolved to a spec (validated) or a classic saver **id** (allowlist lookup) — never code |
-| Mac app web bundle from idlescreens.com | **Verified** | SHA-256 per file pinned by the manifest, checked before install |
+| Desktop web bundle updates from idlescreens.com | **Verified (TLS + SHA-256)** | SHA-256 per file pinned by the manifest over HTTPS, checked before install |
 
 ## Boundary 1 — the declarative format
 
@@ -34,30 +36,40 @@ security boundary:
   image URLs), so a spec cannot trigger network fetches, exfiltration beacons,
   or file access.
 - **No DOM access.** Compiled savers draw into a canvas the runtime creates.
-- **Bounded resources.** ≤ 36 layers / ≤ 800 entities / speed ≤ 4000 px/s,
-  enforced by `validateSpec` (which never throws and rejects before compile).
-- **No photosensitive flashing.** There is no full-field strobe primitive;
-  pulse amplitude/frequency are capped below WCAG thresholds with per-entity
-  seeded phase. Verifiable per-saver via `@idle-screens/validator`.
+- **Bounded resources.** Layer, entity, speed, and vector-path point/ring limits
+  are enforced by `validateSpec` (which never throws and rejects before compile).
+- **Photosensitivity defenses (WCAG 2.3.1).** `validateSpec` enforces structural
+  floors (no full-field strobe primitive, pulse/cycle/rock period floors, and
+  single-timestamp short-loop rejection); multi-layer or timeline-driven specs
+  should also be gated at publish time via `timelineFlashReport`,
+  `patternHazardReport`, and `@idle-screens/validator` (as idlescreens.com does).
+  Static floors alone cannot eliminate every adversarial multi-layer contrast
+  combination without running the flash and pattern validators.
 - Text sprites render via `fillText` — displayed as glyphs, never parsed as
   HTML/JS.
 
 **Residual risk:** content-level abuse (offensive text/emoji in a spec) is not
 a code-safety issue and is handled at the channel layer (below).
 
-## Boundary 2 — imperative savers and passthrough
+## Boundary 2 — imperative savers, passthrough, and Metaquarium
 
 Imperative plugins are ordinary JavaScript and are **not** sandboxed; they are
-first-party code. Two rules limit blast radius:
+first-party code. Three rules limit blast radius:
 
-- **Passthrough savers** (`manifest.passthrough`, e.g. black hole) may read and
-  mutate the live page via `ctx.page.victims()`. The contract requires saving
-  and restoring inline styles on `dispose()`; the e2e suite asserts restoration.
-  Third-party plugin authors get the same powers — embedding a plugin you didn't
-  review is equivalent to running its code on your page.
+- **Passthrough savers** (`manifest.passthrough`, e.g. black hole, tide,
+  limelight, slipstream, catwalk, spotlight) may read and mutate the live page
+  via `ctx.page.victims()`. The contract requires saving and restoring inline
+  styles on `dispose()`; the e2e suite asserts restoration. Third-party plugin
+  authors get the same powers — embedding a plugin you didn't review is
+  equivalent to running its code on your page.
 - **Worker-ready savers** run in a dedicated Worker with an OffscreenCanvas and
   no DOM; a host stub throws on any `host.*` access, making DOM reads fail
   loudly rather than silently.
+- **`@idle-screens/saver-metaquarium`** bundles Three.js and the Apache-2.0
+  Google Draco WASM decoder locally (`dist/draco/`) so offline/native hosts
+  need no CDN. When optional live-minted fish are enabled, it fetches GLB models
+  over HTTPS from the configured Metaquarium farm / IPFS endpoints (no dynamic
+  JS execution, geometry/textures only).
 
 ## Boundary 3 — channels and MCP (idlescreens.com)
 
@@ -78,35 +90,40 @@ first-party code. Two rules limit blast radius:
   or token brute-force — 128-bit tokens make guessing infeasible, but a flood
   is possible). Rate limiting is future work.
 
-## Boundary 4 — the macOS app update chain
+## Boundary 4 — native clients (macOS, Linux, iOS, tvOS)
 
-- The app is zero-third-party-dependency Swift; the only remote code path is
-  the web bundle refresh from `idlescreens.com/mac/`.
-- `manifest.json` pins a **SHA-256 per file**; the app hashes every download
-  and rejects the whole update on any mismatch (verified by test: a swapped
-  `main.js` is refused and nothing is installed).
-- The manifest itself is trusted-on-fetch over TLS from the first-party origin.
-  Mitigations for a compromised origin: hash pinning localizes tampering to
-  "attacker must also rewrite the manifest"; the fewer-savers guard blocks
-  silent downgrades; "Reset to Built-in Savers" and the shipped-bundle fallback
-  bound the damage window. Signing the manifest (offline key) is future work if
+- **Desktop web bundle updates (`apps/mac`, `apps/linux`).** Both desktop apps
+  can refresh their offline web bundle from `idlescreens.com` over HTTPS
+  (localhost permitted for local dev). `manifest.json` pins a **SHA-256 per
+  file**; each app rejects path traversal, enforces download size/path bounds,
+  verifies every file's hash before staging/swapping, and blocks fewer-saver
+  downgrades. Manifest authenticity currently relies on TLS to the first-party
+  origin; offline cryptographic manifest signing (e.g. Ed25519) is planned if
   distribution widens.
-- Bundle content runs inside WKWebView on `file://` with no added entitlements;
-  casting is outbound-only (`publishScene` POST).
-- The saver overlay never captures credentials: it does not (and cannot,
-  without Accessibility permission) intercept the password field of the real
-  lock screen — locking remains macOS's.
+- **WebView isolation (`apps/mac`, `apps/linux`, `apps/ios`).** Embedded
+  webviews enforce a navigation policy allowlist restricted to the bundled web
+  root (no universal file-URL cross-origin access on WebKitGTK) and the
+  configured server origin (including subframes on iOS). Channel capability keys
+  are seeded via document-start scripts scoped strictly to the matching origin
+  and channel path, never placed in URLs.
+- **Native tvOS/iOS renderer (`apps/ios`).** Untrusted `SaverSpec` JSON rendered
+  natively through SwiftUI Canvas / SpriteKit applies the same motion/pulse/drift
+  WCAG period floors as the JavaScript compiler so a malicious or unvalidated
+  spec cannot strobe native screens.
+- **Lock screen boundary.** Desktop overlays never capture credentials: locking
+  remains the OS / compositor's responsibility.
 
 ## Non-goals
 
-- **DRM / content secrecy** — specs and channels are public by design.
+- **DRM / content secrecy** — public specs and channels are readable by design;
+  private channels rely on capability tokens (`isk_…`).
 - **Sandboxing imperative plugins** — they are trusted first-party code; the
   declarative format is the offering for untrusted authors.
-- **Multi-tenant channel isolation** — until capability auth ships, channels
-  are cooperatively shared.
+- **Account-based RBAC** — write access is capability-token based per channel
+  (holding a channel's token grants steering access to that channel).
 
 ## Reporting
 
-Security issues: open a GitHub issue marked `[security]`, or email the
-maintainer (see `package.json` author) before public disclosure for anything
-exploitable.
+Please report security vulnerabilities privately — see [`SECURITY.md`](SECURITY.md)
+for GitHub Private Vulnerability Reporting instructions. Do not open public
+issues for exploitable bugs or flash-safety bypasses.

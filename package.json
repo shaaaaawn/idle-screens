@@ -22,7 +22,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "pnpm --filter @idle-screens/playground run test:e2e",
-    "test:all": "pnpm build && pnpm typecheck && pnpm lint && pnpm test && pnpm test:e2e",
+    "test:all": "pnpm build && pnpm typecheck && pnpm lint && pnpm test:coverage && pnpm test:e2e",
     "dev": "pnpm --filter @idle-screens/playground run dev",
     "changeset": "changeset"
   },

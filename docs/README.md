@@ -14,10 +14,6 @@ Buildable specs and format explorations.
 - **[linux-app-plan.md](specs/linux-app-plan.md)** — options analysis for Linux support (overlay vs kiosk vs compositor integration).
 - **[linux-app-spec.md](specs/linux-app-spec.md)** — the buildable spec for `apps/linux/` (Rust + WebKitGTK 6, layer-shell). Implemented; `apps/linux/README.md` is the operating doc.
 
-## Runbooks
-
-- **[ios-release.md](ios-release.md)** — TestFlight / App Store runbook for `apps/ios` (CLI-only uploads, build numbering, ASC gotchas).
-
 ## Design notes and roadmaps
 
 - **[roadmap-scene-expressiveness.md](roadmap-scene-expressiveness.md)** — what the declarative schema can and cannot express, and the ordered plan for widening it.

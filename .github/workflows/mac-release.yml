@@ -10,6 +10,7 @@ on:
 jobs:
   build:
     runs-on: macos-26
+    timeout-minutes: 30
     permissions:
       contents: write
     steps:
@@ -44,6 +45,10 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+
+      - name: Run Swift unit tests
+        working-directory: apps/mac
+        run: swift test
 
       - name: Build mac web bundle
         working-directory: apps/mac/web

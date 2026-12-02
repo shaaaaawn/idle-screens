@@ -89,8 +89,8 @@ jobs:
           # are pure logic plus headless renders, so the model is irrelevant.
           udid=$(xcrun simctl list devices available | grep -m1 "${{ matrix.device }}" | grep -oE '[0-9A-F-]{36}' || true)
           if [ -z "$udid" ]; then
-            echo "::warning::no ${{ matrix.device }} simulator on this image — built, but tests did not run"
-            exit 0
+            echo "::error::no ${{ matrix.device }} simulator on this image — cannot run unit tests"
+            exit 1
           fi
           xcodebuild test-without-building \
             -project IdleScreens.xcodeproj -scheme "${{ matrix.scheme }}" \

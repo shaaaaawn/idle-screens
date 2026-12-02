@@ -26,6 +26,7 @@ export default defineConfig({
         'packages/schema/src/**/*.ts',
         'packages/validator/src/**/*.ts',
         'packages/capabilities/src/**/*.ts',
+        'packages/saver-black-hole/src/**/*.ts',
         'packages/saver-tide/src/**/*.ts',
         'packages/saver-limelight/src/**/*.ts',
         'packages/saver-slipstream/src/**/*.ts',
@@ -44,6 +45,7 @@ export default defineConfig({
         'packages/savers-classic/src/*-shared.ts',
         // WebGPU backends — unit-hostile; covered by e2e / device-tier paths.
         'packages/savers-classic/src/*-gpu.ts',
+        'packages/saver-black-hole/src/index.ts',
         'packages/saver-tide/src/index.ts',
         'packages/saver-limelight/src/index.ts',
         'packages/saver-slipstream/src/index.ts',
