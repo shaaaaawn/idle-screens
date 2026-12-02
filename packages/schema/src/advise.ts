@@ -1167,8 +1167,12 @@ function brightestAdditivePlate(
     // group's transform) may reach anywhere; opacity alone moves nothing.
     const moved = layer.transform !== undefined || groupOf(spec, layer)?.transform !== undefined;
     for (const e of entities) {
-      const hex = spriteHex(layer, e);
-      if (hex === null) continue;
+      // What the entity actually paints: a path drawing's parts (fill,
+      // gradient stops, stroke), else its one colour. A drawing whose paint is
+      // all its own never paints the entity colour, declared or not, so that
+      // colour must not light the plate.
+      const inks = spriteInks(layer, e);
+      if (!inks || inks.length === 0) continue;
       const growScale = (e.motion === 'warp' ? WARP_MAX_SCALE : 1) * (e.emit ? Math.max(e.emit.growFrom, e.emit.growTo) : 1);
       const maxDim = Math.max(e.size, e.size2 ?? 0) * (1 + e.growAmp) * growScale;
       if (maxDim < box.fs) continue;
@@ -1176,10 +1180,12 @@ function brightestAdditivePlate(
       if (!moved && !entityReachesBox(e, maxDim / 2, box, w, h)) continue;
       const a = layer.opacity === undefined && layer.group === undefined ? Math.min(1, e.alpha + e.pulseAmp) : Math.min(1, e.alpha + e.pulseAmp) * paintOpacity(spec, layer);
       if (a <= 0) continue;
-      const plate = additivePlate(ground, hexRgb(hex), a, blend);
-      const lum = relativeLuminance(plate);
-      if (!best || lum > best.lum) {
-        best = { rgb: plate, label: layer.key ? `\`${layer.key}\`` : `layers[${lj}]`, lum };
+      for (const hex of inks) {
+        const plate = additivePlate(ground, hexRgb(hex), a, blend);
+        const lum = relativeLuminance(plate);
+        if (!best || lum > best.lum) {
+          best = { rgb: plate, label: layer.key ? `\`${layer.key}\`` : `layers[${lj}]`, lum };
+        }
       }
     }
   }
@@ -1345,9 +1351,9 @@ function pathGroundAt(
       part.gradient.stops.forEach((st, i) => {
         const o = st.opacity ?? 1;
         const c = hexRgb(st.color);
-        const u = pc ?? c;
+        const beneath = pc ?? c;
         const k = weights[i]!;
-        rgb = { r: rgb.r + (c.r * o + u.r * (1 - o)) * k, g: rgb.g + (c.g * o + u.g * (1 - o)) * k, b: rgb.b + (c.b * o + u.b * (1 - o)) * k };
+        rgb = { r: rgb.r + (c.r * o + beneath.r * (1 - o)) * k, g: rgb.g + (c.g * o + beneath.g * (1 - o)) * k, b: rgb.b + (c.b * o + beneath.b * (1 - o)) * k };
       });
     }
     const pa = Math.max(1e-6, ruleArea(part.flat.points, part.rule === 'evenodd', 1, 1));

@@ -39,8 +39,16 @@ Also:
 - `spriteRgb` and the text-contrast advisory estimate a see-through gradient
   stop as part stop, part flat colour. With no flat colour the stop stands for
   itself. Specs that declare a colour read exactly as before.
+- The text-contrast advisory's additive plate (a `lighter`/`screen` layer
+  under `role: 'read'` text) is now lit by the inks a path drawing actually
+  paints — its parts' fills, gradient stops and strokes, brightest first —
+  instead of the entity colour. A drawing whose paint is all its own no
+  longer lights the plate with a colour it never draws, declared or not; a
+  drawing with one bright part is judged by that part.
 - `lerpSpec` at exactly `k = 0` keeps a sprite's or part's outgoing `color`
   when the target has none, so a morph from a coloured drawing to a colourless
   one starts on the outgoing look. Every `k > 0`, and `k = 1`, is unchanged.
-- The JSON Schema requires one of `color`, `gradient`, `stroke` or `parts` on a
-  polygon instead of `color`; the validator holds the exact rule.
+- The JSON Schema requires `color`, `colors` or `parts` on a polygon, or a
+  `gradient` or `stroke` on a `path`/`points` drawing, instead of `color`
+  alone (a `colors`-only polygon, which the validator always accepted, now
+  passes it too); the validator holds the exact rule.

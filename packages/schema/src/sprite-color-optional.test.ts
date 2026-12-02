@@ -129,6 +129,11 @@ describe('validator: a polygon needs no colour when nothing paints it', () => {
     for (const [name, sprite] of Object.entries(PAINTED)) expect(check(spec(sprite)), name).toBe(true);
     expect(check(spec(poly({ sides: 5 })))).toBe(false);
     expect(check(spec(poly({ sides: 5, color: '#ffffff' })))).toBe(true);
+    expect(check(spec(poly({ sides: 5, colors: ['#ffffff', '#000000'] })))).toBe(true);
+    // A gradient or stroke on a plain polygon paints nothing, so it does not excuse the colour.
+    expect(check(spec(poly({ sides: 5, gradient: linear })))).toBe(false);
+    expect(check(spec(poly({ sides: 5, stroke })))).toBe(false);
+    expect(validateSpec(spec(poly({ sides: 5, gradient: linear }))).valid).toBe(false);
   });
 });
 
@@ -301,12 +306,20 @@ describe('perception: a colourless polygon reads exactly as one with an unused c
     expect(rgb.r).toBeCloseTo((0xff + 0xc8) / 2 / 255, 6);
     expect(rgb.g).toBeCloseTo((0xd9 + 0x50) / 2 / 255, 6);
     expect(rgb.b).toBeCloseTo((0xa0 + 0x1e) / 2 / 255, 6);
-    // …which is what a colour equal to each stop would give, and not what black gives.
+    // With a declared colour, each stop is mixed toward it by (1 − opacity):
+    // black under stops at 0.9 and 0.3 keeps 0.9 and 0.3 of each.
     const y = entityOf(spec({ ...sprite, color: '#000000' }));
+    const dark = spriteRgb(y.layer, y.e);
+    expect(dark.r).toBeCloseTo((0xff * 0.9 + 0xc8 * 0.3) / 2 / 255, 6);
+    expect(dark.g).toBeCloseTo((0xd9 * 0.9 + 0x50 * 0.3) / 2 / 255, 6);
+    expect(dark.b).toBeCloseTo((0xa0 * 0.9 + 0x1e * 0.3) / 2 / 255, 6);
+    // A white one lifts each stop by the same share of the way to white.
+    const z = entityOf(spec({ ...sprite, color: '#ffffff' }));
+    expect(spriteRgb(z.layer, z.e).r).toBeCloseTo((0xff * 0.9 + 255 * 0.1 + 0xc8 * 0.3 + 255 * 0.7) / 2 / 255, 6);
     expect(spriteLuma(y.layer, y.e)).toBeLessThan(spriteLuma(x.layer, x.e));
     for (const [name, s] of translucent) {
-      const z = entityOf(spec(s));
-      expect(Number.isFinite(spriteLuma(z.layer, z.e)), name).toBe(true);
+      const w = entityOf(spec(s));
+      expect(Number.isFinite(spriteLuma(w.layer, w.e)), name).toBe(true);
       expect(() => adviseSpec(spec(s), VIEW), name).not.toThrow();
       expect(() => perceiveScene(spec(s), VIEW), name).not.toThrow();
     }
@@ -314,6 +327,33 @@ describe('perception: a colourless polygon reads exactly as one with an unused c
 
   it('pathParts leaves a part without a colour as null, as before', () => {
     expect(pathParts(PAINTED['a gradient-filled path'] as never)[0]!.color).toBeNull();
+  });
+});
+
+describe('text contrast over an additive drawing reads the paint it lays down', () => {
+  const text = { key: 'caption', count: 1, position: { x: 0.5, y: 0.5 }, motion: { type: 'static' }, sprite: { kind: 'textBlock', text: 'Signal locked', maxWidth: 0.4, fontSize: 0.05, color: '#e6e8ef', role: 'read', anchor: 'center' } };
+  const glow = (sprite: Sprite) => ({ key: 'glow', count: 1, position: { x: 0.5, y: 0.5 }, alpha: [0.9, 0.9], blend: 'lighter', motion: { type: 'static' }, sprite });
+  const scene = (sprite: Sprite): SaverSpec => ({ schemaVersion: 1, id: 'a', label: 'a', units: 'viewport', background: { type: 'solid', color: '#05050a' }, layers: [glow(sprite), text] } as unknown as SaverSpec);
+  const legibility = (s: SaverSpec) => adviseSpec(s, { width: 1600, height: 900 }).filter((w) => w.code === 'text-legibility');
+  const dim = { type: 'linear', from: [0, -1], to: [0, 1], stops: [{ at: 0, color: '#101418' }, { at: 1, color: '#181c24' }] };
+  const bright = { type: 'linear', from: [0, -1], to: [0, 1], stops: [{ at: 0, color: '#ffffff' }, { at: 1, color: '#f0f0ff' }] };
+
+  it('a dim gradient drawing leaves the text readable, with or without an unused colour', () => {
+    const drawing = poly({ radius: [0.4, 0.4], path: box, gradient: dim });
+    expect(legibility(scene(drawing))).toEqual([]);
+    // A bright colour nothing paints must not light the plate either.
+    expect(legibility(scene({ ...drawing, color: '#ffffff' }))).toEqual([]);
+  });
+
+  it('a bright gradient drawing washes it out, with or without a colour', () => {
+    const drawing = poly({ radius: [0.4, 0.4], path: box, gradient: bright });
+    expect(legibility(scene(drawing)).length).toBe(1);
+    expect(legibility(scene({ ...drawing, color: '#000000' })).length).toBe(1);
+  });
+
+  it('a drawing is judged by its brightest ink: a dim fill with a bright part still counts', () => {
+    const parts = poly({ radius: [0.4, 0.4], parts: [{ path: box, gradient: dim }, { path: dot, color: '#ffffff' }] });
+    expect(legibility(scene(parts)).length).toBe(1);
   });
 });
 

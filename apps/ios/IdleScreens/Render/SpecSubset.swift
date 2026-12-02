@@ -697,10 +697,13 @@ extension SpecSubset.Sprite: Decodable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
         // A polygon may carry no `color` when nothing paints it (a gradient
-        // fill, stroke-only line art, self-painted parts): the schema's
-        // validator lets it through only then, so this stand-in never reaches
-        // a pixel on a valid spec (PathDrawingTests pins that).
-        let color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#ffffff"
+        // fill, stroke-only line art, self-painted parts), and the validator
+        // lets it through only then. Its stand-in is the engine's
+        // `UNPAINTED_COLOR`, so web and native agree on a state the validator
+        // never saw; on a valid spec it never paints (PathDrawingTests), and a
+        // morph keeps the outgoing colour at k = 0 (SpecTimeline.walk), as
+        // steer.ts does. Other kinds keep their old default.
+        let color = try c.decodeIfPresent(String.self, forKey: .color) ?? (kind == "polygon" ? "#e6e8ef" : "#ffffff")
         let colors = try c.decodeIfPresent([String].self, forKey: .colors) ?? [color]
         switch kind {
         case "circle":
