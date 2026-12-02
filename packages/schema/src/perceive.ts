@@ -660,7 +660,8 @@ export function luminanceGrid(
     const seed = scene.seed;
     const ft = fieldSampleTime(bg, t);
     // The canvas paints a field from a raster FIELD_RASTER_SHORT_SIDE cells
-    // on the short side (compile.ts drawField). A grid finer than that reads
+    // on the short side (compile.ts drawField; FIELD_RASTER_SHORT_SIDE_LOW on
+    // the basic and minimal tiers — this models the default). A grid finer than that reads
     // the raster cell under each grid cell's centre, as the screen shows it,
     // instead of sampling the field per grid cell (finer than any screen,
     // and the dominant cost of a fine grid).

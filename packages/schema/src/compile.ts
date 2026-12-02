@@ -36,11 +36,12 @@ import { trailEchoes, trailFillBudget } from './trail';
 const DEFAULT_STEER_DUR = 1000;
 /**
  * >0 while a rAF loop (a scene's own, or a sequence's driving its children)
- * paints the live frame. A live frame never replays the ghosting warm-up: a
- * slow tick (GC, a throttled tab) would otherwise replay ~110 frames, run
- * slower still, and lock the page (a scene seek still replays, for
- * determinism). JS is single-threaded and renderFrame is synchronous, so one
- * module-level depth covers nested children.
+ * paints the live frame. A live frame does not replay the ghosting warm-up
+ * over a time gap: a slow tick (GC, a throttled tab) would otherwise replay
+ * ~110 frames, run slower still, and lock the page. A scene seek still
+ * replays, for determinism, and so does the first frame after a resize (the
+ * canvas was cleared). JS is single-threaded and renderFrame is synchronous,
+ * so one module-level depth covers nested children.
  */
 let liveFrameDepth = 0;
 

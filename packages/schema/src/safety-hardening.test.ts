@@ -114,6 +114,7 @@ describe('schema safety & DoS hardening', () => {
       layers: [{ count: 1, motion: { type: 'static' }, sprite: { kind: 'polygon', radius: [0.1, 0.1], color: '#fff', path: hugePath } }],
     });
     expect(r.valid).toBe(false);
+    expect(r.errors).toContainEqual(expect.objectContaining({ path: 'layers[0].sprite.path', message: expect.stringMatching(/1\.\.65536 chars/) }));
   });
 
   it('enforces MAX_SCENE_PATH_POINTS in validateSpecPaths', () => {
@@ -170,7 +171,8 @@ describe('schema safety & DoS hardening', () => {
     const circle = { count: 1, motion: { type: 'static' }, sprite: { kind: 'circle', radius: [0.1, 0.1], color: '#ff0000' } } as unknown as SaverSpec['layers'][number];
     expect(spriteRgb(circle, e)).toEqual({ r: 1, g: 0, b: 0 });
     expect(spriteLuma(circle, e)).toBeCloseTo(0.2126, 6);
-    // A path drawing weighs its parts by area: black ring + white square → between the two.
+    // A path drawing weighs its parts by area: a black 2×2 square (area 4) under a
+    // white 1×1 square (area 1) reads as 1/5 white per channel.
     const drawing = {
       count: 1, motion: { type: 'static' },
       sprite: { kind: 'polygon', radius: [0.2, 0.2], color: '#000000', parts: [
@@ -179,9 +181,9 @@ describe('schema safety & DoS hardening', () => {
       ] },
     } as unknown as SaverSpec['layers'][number];
     const rgb = spriteRgb(drawing, e);
-    expect(rgb.r).toBeGreaterThan(0);
-    expect(rgb.r).toBeLessThan(1);
-    expect(rgb.r).toBeCloseTo(rgb.g, 12);
+    expect(rgb.r).toBeCloseTo(0.2, 6);
+    expect(rgb.g).toBeCloseTo(0.2, 6);
+    expect(rgb.b).toBeCloseTo(0.2, 6);
     expect(spriteLuma(drawing, e)).toBeCloseTo(0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b, 12);
   });
 });
