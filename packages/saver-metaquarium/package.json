@@ -2,7 +2,7 @@
   "name": "@idle-screens/saver-metaquarium",
   "version": "0.23.1",
   "description": "Metaquarium screensaver for idle-screens: a three.js fish tank with seeded analytic swim, GLB fish streamed from the Metaquarium farm, seeded neon palette coats, and a steerable camera. The screen is a tank.",
-  "license": "MIT",
+  "license": "MIT AND Apache-2.0",
   "author": "Shawn Partridge",
   "repository": {
     "type": "git",

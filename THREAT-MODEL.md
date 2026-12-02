@@ -40,7 +40,7 @@ security boundary:
   are enforced by `validateSpec` (which never throws and rejects before compile).
 - **Photosensitivity defenses (WCAG 2.3.1).** `validateSpec` enforces structural
   floors (no full-field strobe primitive, pulse/cycle/rock period floors, and
-  single-timestamp short-loop rejection); multi-layer or timeline-driven specs
+  200 ms spacing between timeline changes on one path); multi-layer or timeline-driven specs
   should also be gated at publish time via `timelineFlashReport`,
   `patternHazardReport`, and `@idle-screens/validator` (as idlescreens.com does).
   Static floors alone cannot eliminate every adversarial multi-layer contrast
@@ -56,9 +56,10 @@ a code-safety issue and is handled at the channel layer (below).
 Imperative plugins are ordinary JavaScript and are **not** sandboxed; they are
 first-party code. Three rules limit blast radius:
 
-- **Passthrough savers** (`manifest.passthrough`, e.g. black hole, tide,
-  limelight, slipstream, catwalk, spotlight) may read and mutate the live page
-  via `ctx.page.victims()`. The contract requires saving and restoring inline
+- **Passthrough savers** (`manifest.passthrough`: black hole, tide,
+  limelight, slipstream, catwalk, spotlight) are handed `ctx.page` when they
+  mount on the main thread, so they may read and mutate the live page via
+  `ctx.page.victims()` (spotlight draws over the page without touching it). The contract requires saving and restoring inline
   styles on `dispose()`; the e2e suite asserts restoration. Third-party plugin
   authors get the same powers — embedding a plugin you didn't review is
   equivalent to running its code on your page.
@@ -95,9 +96,10 @@ first-party code. Three rules limit blast radius:
 - **Desktop web bundle updates (`apps/mac`, `apps/linux`).** Both desktop apps
   can refresh their offline web bundle from `idlescreens.com` over HTTPS
   (localhost permitted for local dev). `manifest.json` pins a **SHA-256 per
-  file**; each app rejects path traversal, enforces download size/path bounds,
-  verifies every file's hash before staging/swapping, and blocks fewer-saver
-  downgrades. Manifest authenticity currently relies on TLS to the first-party
+  file**; each app rejects manifest paths that escape the bundle, verifies
+  every file's hash before staging/swapping, and blocks fewer-saver
+  downgrades. Per-file and per-update download size caps are being added to
+  both updaters. Manifest authenticity currently relies on TLS to the first-party
   origin; offline cryptographic manifest signing (e.g. Ed25519) is planned if
   distribution widens.
 - **WebView isolation (`apps/mac`, `apps/linux`, `apps/ios`).** Embedded
@@ -106,10 +108,12 @@ first-party code. Three rules limit blast radius:
   configured server origin (including subframes on iOS). Channel capability keys
   are seeded via document-start scripts scoped strictly to the matching origin
   and channel path, never placed in URLs.
-- **Native tvOS/iOS renderer (`apps/ios`).** Untrusted `SaverSpec` JSON rendered
-  natively through SwiftUI Canvas / SpriteKit applies the same motion/pulse/drift
-  WCAG period floors as the JavaScript compiler so a malicious or unvalidated
-  spec cannot strobe native screens.
+- **Native tvOS/iOS renderer (`apps/ios`).** The Apple TV app renders
+  `SaverSpec` JSON natively (SwiftUI Canvas / SpriteKit), without running the
+  JavaScript validator. Every spec it draws comes from idlescreens.com, which
+  validates it (structural floors plus the flash and pattern reports) at
+  publish and on every steer; clamping the same period and amplitude floors in
+  the native renderer as defence in depth is in progress.
 - **Lock screen boundary.** Desktop overlays never capture credentials: locking
   remains the OS / compositor's responsibility.
 

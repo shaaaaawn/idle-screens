@@ -10,7 +10,8 @@ on:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 30
+    # Covers install, tests, signing and Apple notarization (which can queue for a while).
+    timeout-minutes: 60
     permissions:
       contents: write
     steps:

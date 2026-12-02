@@ -225,7 +225,7 @@ published via OIDC, remove the repo `NPM_TOKEN` secret and prefer
 
 ## Conventions
 
-- TypeScript strict mode with `verbatimModuleSyntax`; `noUncheckedIndexedAccess` is enabled in `tsconfig.base.json` and selectively relaxed in numeric/graphics-heavy saver packages where documented in their local `tsconfig.json`.
+- TypeScript strict mode with `verbatimModuleSyntax`. `noUncheckedIndexedAccess` is on in `tsconfig.base.json`, but every package except `core` turns it off in its own `tsconfig.json` (`grep -l '"noUncheckedIndexedAccess": false' packages/*/tsconfig.json` is the truth).
 - `"type": "module"` throughout -- ESM only.
 - Node >= 22 required (see `engines` in root `package.json`).
 - GitHub org is `shaaaaawn` (5 a's). npm scope is `@idle-screens`. npm username is `shawnfx`.

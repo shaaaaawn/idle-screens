@@ -144,6 +144,16 @@ export default defineConfig({
           functions: 81,
           lines: 88,
         },
+        // saver-black-hole: measured 2026-12-02 → 1.67 / 0 / 0 / 1.83. Only the
+        // manifest and control track have unit tests; the canvas renderer and
+        // page victims run in e2e. A ratchet against getting worse, not a target:
+        // raise it as unit tests land.
+        'packages/saver-black-hole/src/**': {
+          statements: 1,
+          branches: 0,
+          functions: 0,
+          lines: 1,
+        },
         // saver-tide: measured 2026-07-26 → 92.96 / 70.96 / 89.47 / 97.27; gate at −2.
         'packages/saver-tide/src/**': {
           statements: 90,
