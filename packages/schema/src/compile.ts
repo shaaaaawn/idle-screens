@@ -34,6 +34,15 @@ import { FEATHER_MASK_SIZE, FONT_PX_RE, barBox, barFraction, featherRamp, isPath
 import { trailEchoes, trailFillBudget } from './trail';
 
 const DEFAULT_STEER_DUR = 1000;
+/**
+ * >0 while a rAF loop (a scene's own, or a sequence's driving its children)
+ * paints the live frame. A live frame never replays the ghosting warm-up: a
+ * slow tick (GC, a throttled tab) would otherwise replay ~110 frames, run
+ * slower still, and lock the page (a scene seek still replays, for
+ * determinism). JS is single-threaded and renderFrame is synchronous, so one
+ * module-level depth covers nested children.
+ */
+let liveFrameDepth = 0;
 
 /**
  * Apply steering deltas to a spec one at a time, keeping each only if its
@@ -447,7 +456,6 @@ class SpecInstance implements SaverInstance {
   private lastT = 0;
   /** Last time painted — detects non-contiguous seeks for the ghosting warm-up replay. */
   private lastRenderT = Number.NEGATIVE_INFINITY;
-  private inLiveLoop = false;
 
   /** The spec currently being rendered (base spec + any applied steering). */
   private effSpec: SaverSpec;
@@ -639,11 +647,11 @@ class SpecInstance implements SaverInstance {
     this.frameId = requestAnimationFrame((n) => this.loop(n));
     if (this.startT === 0) this.startT = now;
     this.lastT = now - this.startT + this.baseT;
-    this.inLiveLoop = true;
+    liveFrameDepth++;
     try {
       this.renderFrame(this.lastT, this.seed);
     } finally {
-      this.inLiveLoop = false;
+      liveFrameDepth--;
     }
   }
 
@@ -2066,9 +2074,10 @@ class SpecInstance implements SaverInstance {
       const dt = 1000 / 60;
       const contiguous = this.lastRenderT !== Number.NEGATIVE_INFINITY
         && t > this.lastRenderT
-        && (t - this.lastRenderT <= 250 || this.inLiveLoop);
+        && (t - this.lastRenderT <= 250 || liveFrameDepth > 0);
       if (contiguous) {
-        this.paintFrame(t, 1 - Math.pow(g, Math.min(t - this.lastRenderT, 250) / dt));
+        // Decay over the whole gap: after a long live gap the old smear is gone, not frozen on screen.
+        this.paintFrame(t, 1 - Math.pow(g, (t - this.lastRenderT) / dt));
       } else {
         const k = Math.min(Math.ceil(Math.log(1 / 255) / Math.log(g)), LIMITS.maxGhostReplayFrames);
         const t0 = Math.max(0, t - k * dt);
@@ -2099,9 +2108,11 @@ class SpecInstance implements SaverInstance {
     this.w = width;
     this.h = height;
     if (dpr !== undefined) this.saverCtx.dpr = dpr;
+    // Read the scene's time before sizeCanvas forgets the last painted one.
+    const now = this.sceneNow();
     this.sizeCanvas();
     this.rebuild();
-    if (this.paused) this.renderFrame(this.sceneNow(), this.seed);
+    if (this.paused) this.renderFrame(now, this.seed);
   }
 
   /**
@@ -2766,7 +2777,12 @@ class SequenceInstance implements SequenceSaverInstance {
     this.frameId = requestAnimationFrame((n) => this.loop(n));
     if (this.startT === 0) this.startT = now;
     this.lastT = now - this.startT + this.baseT;
-    this.renderFrame(this.lastT, this.seed);
+    liveFrameDepth++;
+    try {
+      this.renderFrame(this.lastT, this.seed);
+    } finally {
+      liveFrameDepth--;
+    }
   }
 
   /**

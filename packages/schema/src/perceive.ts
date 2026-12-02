@@ -16,7 +16,7 @@
 import { createRng } from '@idle-screens/core';
 import { adviseSpec } from './advise';
 import { cohesionOf, type LayerCohesion } from './cohesion';
-import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
+import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, rgbLuma, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
 import { FIELD_RASTER_SHORT_SIDE, fieldRgbAt, fieldSampleTime, rgb255Luma } from './field';
 import { FONT_PX_RE, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
@@ -659,6 +659,11 @@ export function luminanceGrid(
     const short = Math.max(1, Math.min(w, h));
     const seed = scene.seed;
     const ft = fieldSampleTime(bg, t);
+    // The canvas paints a field from a raster FIELD_RASTER_SHORT_SIDE cells
+    // on the short side (compile.ts drawField). A grid finer than that reads
+    // the raster cell under each grid cell's centre, as the screen shows it,
+    // instead of sampling the field per grid cell (finer than any screen,
+    // and the dominant cost of a fine grid).
     const fCols = Math.max(1, Math.round((FIELD_RASTER_SHORT_SIDE * w) / short));
     const fRows = Math.max(1, Math.round((FIELD_RASTER_SHORT_SIDE * h) / short));
     const viaRaster = cols > fCols || rows > fRows;
@@ -740,6 +745,12 @@ export function luminanceGrid(
 
   const cells = new Array<number>(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells[r * cols + c] = bgCells ? bgCells[r * cols + c]! : bgRow[r]!;
+  // In linear mode the cells end up in linear light; measure the deviation
+  // stats against the ground in the same space. (`background` itself stays
+  // gamma luma: callers paint with it.)
+  const linearGround = rgbR && rgbG && rgbB
+    ? Array.from({ length: cols * rows }, (_, i) => relativeLuminance({ r: rgbR[i]!, g: rgbG[i]!, b: rgbB[i]! }))
+    : undefined;
 
   const compose = (idx: number, lum: number, a: number, blend: LayerSpec['blend'], rgb?: Rgb): void => {
     const cur = cells[idx]!;
@@ -750,10 +761,15 @@ export function luminanceGrid(
       const sr = rgb ? rgb.r : lum;
       const sg = rgb ? rgb.g : lum;
       const sb = rgb ? rgb.b : lum;
-      if (blend === 'lighter' || blend === 'screen') {
+      if (blend === 'lighter') {
         rgbR[idx] = Math.min(1, rgbR[idx]! + sr * a);
         rgbG[idx] = Math.min(1, rgbG[idx]! + sg * a);
         rgbB[idx] = Math.min(1, rgbB[idx]! + sb * a);
+      } else if (blend === 'screen') {
+        // Canvas `screen`: B = D + S − D·S, then source-over at alpha a.
+        rgbR[idx] = rgbR[idx]! + a * sr * (1 - rgbR[idx]!);
+        rgbG[idx] = rgbG[idx]! + a * sg * (1 - rgbG[idx]!);
+        rgbB[idx] = rgbB[idx]! + a * sb * (1 - rgbB[idx]!);
       } else if (blend === 'multiply') {
         rgbR[idx] = rgbR[idx]! * (1 - a * (1 - sr));
         rgbG[idx] = rgbG[idx]! * (1 - a * (1 - sg));
@@ -826,8 +842,8 @@ export function luminanceGrid(
     if (!trail) return;
     const headAlpha = alphaAt(e, tPass) * lifeA * alphaScale;
     const headSize = sizeAt(e, tPass);
-    const lum = spriteLuma(layer, e);
     const rgb = linear ? spriteRgb(layer, e) : undefined;
+    const lum = rgb ? rgbLuma(rgb) : spriteLuma(layer, e);
     const soft = layer.sprite.kind === 'circle' && !!layer.sprite.soft;
     const echoes = trailEchoes(trail, tPass, headAlpha, headSize, (pt) => posOf(scene, e, pt), w, h, layer.wrap !== false,
       // As the renderer: a shape echoes at its time samples only; circles fill
@@ -1001,8 +1017,8 @@ export function luminanceGrid(
       splatTrail(layer, e, tPass, entA, alphaScale, entities.length);
       const a = Math.min(1, alphaAt(e, tPass) * entA) * alphaScale;
       if (a <= 0.004) continue;
-      const lum = spriteLuma(layer, e);
       const rgb = linear ? spriteRgb(layer, e) : undefined;
+      const lum = rgb ? rgbLuma(rgb) : spriteLuma(layer, e);
       const p = posOf(scene, e, tPass);
       const sz = layer.transform || layer.group !== undefined ? sizeAt(e, tPass) * paintSize(spec, layer) : sizeAt(e, tPass);
       const s = layer.sprite;
@@ -1216,7 +1232,7 @@ export function luminanceGrid(
   }
 
   // Deviation stats
-  return finishGrid(cols, rows, cells, bgRow, bgCells);
+  return finishGrid(cols, rows, cells, bgRow, bgCells, linearGround);
 }
 
 /**
@@ -1224,7 +1240,7 @@ export function luminanceGrid(
  * or, for a field, its per-cell background (`bgCells`), which deviation is
  * measured against instead so the field's own contours read as ground.
  */
-function finishGrid(cols: number, rows: number, cells: number[], bgRow: number[], bgCells?: number[]): LuminanceGrid {
+function finishGrid(cols: number, rows: number, cells: number[], bgRow: number[], bgCells?: number[], statsGround?: number[]): LuminanceGrid {
   let sum = 0;
   let covered = 0;
   let devSum = 0;
@@ -1236,7 +1252,7 @@ function finishGrid(cols: number, rows: number, cells: number[], bgRow: number[]
     for (let c = 0; c < cols; c++) {
       const v = cells[r * cols + c]!;
       sum += v;
-      const dev = Math.abs(v - (bgCells ? bgCells[r * cols + c]! : bgRow[r]!));
+      const dev = Math.abs(v - (statsGround ? statsGround[r * cols + c]! : bgCells ? bgCells[r * cols + c]! : bgRow[r]!));
       if (dev > 0.03) covered++;
       devSum += dev;
       cxAcc += dev * (c + 0.5);

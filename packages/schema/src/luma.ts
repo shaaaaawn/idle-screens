@@ -40,39 +40,27 @@ export function hexLuma(hex: string): number {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
+/** Perceptual luma (0..1) of a 0..1 sRGB colour — `hexLuma`'s weights. */
+export function rgbLuma(c: Rgb): number {
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
 export function spriteLuma(layer: LayerSpec, e: Entity): number {
+  // Luma is linear in the channels, so the luma of the area-weighted colour
+  // is the area-weighted luma: one weighting, in `spriteRgb`.
+  return rgbLuma(spriteRgb(layer, e));
+}
+
+/**
+ * 0..1 sRGB colour of an entity: what `spriteLuma` weighs, kept per channel
+ * so the safety checks can take true WCAG linear luminance of it.
+ */
+export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
   const s = layer.sprite;
   if (s.kind === 'polygon' && isPathPolygon(s)) {
     // A path drawing reads as its parts' paint, weighted by each part's
     // area: a gradient by its mean stop (opacity-weighted toward the part's
     // colour), a stroke-only part by its stroke.
-    const base = s.colors?.[e.colorIndex] ?? s.color;
-    let sum = 0, wsum = 0;
-    for (const part of pathParts(s)) {
-      const pc = hexLuma(part.color ?? base);
-      let l: number;
-      if (!part.fill) l = part.stroke ? hexLuma(part.stroke.color) : pc;
-      else if (part.gradient) {
-        let g = 0;
-        for (const st of part.gradient.stops) { const o = st.opacity ?? 1; g += hexLuma(st.color) * o + pc * (1 - o); }
-        l = g / part.gradient.stops.length;
-      } else l = pc;
-      const w = Math.max(1e-4, part.fill ? ruleArea(part.flat.points, part.rule === 'evenodd', 1, 1) : part.box.hw * part.box.hh * 0.1) * part.opacity;
-      sum += l * w; wsum += w;
-    }
-    if (wsum > 0) return sum / wsum;
-  }
-  if (isShapedSprite(s)) {
-    return hexLuma(s.colors?.[e.colorIndex] ?? s.color);
-  }
-  if (s.kind === 'text' || s.kind === 'textBlock') return hexLuma(s.color ?? '#e6e8ef');
-  return 0.75; // emoji: mid-bright approximation
-}
-
-/** 0..1 sRGB colour of an entity (parallel to `spriteLuma`, for per-channel linear luminance). */
-export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
-  const s = layer.sprite;
-  if (s.kind === 'polygon' && isPathPolygon(s)) {
     const base = s.colors?.[e.colorIndex] ?? s.color;
     let sr = 0, sg = 0, sb = 0, wsum = 0;
     for (const part of pathParts(s)) {
@@ -100,7 +88,7 @@ export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
     return hexRgb(s.colors?.[e.colorIndex] ?? s.color);
   }
   if (s.kind === 'text' || s.kind === 'textBlock') return hexRgb(s.color ?? '#e6e8ef');
-  return { r: 0.75, g: 0.75, b: 0.75 };
+  return { r: 0.75, g: 0.75, b: 0.75 }; // emoji: mid-bright approximation
 }
 
 /**

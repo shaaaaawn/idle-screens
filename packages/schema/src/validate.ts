@@ -346,7 +346,8 @@ function echo(v: unknown): string {
   try {
     s = JSON.stringify(v) ?? String(v);
   } catch {
-    s = String(v);
+    // BigInt or a cycle: fall back to String, which can itself throw (a null-prototype object).
+    try { s = String(v); } catch { s = '[unprintable value]'; }
   }
   return s.length > 48 ? `${s.slice(0, 45)}…` : s;
 }
@@ -408,7 +409,7 @@ function normalizeColors(spec: unknown): void {
   for (const layer of spec.layers) {
     if (!isObj(layer)) continue;
     const sprite = (layer as Record<string, unknown>).sprite;
-    if (!isObj(sprite) || Object.isFrozen(sprite) || !Object.isExtensible(sprite)) continue;
+    if (!isObj(sprite)) continue;
     const sp = sprite as Record<string, unknown>;
     if (Array.isArray(sp.colors) && sp.colors.length > 0 && sp.color === undefined) {
       sp.color = sp.colors[0];
@@ -444,7 +445,6 @@ function aliasSpriteSize(spec: unknown): SpecWarning[] {
     if (!isObj(layer) || !isObj(layer.sprite)) return;
     const sp = layer.sprite;
     if (sp.size === undefined || !LAYER_SIZED_SPRITES.has(sp.kind as string) || layer.size !== undefined) return;
-    if (Object.isFrozen(layer) || !Object.isExtensible(layer) || Object.isFrozen(sp) || Object.isSealed(sp)) return;
     layer.size = sp.size;
     delete sp.size;
     out.push({ path: `layers[${i}].sprite.size`, code: 'misplaced-property', message: `${SPRITE_SIZE_MISPLACED} (applied as layers[${i}].size this time)` });
@@ -453,9 +453,30 @@ function aliasSpriteSize(spec: unknown): SpecWarning[] {
 }
 
 export function validateSpec(spec: unknown): ValidationResult {
-  normalizeColors(spec);
-  const repaired = aliasSpriteSize(spec);
-  const result = validateSpecCore(spec);
+  let target = spec;
+  let repaired: SpecWarning[];
+  try {
+    normalizeColors(target);
+    repaired = aliasSpriteSize(target);
+  } catch {
+    // A frozen, sealed or read-only input can't be repaired in place (strict-mode
+    // writes throw). Repair a copy instead, so it validates exactly as its
+    // mutable twin would; the caller's object is left as it was given.
+    try {
+      target = structuredClone(spec);
+    } catch {
+      return { valid: false, errors: [{ path: '', message: 'spec must be plain JSON data (it could not be copied for validation)' }], warnings: [] };
+    }
+    normalizeColors(target);
+    repaired = aliasSpriteSize(target);
+  }
+  let result: ValidationResult;
+  try {
+    result = validateSpecCore(target);
+  } catch (e) {
+    // validateSpec never throws: an input the checks cannot walk (a cycle, an exotic object) is invalid.
+    return { valid: false, errors: [{ path: '', message: `spec could not be validated: ${e instanceof Error ? e.message : 'unreadable input'}` }], warnings: repaired };
+  }
   if (repaired.length > 0) result.warnings = [...repaired, ...(result.warnings ?? [])];
   return result;
 }
@@ -711,6 +732,7 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
   // computed once, on the first such key: it costs a validation of the base.
   let basePaths: string[] | undefined;
   const times = new Map<string, number[]>();
+  const sameTimeLandings = new Map<string, Set<number>>();
   let latest = 0;
   tl.keys.forEach((key, i) => {
     const p = `timeline.keys[${i}]`;
@@ -775,10 +797,15 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
         warn(`${p}.path`, 'timeline-structural-key', `'${key.path}' is structural (placement, count, motion, size…): the scene rebuilds at this key and entities re-seed — a pop, not a glide. Animate paint (colour, opacity, transform, polygon points) instead`);
       }
     }
+    const dur = isNum(key.dur) ? key.dur : DEFAULT_KEY_DUR;
     const list = times.get(cp) ?? [];
     list.push(t);
     times.set(cp, list);
-    const dur = isNum(key.dur) ? key.dur : DEFAULT_KEY_DUR;
+    // Keys on one path at one t land at t + dur: equal durations are one change
+    // (the later key wins), different ones are two changes inside one key time.
+    const landings = sameTimeLandings.get(`${cp}\u0000${t}`) ?? new Set<number>();
+    landings.add(t + dur);
+    sameTimeLandings.set(`${cp}\u0000${t}`, landings);
     if (tl.loop === true && isNum(tl.duration) && t + dur > tl.duration) {
       warn(`${p}.dur`, 'timeline-glide-overruns-lap', `this key's glide ends at ${t + dur} ms, after the ${tl.duration} ms lap — the wrap cuts it short`);
     }
@@ -798,9 +825,22 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
       if (distinct.length > 1) {
         const wrapGap = tl.duration - distinct[distinct.length - 1]! + distinct[0]!;
         if (wrapGap < minGap) err('timeline.keys', `keys on '${path}' at ${distinct[distinct.length - 1]} ms and ${distinct[0]} ms (next lap) are closer than ${minGap} ms across the loop wrap (flash safety)`);
-      } else if (distinct.length === 1) {
-        const minLap = list.length > 1 ? minGap * 2 : minGap;
-        if (tl.duration < minLap) err('timeline.duration', `loop duration ${tl.duration} ms for '${path}' is shorter than ${minLap} ms (flash safety)`);
+      } else if (distinct.length === 1 && tl.duration < minGap) {
+        // One key time per lap still changes once a lap: the lap is the spacing.
+        err('timeline.duration', `loop duration ${tl.duration} ms for '${path}' is shorter than ${minGap} ms, so its keys repeat faster than that (flash safety)`);
+      }
+    }
+  }
+  for (const [k, landings] of sameTimeLandings) {
+    if (landings.size < 2) continue;
+    const [path, t] = k.split('\u0000');
+    const sorted = [...landings].sort((a, b) => a - b);
+    // A snap and a long glide from one time ({dur: 0} then {dur: 24000}) is fine;
+    // two landings closer than the floor are a change and a change back.
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i]! - sorted[i - 1]! < minGap) {
+        err('timeline.keys', `keys on '${path}' at ${t} ms land at ${sorted[i - 1]} and ${sorted[i]} ms (their durations differ), closer than ${minGap} ms (flash safety)`);
+        break;
       }
     }
   }
@@ -2015,15 +2055,18 @@ export function assertValidSpec(spec: unknown): SaverSpec {
  * bounds) are checked here.
  */
 export function validateSequence(seq: unknown): ValidationResult {
-  // Normalize each segment's scene (F3: colors-without-color auto-default)
-  if (isObj(seq) && Array.isArray(seq.segments)) {
-    for (const seg of seq.segments) {
-      if (isObj(seg) && isObj((seg as Record<string, unknown>).scene)) {
-        normalizeColors((seg as Record<string, unknown>).scene);
+  // Normalize each segment's scene (F3: colors-without-color auto-default).
+  // Best effort: a frozen scene is repaired on a copy by validateSpec below.
+  try {
+    if (isObj(seq) && Array.isArray(seq.segments)) {
+      for (const seg of seq.segments) {
+        if (isObj(seg) && isObj((seg as Record<string, unknown>).scene)) {
+          normalizeColors((seg as Record<string, unknown>).scene);
+        }
       }
     }
-  }
-  if (isObj(seq) && isObj(seq.bed)) normalizeColors(seq.bed);
+    if (isObj(seq) && isObj(seq.bed)) normalizeColors(seq.bed);
+  } catch { /* read-only input */ }
   const errors: SpecError[] = [];
   const warnings: SpecWarning[] = [];
   const err = (path: string, message: string): void => void errors.push({ path, message: message + enumHint(seq, path, message) });

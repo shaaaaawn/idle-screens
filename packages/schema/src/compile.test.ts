@@ -174,6 +174,16 @@ describe('compileSaver', () => {
     inst.dispose();
   });
 
+  it('a paused resize repaints the frame it was showing, not t = 0', () => {
+    const plugin = compileSaver(SNOWFALL_SPEC);
+    const inst = mountSync(plugin, saverCtx({ reducedMotion: true }));
+    inst.renderFrame!(3000, 42); // a paused scene seeked to 3 s
+    const spy = vi.spyOn(inst, 'renderFrame');
+    inst.resize(1280, 720, 1);
+    expect(spy).toHaveBeenCalledWith(3000, expect.any(Number));
+    inst.dispose();
+  });
+
   it('applyTrack is exposed and callable', () => {
     const plugin = compileSaver(SNOWFALL_SPEC);
     const inst = mountSync(plugin);

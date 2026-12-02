@@ -552,10 +552,18 @@ export type PathFillRule = 'auto' | 'nonzero' | 'evenodd';
 const pathCache = { auto: new Map<string, FlattenedPath>(), nonzero: new Map<string, FlattenedPath>(), evenodd: new Map<string, FlattenedPath>() };
 const pathCacheBytes = { auto: 0, nonzero: 0, evenodd: 0 };
 const MAX_PATH_CACHE_BYTES = 2_000_000;
+// Parse-time ceilings that keep one path's flattening bounded (the O(n²)
+// simplify and the O(rings²) containment pass in joinRings/bridge). Set well
+// above real drawings: across ~13.5k distinct paths in shipped presets and eval
+// takes (2026-12) the largest needed 3,756 raw points, 729 closed rings, 1,410
+// subpaths and 729 traced rings — a Sierpinski control and frost/guilloche
+// presets — so each ceiling leaves at least 2.5× headroom.
+const MAX_PATH_INPUT_CHARS = 262_144;
 const MAX_RAW_PATH_POINTS = 16_384;
-const MAX_RAW_RINGS = 256;
-const MAX_RAW_LINES = 2048;
-const MAX_TRACED_RINGS = 512;
+const MAX_RAW_RINGS = 2048;
+const MAX_RAW_LINES = 4096;
+const MAX_TRACED_RINGS = 4096;
+const MAX_TRACED_POINTS = 65_536;
 
 export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPath {
   const key = rule === 'nonzero' || rule === 'evenodd' ? rule : 'auto';
@@ -564,14 +572,18 @@ export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPa
   if (hit) return hit;
   let out: FlattenedPath;
   try {
+    // Before tokenizing: a huge string would otherwise be split into tokens in full first.
+    if (d.length > MAX_PATH_INPUT_CHARS) throw new Error(`path is longer than ${MAX_PATH_INPUT_CHARS} characters`);
     const parsed = parseAndFlatten(d);
     const rings = parsed.rings.map(simplifyRing).filter((r) => r.length >= 3);
     const lines = parsed.lines.map((l) => ({ points: l.closed ? simplifyRing(l.points) : simplifyLine(l.points), closed: l.closed }));
     out = { points: rule === 'auto' ? joinRings(rings) : bridge(rings), subpaths: rings.length, lines };
   } catch (e) {
-    return { points: [], subpaths: 0, lines: [], error: e instanceof Error ? e.message : String(e) };
+    // Errors are cached too: validation and every render ask again for the same string.
+    out = { points: [], subpaths: 0, lines: [], error: e instanceof Error ? e.message : String(e) };
   }
-  const approxBytes = d.length * 2 + out.points.length * 32;
+  const linePoints = out.lines.reduce((n, l) => n + l.points.length, 0);
+  const approxBytes = d.length * 2 + (out.points.length + linePoints) * 32;
   if (approxBytes <= MAX_PATH_CACHE_BYTES) {
     if (cache.size >= 256 || pathCacheBytes[key] + approxBytes > MAX_PATH_CACHE_BYTES) {
       cache.clear();
@@ -1135,10 +1147,15 @@ function joinRings(rings: Pt[][]): Pt[] {
     done.push(n);
   }
   const traced: Pt[][] = [];
+  let tracedPoints = 0;
   const trace = (r: Pt[], m: number): void => {
     const o = Math.sign(signedArea(r)) === Math.sign(m) ? r : r.slice().reverse();
     const reps = Math.abs(m);
+    // Bound what tracing emits (rings × their points), not just the ring count:
+    // a ring traced m times flattens to m copies of its points.
+    tracedPoints += reps * r.length;
     if (traced.length + reps > MAX_TRACED_RINGS) throw new Error(`path exceeds ${MAX_TRACED_RINGS} overlapping rings`);
+    if (tracedPoints > MAX_TRACED_POINTS) throw new Error(`path traces more than ${MAX_TRACED_POINTS} points`);
     for (let k = 0; k < reps; k++) traced.push(o);
   };
   for (let n = 0; n < rings.length; n++) {
