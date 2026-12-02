@@ -1,5 +1,26 @@
 # @idle-screens/schema
 
+## 3.18.5
+
+### Patch Changes
+
+- 503e66f: Harden SaverSpec flash safety and DoS limits:
+  
+  - Flash and pattern checks measure true per-channel WCAG linear luminance, so saturated red and magenta strobes and gratings no longer pass at a fifth of their real brightness.
+  - Timeline flash check: short loops are unrolled across a full one-second window, and `validateSpec` rejects keys on one path at one time whose landings (`t + dur`) are under the 200 ms floor apart — the two-keys-at-`t:0` loop strobe. A snap-then-glide pair (`dur: 0` then a long glide) stays valid.
+  - `MAX_SCENE_PATH_POINTS` is enforced on timeline and steer paths too.
+  - SVG paths: bounded flattening (raw points, closed rings, subpaths, traced rings and points, input length — all well above what shipped scenes use), byte-budgeted path caches that also remember failed paths, and viewport-clipped rasterizing of extreme strokes, streaks and links.
+  - `ghosting` no longer replays its warm-up on a slow live frame (sequence children included), so a throttled tab cannot lock the page; a paused resize repaints the frame it was showing.
+  - `validateSpec` never throws: frozen or read-only specs validate as their mutable twin would, and unprintable values, cycles and reserved group names (`__proto__`, `constructor`, `prototype`) are reported as errors.
+- 9d4e1f7: Advisories and docs from MCP feedback F160 and F162:
+  
+  - `adviseSpec` with no `t`: a layer whose opacity (`opacity`, a textBlock's `sprite.opacity`, its group's `opacity`) or text colour is keyed on the `timeline` is judged at its most visible before `sparse-scene`, the "declared dense" density mismatch or `text-legibility` fire. A caption that fades in at 1 s and out by 4.6 s no longer reads as empty and illegible at the default 5 s instant. The peak is analytic (the largest value the path reaches; a glide that `until` cuts short counts only as far as it has got), computed only when one of those warnings is about to fire. A `role: 'read'` caption is also read at the moments its own keys settle, in the scene as it stands then, so a glow that only fades in after the caption has left does not flag it. With an explicit `t`, nothing changes.
+  - The validator warns `no-effect` on a `text` layer's `size` when its `font` carries a px size, because the font's px size sets the glyph size (under `bounce` / `rise` the message notes that `size` still sets the edge margin).
+  - FORMAT.md, the JSON Schema and the validator message state the path-part `stroke.width` cap (`0 < width ≤ 0.5`, unit-box units, `width × radius × min(w, h)` px). FORMAT.md no longer says that every stroke width is a fraction of `min(width, height)`.
+- 6d9a51b: `text-safe-area` now also judges long undeclared text. A `text` / `textBlock` layer that is not `role: 'read'` (so an `atmosphere` caption, or none) warns when one of its lines is 5+ words and sits within 5 % of a viewport edge, where bezels hide it and the viewer's control bar covers the bottom. Short labels stay silent; `role: 'read'` layers are judged as before.
+- Updated dependencies [d899b75]
+  - @idle-screens/core@0.4.9
+
 ## 3.18.4
 
 ### Patch Changes
