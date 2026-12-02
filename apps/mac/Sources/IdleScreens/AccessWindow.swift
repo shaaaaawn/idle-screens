@@ -130,8 +130,7 @@ final class AccessWindow: NSObject, NSWindowDelegate {
         self.qrView.image = pair.url.flatMap { QRCode.image(for: $0.absoluteString) }
         self.copyLinkButton.isEnabled = pair.url != nil
         NSLog(
-          "[idle-screens] pair code minted: \(pair.code) link=\(pair.url?.absoluteString ?? "none")"
-            + " qr=\(self.qrView.image == nil ? "failed" : "ok")")
+          "[idle-screens] pair code minted (qr=\(self.qrView.image == nil ? "failed" : "ok"))")
         self.startCountdown()
       case .failure(let error):
         self.current = nil

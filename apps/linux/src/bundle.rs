@@ -172,17 +172,53 @@ pub fn is_safe_manifest_path(path: &str) -> bool {
         .any(|segment| segment == ".." || segment.is_empty())
 }
 
+/// Max bytes accepted per downloaded bundle file (defends against unbounded OOM).
+const MAX_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
+/// Max bytes accepted across one whole bundle download.
+const MAX_TOTAL_DOWNLOAD_BYTES: u64 = 256 * 1024 * 1024;
+/// Max files one manifest may list.
+const MAX_MANIFEST_FILES: usize = 2_000;
+
+/// `https` anywhere; plain `http` only to this machine (`localhost` or
+/// `127.0.0.1`, any port) for dev. The authority is parsed, not prefix-matched,
+/// so `http://localhost:80@evil.example/` (userinfo) is refused.
+fn is_allowed_update_base(base: &str) -> bool {
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains(['@', '\\']) {
+        return false;
+    }
+    if scheme.eq_ignore_ascii_case("https") {
+        return true;
+    }
+    if !scheme.eq_ignore_ascii_case("http") {
+        return false;
+    }
+    let host = match authority.rsplit_once(':') {
+        Some((host, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => host,
+        Some(_) => return false,
+        None => authority,
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1"
+}
+
 /// Fetch + verify + install the latest bundle. Returns a human-readable outcome.
 pub fn check_updates(settings: &Settings) -> anyhow::Result<String> {
     let base = &settings.update_base_url;
+    if !is_allowed_update_base(base) {
+        bail!("refusing non-HTTPS update base URL: {base}");
+    }
     let manifest_url = format!("{base}manifest.json");
-    let manifest: Manifest = serde_json::from_reader(
+    let manifest: Manifest = serde_json::from_reader(std::io::Read::take(
         ureq::get(&manifest_url)
             .timeout(std::time::Duration::from_secs(10))
             .call()
             .with_context(|| format!("fetching {manifest_url}"))?
             .into_reader(),
-    )
+        1024 * 1024,
+    ))
     .context("parsing manifest.json")?;
 
     let current = cached_version();
@@ -202,20 +238,41 @@ pub fn check_updates(settings: &Settings) -> anyhow::Result<String> {
     std::fs::create_dir_all(&staging)?;
 
     let install = || -> anyhow::Result<()> {
+        if manifest.files.len() > MAX_MANIFEST_FILES {
+            bail!(
+                "manifest lists {} files (max {MAX_MANIFEST_FILES})",
+                manifest.files.len()
+            );
+        }
+        let mut total: u64 = 0;
         for file in &manifest.files {
             if !is_safe_manifest_path(&file.path) {
                 bail!("unsafe manifest path: {}", file.path);
             }
             let url = format!("{base}{}", file.path);
+            // Read at most one byte past whichever cap is nearer, so either
+            // overrun is detected without buffering the excess.
+            let cap = MAX_DOWNLOAD_BYTES.min(MAX_TOTAL_DOWNLOAD_BYTES - total);
             let mut bytes = Vec::new();
-            std::io::copy(
-                &mut ureq::get(&url)
+            let mut limited = std::io::Read::take(
+                ureq::get(&url)
                     .timeout(std::time::Duration::from_secs(30))
                     .call()
                     .with_context(|| format!("fetching {url}"))?
                     .into_reader(),
-                &mut bytes,
-            )?;
+                cap + 1,
+            );
+            std::io::copy(&mut limited, &mut bytes)?;
+            if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+                bail!(
+                    "file {} exceeds max download size ({MAX_DOWNLOAD_BYTES} bytes)",
+                    file.path
+                );
+            }
+            total += bytes.len() as u64;
+            if total > MAX_TOTAL_DOWNLOAD_BYTES {
+                bail!("bundle exceeds max total download size ({MAX_TOTAL_DOWNLOAD_BYTES} bytes)");
+            }
             let digest = hex(&Sha256::digest(&bytes));
             if digest != file.sha256.to_lowercase() {
                 bail!("sha256 mismatch for {} ({digest})", file.path);
@@ -320,6 +377,33 @@ mod tests {
         assert!(!is_safe_manifest_path("a//b"));
         assert!(!is_safe_manifest_path(""));
         assert!(!is_safe_manifest_path("\\windows"));
+    }
+
+    #[test]
+    fn update_base_parses_the_authority() {
+        assert!(is_allowed_update_base("https://idlescreens.com/linux/"));
+        assert!(is_allowed_update_base("HTTPS://idlescreens.com/linux/"));
+        assert!(is_allowed_update_base("https://idlescreens.com:8443/"));
+        assert!(is_allowed_update_base("http://localhost:8787/linux/"));
+        assert!(is_allowed_update_base("http://localhost/linux/"));
+        assert!(is_allowed_update_base("HTTP://LOCALHOST:5177/"));
+        assert!(is_allowed_update_base("http://127.0.0.1:8787/"));
+        assert!(is_allowed_update_base("http://127.0.0.1/"));
+
+        assert!(!is_allowed_update_base("http://localhost:80@evil.example/"));
+        assert!(!is_allowed_update_base("https://user@idlescreens.com/"));
+        assert!(!is_allowed_update_base("http://localhost.evil.example/"));
+        assert!(!is_allowed_update_base("http://127.0.0.1.evil.example/"));
+        assert!(!is_allowed_update_base("http://evil.example/"));
+        assert!(!is_allowed_update_base("http://localhost:/"));
+        assert!(!is_allowed_update_base("http://localhost:80x/"));
+        assert!(!is_allowed_update_base("http://localhost\\@evil.example/"));
+        assert!(!is_allowed_update_base("http://[::1]:8787/"));
+        assert!(!is_allowed_update_base("https:///nohost"));
+        assert!(!is_allowed_update_base("ftp://idlescreens.com/"));
+        assert!(!is_allowed_update_base("file:///etc/"));
+        assert!(!is_allowed_update_base("idlescreens.com/linux/"));
+        assert!(!is_allowed_update_base(""));
     }
 
     #[test]

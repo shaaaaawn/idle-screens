@@ -115,11 +115,12 @@ struct SpecSubset: Decodable, Equatable {
         /// sliding as a block (web parity: compile.ts paintBackground).
         func driftedStops(at t: Double) -> [GradientStop] {
             guard let stops, let drift, drift.period > 0 else { return stops ?? [] }
-            let amount = drift.amount ?? 0.15
+            let period = Swift.max(10_000, drift.period)
+            let amount = Swift.min(0.3, Swift.max(0, drift.amount ?? 0.15))
             let n = Double(stops.count)
             return stops.enumerated().map { i, stop in
                 let phase = Double(i) / n * 2 * .pi
-                let at = stop.at + amount * sin(t * 2 * .pi / drift.period + phase)
+                let at = stop.at + amount * sin(t * 2 * .pi / period + phase)
                 return GradientStop(at: Swift.min(1, Swift.max(0, at)), color: stop.color)
             }
         }
@@ -861,6 +862,8 @@ struct CompiledEntity: Equatable, Sendable {
     /// Layer clock: a shared pulse phase (radians) and a time multiplier.
     var pulsePhase: Double?
     var clockRate: Double = 1
+    /// The layer declares a `clock` (even at rate 1): its flash floors tighten.
+    var clocked = false
     /// Sparse-event window (see SpecSubset.Emit), or nil for always-present.
     var emit: EmitParams?
     /// True when this entity's orbit is centred on a parent layer's entity
@@ -1509,6 +1512,7 @@ extension SpecSubset.Layer {
             if motionType != "path" { e.path = nil }
             e.pulsePhase = pulsePhase
             e.clockRate = clock?.rate ?? 1
+            e.clocked = clock != nil
             e.extent = extent
             e.headingLeft = vx < 0
             e.ordered = ordered

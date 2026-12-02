@@ -26,10 +26,15 @@ enum ChannelKeySeed {
     let parts = url.path.split(separator: "/", omittingEmptySubsequences: true)
     guard parts.count >= 2, parts[0] == "channel" || parts[0] == "c" else { return nil }
     let id = String(parts[1])
+    return isChannelId(id) ? id : nil
+  }
+
+  /// The server's channel id shape: 1–64 of `[A-Za-z0-9_-]`.
+  static func isChannelId(_ id: String) -> Bool {
     let allowed = id.unicodeScalars.allSatisfy {
       $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_")
     }
-    return allowed && (1...64).contains(id.count) ? id : nil
+    return allowed && (1...64).contains(id.count)
   }
 
   /// The server's own shape for a channel token (`^isk_[A-Za-z0-9_-]+$`),

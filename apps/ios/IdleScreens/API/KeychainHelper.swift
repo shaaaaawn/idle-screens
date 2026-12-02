@@ -1,8 +1,8 @@
 import Foundation
 import Security
 
-/// Thin wrapper over the iOS Keychain for channel capability tokens.
-/// Pattern matches farco-bolo's KeychainHelper (service-scoped generic passwords).
+/// Thin wrapper over the iOS Keychain for channel capability tokens
+/// (service-scoped generic passwords).
 ///
 /// Items are stored **synchronizable**, so they ride iCloud Keychain to the
 /// user's other devices. Without it a token lives on exactly one phone: an iPad

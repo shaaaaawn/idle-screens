@@ -788,7 +788,7 @@ export function buildEvalsPanel(mount: HTMLElement, opts: EvalsPanelOptions = {}
     btn.className = 'evals-nav-item';
     btn.dataset.id = b.id;
     if (b.id === benchmarkId) btn.classList.add('active');
-    btn.innerHTML = `<span class="evals-nav-name">${b.title}</span><span class="evals-nav-meta">× ${catalog.artists.length} artists</span>`;
+    btn.innerHTML = `<span class="evals-nav-name">${escapeHtml(b.title)}</span><span class="evals-nav-meta">× ${catalog.artists.length} artists</span>`;
     btn.addEventListener('click', () => {
       benchmarkId = b.id;
       compareNav.querySelectorAll('.evals-nav-item').forEach((el) => {
@@ -805,7 +805,7 @@ export function buildEvalsPanel(mount: HTMLElement, opts: EvalsPanelOptions = {}
     btn.className = 'evals-nav-item';
     btn.dataset.id = a.id;
     if (a.id === artistId) btn.classList.add('active');
-    btn.innerHTML = `<span class="evals-nav-name">${a.artist}</span><span class="evals-nav-meta">${a.movement}</span>`;
+    btn.innerHTML = `<span class="evals-nav-name">${escapeHtml(a.artist)}</span><span class="evals-nav-meta">${escapeHtml(a.movement)}</span>`;
     btn.addEventListener('click', () => {
       artistId = a.id;
       artistNav.querySelectorAll('.evals-nav-item').forEach((el) => {

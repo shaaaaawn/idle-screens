@@ -14,13 +14,29 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
   private var webView: WKWebView?
   private var queue: [String] = []
   private var settleTimer: Timer?
+  /// The load in flight. A callback for any other navigation (one the next
+  /// load replaced, or one from a torn-down view) is stale.
+  private var navigation: WKNavigation?
+  /// Bumped by every batch, every load and teardown; a timer or snapshot
+  /// completion carrying an older value is stale and must not touch `queue`.
+  private var generation = 0
 
   /// Called on the main thread as each thumbnail becomes available.
   var onThumb: ((_ id: String, _ image: NSImage) -> Void)?
   /// Called when the whole queue is done (or there was nothing to do).
   var onComplete: (() -> Void)?
 
-  private lazy var cacheDir: URL = {
+  /// Resolved once per `generateMissing` batch (and on first use), not per
+  /// lookup: every key hashes savers.json.
+  private var resolvedCacheDir: URL?
+  private var cacheDir: URL {
+    if let dir = resolvedCacheDir { return dir }
+    let dir = Self.makeCacheDir()
+    resolvedCacheDir = dir
+    return dir
+  }
+
+  private static func makeCacheDir() -> URL {
     // Key the cache on a hash of savers.json (falling back to app version) so a
     // bundle refresh or any saver-list change regenerates thumbnails.
     let key: String
@@ -34,7 +50,7 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
     let dir = base.appendingPathComponent("idle-screens/thumbs/\(key)", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
-  }()
+  }
 
   private func cacheURL(_ id: String) -> URL {
     cacheDir.appendingPathComponent("\(id).png")
@@ -61,6 +77,8 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
 
   /// Generate any thumbnails not already cached. No-op in channel mode.
   func generateMissing(ids: [String]) {
+    teardown()
+    resolvedCacheDir = Self.makeCacheDir()
     queue = ids.filter { !FileManager.default.fileExists(atPath: cacheURL($0).path) }
     guard !queue.isEmpty else { onComplete?(); return }
     setupWebView()
@@ -105,24 +123,59 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
       URLQueryItem(name: "saver", value: id),
       URLQueryItem(name: "seed", value: "42"),
     ]
-    webView.loadFileURL(comps.url!, allowingReadAccessTo: webRoot)
+    generation += 1
+    navigation = webView.loadFileURL(comps.url!, allowingReadAccessTo: webRoot)
+  }
+
+  /// Is this callback about the load in flight now?
+  private func isCurrent(_ webView: WKWebView, _ navigation: WKNavigation?) -> Bool {
+    webView === self.webView && (self.navigation == nil || navigation === self.navigation)
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    guard isCurrent(webView, navigation) else { return }
     // Let the saver populate the frame before snapshotting. Slow savers (fish
     // swim in from the edges) need a couple seconds; this is one-time + cached.
     settleTimer?.invalidate()
+    let token = generation
     settleTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
-      self?.snapshot()
+      guard let self, self.generation == token else { return }
+      self.snapshot()
     }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    guard isCurrent(webView, navigation) else { return }
+    skipCurrent()
+  }
+
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    guard isCurrent(webView, navigation) else { return }
+    skipCurrent()
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard webView === self.webView else { return }
+    skipCurrent()
+  }
+
+  private func skipCurrent() {
+    settleTimer?.invalidate()
+    settleTimer = nil
+    if !queue.isEmpty { queue.removeFirst() }
+    renderNext()
   }
 
   private func snapshot() {
     guard let webView, let id = queue.first else { return }
     let config = WKSnapshotConfiguration()
     config.rect = webView.bounds
+    let token = generation
     webView.takeSnapshot(with: config) { [weak self] image, _ in
-      guard let self else { return }
+      guard let self, self.generation == token, self.queue.first == id else { return }
       if let image, let png = Self.pngData(image) {
         try? png.write(to: self.cacheURL(id))
         let menuImg = image
@@ -142,8 +195,12 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
   }
 
   private func teardown() {
+    generation += 1
     settleTimer?.invalidate()
     settleTimer = nil
+    navigation = nil
+    webView?.navigationDelegate = nil
+    webView?.stopLoading()
     window?.orderOut(nil)
     window?.contentView = nil
     window = nil

@@ -144,6 +144,10 @@ final class SaverController: NSObject, WKNavigationDelegate {
   }
 
   @objc func dismiss() {
+    dismiss(immediate: false)
+  }
+
+  func dismiss(immediate: Bool) {
     guard isShowing else { return }
     isShowing = false
     sessionDisplayKey = nil
@@ -158,21 +162,32 @@ final class SaverController: NSObject, WKNavigationDelegate {
     let closing = windows
     windows.removeAll()
     overlays.removeAll()
-    fadeOut(closing) {
+    if immediate {
       for window in closing {
         window.orderOut(nil)
         window.contentView = nil
+      }
+    } else {
+      fadeOut(closing) {
+        for window in closing {
+          window.orderOut(nil)
+          window.contentView = nil
+        }
       }
     }
     onDismiss?()
   }
 
   @objc private func teardownNotification() {
-    DispatchQueue.main.async { [weak self] in self?.dismiss() }
+    DispatchQueue.main.async { [weak self] in self?.dismiss(immediate: true) }
   }
 
   @objc private func screensChanged() {
     guard isShowing else { return }
+    if sessionScreens.isEmpty {
+      dismiss(immediate: true)
+      return
+    }
     // Rebuild windows to match the new display topology (keep session state).
     for window in windows {
       window.orderOut(nil)
@@ -342,9 +357,11 @@ final class SaverController: NSObject, WKNavigationDelegate {
     webView.autoresizingMask = [.width, .height]
     webView.navigationDelegate = self
     webView.setValue(false, forKey: "drawsBackground")  // avoid white flash
-    if #available(macOS 13.3, *) {
-      webView.isInspectable = true
-    }
+    #if DEBUG
+      if #available(macOS 13.3, *) {
+        webView.isInspectable = true
+      }
+    #endif
 
     if let channel {
       Self.seedKey(in: webView, for: channel)
@@ -368,15 +385,40 @@ final class SaverController: NSObject, WKNavigationDelegate {
       WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
   }
 
-  /// Every main-frame load re-seeds for the channel it is going to: a paired
-  /// phone's push makes the page navigate itself to another channel
-  /// (`location.href`, idle-server useChannel `switch`), and that channel's
-  /// key is the one its socket will ask for.
+  /// Allow only bundled webRoot files or same-origin pages on the configured
+  /// server (`ServerEndpoint.base`).
+  static func isNavigationAllowed(
+    _ url: URL, webRoot: URL? = BundleManager.shared.webRoot,
+    serverBase: URL = ServerEndpoint.base
+  ) -> Bool {
+    if url.absoluteString == "about:blank" { return true }
+    if url.isFileURL {
+      guard let root = webRoot?.standardizedFileURL.path else { return false }
+      let target = url.standardizedFileURL.path
+      return target.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+    }
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+      return false
+    }
+    return scheme == serverBase.scheme?.lowercased()
+      && url.host?.lowercased() == serverBase.host?.lowercased()
+      && url.port == serverBase.port
+  }
+
+  /// Every main-frame load enforces the navigation allowlist and re-seeds the
+  /// channel key for the destination channel: a paired phone's push makes the
+  /// page navigate itself to another channel (`location.href`, idle-server
+  /// useChannel `switch`), and that channel's key is the one its socket asks
+  /// for.
   func webView(
     _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
     decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
   ) {
-    if action.targetFrame?.isMainFrame != false, let url = action.request.url,
+    guard let url = action.request.url, Self.isNavigationAllowed(url) else {
+      decisionHandler(.cancel)
+      return
+    }
+    if action.targetFrame?.isMainFrame != false,
       url.scheme == "http" || url.scheme == "https"
     {
       Self.seedKey(in: webView, for: url)

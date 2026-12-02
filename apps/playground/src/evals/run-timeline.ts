@@ -134,10 +134,10 @@ export function buildRunTimeline(mount: HTMLElement, opts: RunTimelineOptions): 
         <span class="evals-tl-node-label">${escapeHtml(r.label)}</span>
         <span class="evals-tl-node-median">${r.suiteMedian.toFixed(3)}</span>
         <span class="evals-tl-node-meta">
-          <span class="evals-tl-badge">${harnessBadge(r.harness)}</span>
+          <span class="evals-tl-badge">${escapeHtml(harnessBadge(r.harness))}</span>
           ${r.model ? `<span class="evals-tl-model">${escapeHtml(r.model)}</span>` : ''}
         </span>
-        <span class="evals-tl-node-date">${shortDate(r.createdAt)}</span>
+        <span class="evals-tl-node-date">${escapeHtml(shortDate(r.createdAt))}</span>
         <span class="evals-tl-node-hash" title="StyleDNA hash">dna:${escapeHtml(r.styleDnaHash.slice(0, 6))}</span>
       `;
       btn.addEventListener('click', () => opts.onSelect(r.runId));

@@ -75,8 +75,10 @@ enum FieldSampler {
         let s = cfg.seed.map(jsUint32) ?? seed
         var x = u * scale, y = v * scale
         if let drift = cfg.drift, drift.period > 0 {
-            let phase = 2 * Double.pi * t / drift.period
-            let r = (drift.amount ?? defaultDriftAmount) * driftGain
+            let period = Swift.max(10_000, drift.period)
+            let phase = 2 * Double.pi * t / period
+            // LIMITS.maxFieldDriftAmount: 0..1 feature units.
+            let r = Swift.min(1, Swift.max(0, drift.amount ?? defaultDriftAmount)) * driftGain
             x += r * sin(phase)
             y += r * cos(phase)
         }

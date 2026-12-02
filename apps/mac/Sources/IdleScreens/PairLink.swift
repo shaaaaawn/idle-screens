@@ -41,7 +41,7 @@ final class PairLink: NSObject {
 
   /// Connect (or reconnect on a different channel). Safe to call repeatedly.
   func start(channelId: String?) {
-    let target = (channelId?.isEmpty == false ? channelId! : "default")
+    let target = Self.socketChannel(for: channelId)
     if !stopped, target == self.channelId, task != nil { return }
     self.channelId = target
     stopped = false
@@ -69,9 +69,23 @@ final class PairLink: NSObject {
     receive(on: socket)
   }
 
+  /// The channel the control socket joins for a configured id. An id that
+  /// fails `isValidChannelId` (or none) never reaches the socket path: the
+  /// link registers on `default` instead, so pushes still find this Mac.
+  static func socketChannel(for channelId: String?) -> String {
+    guard let channelId, isValidChannelId(channelId) else { return "default" }
+    return channelId
+  }
+
+  /// The server's shape (`ChannelKeySeed.isChannelId`), never with a leading
+  /// `-`: a pushed id must not read as a flag.
+  static func isValidChannelId(_ id: String) -> Bool {
+    ChannelKeySeed.isChannelId(id) && !id.hasPrefix("-")
+  }
+
   private func receive(on socket: URLSessionWebSocketTask) {
     socket.receive { [weak self] result in
-      guard let self else { return }
+      guard let self, self.task === socket else { return }
       switch result {
       case .success(let message):
         if case .string(let text) = message { self.handle(text) }
@@ -89,7 +103,9 @@ final class PairLink: NSObject {
       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let type = object["type"] as? String
     else { return }
-    if type == "switch", let channel = object["channelId"] as? String, !channel.isEmpty {
+    if type == "switch", let channel = object["channelId"] as? String,
+      Self.isValidChannelId(channel)
+    {
       let scene = (object["sceneId"] as? NSNumber)?.intValue
       let moved = channel != channelId
       lastPushedChannel = channel
@@ -122,6 +138,7 @@ extension PairLink: URLSessionWebSocketDelegate {
     _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
     didOpenWithProtocol proto: String?
   ) {
+    guard task === webSocketTask else { return }
     isConnected = true
     reconnectDelay = 1
   }
@@ -130,6 +147,7 @@ extension PairLink: URLSessionWebSocketDelegate {
     _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
     didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?
   ) {
+    guard task === webSocketTask else { return }
     isConnected = false
     scheduleReconnect()
   }

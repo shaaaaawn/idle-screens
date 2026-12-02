@@ -7,6 +7,34 @@ import CoreGraphics
 /// place is what guarantees the renderers agree with each other and the web.
 enum SceneMotion {
 
+    /// The schema validator's flash-safety limits (packages/schema/src/types.ts
+    /// `LIMITS`, and the clock rule in validate.ts). The server validates a
+    /// spec before any screen sees it; these clamps hold if one slips past.
+    enum FlashLimits {
+        static let minPulsePeriod = 500.0   // pulse and grow
+        static let minCyclePeriod = 500.0
+        static let minRockPeriod = 1000.0
+        static let minClockedPeriod = 1000.0
+        static let minClockRate = 0.1
+        static let maxClockRate = 4.0
+        static let maxPulseAmp = 0.5
+        static let maxGrowAmp = 0.8
+        static let maxRockAmp = 45.0
+    }
+
+    /// The layer clock's rate, held to the schema's 0.1…4 (1 on an unclocked layer).
+    static func clockRate(of e: CompiledEntity) -> Double {
+        Swift.min(FlashLimits.maxClockRate, Swift.max(FlashLimits.minClockRate, e.clockRate))
+    }
+
+    /// A pulse / grow / rock / cycle period (ms) held to its own floor and, on a
+    /// clocked layer (any rate, 1 included), to `period / rate >=
+    /// minClockedPeriod`: every entity there moves in unison, so the per-entity
+    /// phase spread no longer softens the flash.
+    static func flashSafePeriod(_ period: Double, floor: Double, of e: CompiledEntity) -> Double {
+        Swift.max(floor, e.clocked ? FlashLimits.minClockedPeriod * clockRate(of: e) : 0, period)
+    }
+
     /// Position in view pixels at time `t` (seconds). `dim` is the
     /// units-scale (1 for px specs, min(w,h) for viewport specs).
     /// `parent` is the entity a parented orbit rides (see CompiledLayer's
@@ -157,9 +185,10 @@ enum SceneMotion {
     /// cycling every `cycle.period` (in step, as a marquee, under a data layout).
     static func variantIndex(of e: CompiledEntity, at t: TimeInterval, variants: Int) -> Int {
         guard e.cyclePeriod > 0, variants > 1 else { return e.glyphIndex }
-        let ct = t * 1000 * e.clockRate
-        if e.ordered { return (e.glyphIndex + Int((ct / e.cyclePeriod).rounded(.down))) % variants }
-        let k = Int((ct / e.cyclePeriod + (e.cyclePhase ?? e.phase) / (2 * .pi)).rounded(.down))
+        let period = flashSafePeriod(e.cyclePeriod, floor: FlashLimits.minCyclePeriod, of: e)
+        let ct = t * 1000 * clockRate(of: e)
+        if e.ordered { return (e.glyphIndex + Int((ct / period).rounded(.down))) % variants }
+        let k = Int((ct / period + (e.cyclePhase ?? e.phase) / (2 * .pi)).rounded(.down))
         return ((k % variants) + variants) % variants
     }
 
@@ -259,9 +288,11 @@ enum SceneMotion {
     /// Warp entities also scale by 1/z as they approach the viewer.
     static func growScale(of entity: CompiledEntity, at t: TimeInterval) -> Double {
         var s = 1.0
-        if entity.growAmp != 0 {
-            s = 1 + entity.growAmp * sin(t * 1000 * entity.clockRate * 2 * .pi / entity.growPeriod
-                                         + entity.growPhase)
+        if entity.growAmp != 0, entity.growPeriod > 0 {
+            let period = flashSafePeriod(entity.growPeriod, floor: FlashLimits.minPulsePeriod, of: entity)
+            let amp = Swift.min(FlashLimits.maxGrowAmp, Swift.max(0, entity.growAmp))
+            s = 1 + amp * sin(t * 1000 * clockRate(of: entity) * 2 * .pi / period
+                              + entity.growPhase)
         }
         if let w = entity.warp {
             s *= Swift.min(1 / warpDepth(w, at: t), warpMaxScale)
@@ -279,7 +310,9 @@ enum SceneMotion {
         var base = entity.rotate
         if entity.rockAmp != 0, entity.rockPeriod > 0 {
             // `rock`: a swing about the resting angle, on the layer's clock.
-            base += entity.rockAmp * sin(t * 1000 * entity.clockRate * 2 * .pi / entity.rockPeriod + entity.rockPhase)
+            let period = flashSafePeriod(entity.rockPeriod, floor: FlashLimits.minRockPeriod, of: entity)
+            let amp = Swift.min(FlashLimits.maxRockAmp, Swift.max(0, entity.rockAmp))
+            base += amp * sin(t * 1000 * clockRate(of: entity) * 2 * .pi / period + entity.rockPhase)
         }
         guard entity.spinSpeed != 0 else { return base }
         return base + entity.spinAngle + entity.spinSpeed * t
@@ -293,10 +326,12 @@ enum SceneMotion {
         // fraction of its authored swing — at alpha 0.5, amp 0.4 the web
         // breathes 0.1…0.9 where this used to manage 0.3…0.7.
         var alpha = entity.alpha
-        if let pulse = layer.pulse, pulse.amp != 0 {
+        if let pulse = layer.pulse, pulse.amp != 0, pulse.period > 0 {
+            let period = flashSafePeriod(pulse.period, floor: FlashLimits.minPulsePeriod, of: entity)
+            let amp = Swift.min(FlashLimits.maxPulseAmp, Swift.max(0, pulse.amp))
             // A clocked layer pulses in step (shared phase) at its own rate.
-            alpha += pulse.amp * sin(2 * .pi * (t * 1000 * entity.clockRate / pulse.period)
-                                     + (entity.pulsePhase ?? entity.phase))
+            alpha += amp * sin(2 * .pi * (t * 1000 * clockRate(of: entity) / period)
+                               + (entity.pulsePhase ?? entity.phase))
         }
         if let w = entity.warp {
             // Fade in over the first 20% of depth after respawning at the far
