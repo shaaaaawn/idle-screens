@@ -9,9 +9,10 @@ function probeContext(type: '2d' | 'webgl2'): boolean {
   try {
     // A canvas can only ever hold ONE context type, so probe each on a FRESH canvas.
     const canvas = document.createElement('canvas');
-    const ctx = type === 'webgl2'
-      ? canvas.getContext('webgl2', { failIfMajorPerformanceCaveat: true })
-      : canvas.getContext('2d');
+    // No failIfMajorPerformanceCaveat: software WebGL2 still counts as WebGL2.
+    // Savers that care read that themselves (metaquarium drops to its minimal
+    // tier on a software renderer) rather than being refused outright.
+    const ctx = type === 'webgl2' ? canvas.getContext('webgl2') : canvas.getContext('2d');
     if (ctx && type === 'webgl2') {
       const lose = (ctx as WebGL2RenderingContext).getExtension?.('WEBGL_lose_context');
       lose?.loseContext();
@@ -30,12 +31,15 @@ async function probeWebGpu(): Promise<boolean> {
   if (!gpu?.requestAdapter) return false;
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const adapter = await Promise.race([
-      gpu.requestAdapter(),
-      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2000); }),
-    ]);
-    if (timer !== undefined) clearTimeout(timer);
-    return adapter != null && adapter.isFallbackAdapter !== true;
+    try {
+      const adapter = await Promise.race([
+        gpu.requestAdapter(),
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2000); }),
+      ]);
+      return adapter != null && adapter.isFallbackAdapter !== true;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   } catch {
     return false;
   }

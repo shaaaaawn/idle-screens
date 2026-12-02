@@ -141,7 +141,6 @@ export class ReactionDiffusionGPU implements SaverInstance {
       device.destroy();
       throw err;
     }
-    ctx.host.appendChild(this.canvas);
 
     const sz = GPU_N * GPU_N * 8;
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
@@ -201,6 +200,9 @@ export class ReactionDiffusionGPU implements SaverInstance {
       entries: [{ binding: 0, resource: { buffer: this.bufB } }],
     });
 
+    // Attach only once every GPU object exists, so a throw above leaves no
+    // orphan canvas beside the CPU fallback.
+    ctx.host.appendChild(this.canvas);
     device.lost.then(() => { this.lost = true; this.stop(); });
 
     if (ctx.reducedMotion) {

@@ -2827,9 +2827,12 @@ class TankInstance implements SaverInstance {
    *  spawn, guarded by wantKey, and skipped after dispose. Population loading
    *  was never pure in t (it is network), so the timer breaks nothing. */
   private healTimers = new Set<ReturnType<typeof setTimeout>>();
+  // preventDefault lets the browser restore the context; three.js resumes on
+  // its own. Stopping the loop here would freeze the tank for good — nothing
+  // restarts it on webglcontextrestored. A named handler so dispose() can
+  // remove it from a host-owned canvas.
   private readonly onContextLost = (e: Event): void => {
     e.preventDefault();
-    this.stop();
   };
 
   private healLater(index: number, url: string, key: string): void {

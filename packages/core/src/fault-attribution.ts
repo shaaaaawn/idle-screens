@@ -47,9 +47,11 @@ export function isSaverFaultFilename(filename: unknown, origin: string): boolean
 export function isSaverFaultRejectionHint(hint: string, origin: string): boolean {
   if (!hint) return true;
   if (SAVER_FAULT_LOC.test(hint)) return true;
-  // Match any URI scheme (https://, http://, chrome-extension://, moz-extension://, file://, ...)
-  // so browser-extension rejection stacks are recognized as foreign rather than URL-free.
-  const urls = hint.match(/[a-z][a-z0-9+.-]*:\/\/[^\s)]+/gi);
+  // Script locations a stack frame can carry: the page's own (http/https) and
+  // browser extensions', so an extension-only stack reads as foreign rather than
+  // URL-free. Named schemes, not any `scheme://` (a ws:// URL in an error
+  // message is not a frame, and an open-ended scheme pattern backtracks).
+  const urls = hint.match(/(?:https?|chrome-extension|moz-extension|safari-web-extension|webkit-masked-url):\/\/[^\s)]+/gi);
   if (!urls) return true;
   return urls.some((u) => sameOrigin(u, origin));
 }

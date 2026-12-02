@@ -17,6 +17,22 @@ describe('core audit regressions', () => {
     expect(
       isSaverFaultRejectionHint('Error: ext failed\n    at moz-extension://1234/bg.js:9:1', origin),
     ).toBe(false);
+    // A socket URL in a message is not a script frame: still the saver's fault.
+    expect(isSaverFaultRejectionHint("WebSocket connection to 'wss://api.example.test/socket' failed", origin)).toBe(true);
+    // Linear on a long URL-free hint (CodeQL js/polynomial-redos).
+    expect(isSaverFaultRejectionHint('a'.repeat(200_000), origin)).toBe(true);
+  });
+
+  it('ignores a negative dur the same way in the curve and its integral', () => {
+    const track: ControlTrack = {
+      program: 'test',
+      seed: 1,
+      deltas: [{ t: 1000, path: 'speed', value: 3, ease: 'linear', dur: -400 }],
+    };
+    // With dur ignored, the ramp starts at the first key's own time: 1 until t = 1000, then 3.
+    expect(sampleTrack(SPACE, track, 999).speed).toBe(1);
+    expect(sampleTrack(SPACE, track, 1500).speed).toBe(3);
+    expect(integrateParam(SPACE, track, 'speed', 2000)).toBeCloseTo(1000 * 1 + 1000 * 3, 5);
   });
 
   it('handles 3-char hex colors, negative wrapped t, non-finite t, and negative keyframe t in control-track', () => {

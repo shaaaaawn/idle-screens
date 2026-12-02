@@ -466,12 +466,13 @@ export class IdleScreenElement extends HostBase {
           return;
         }
         this.instance = inst;
-        inst.setPaused(eng.reducedMotion.value);
+        inst.setPaused(eng.reducedMotion.value || eng.hidden.value);
         this.dialog.classList.remove('show-fallback');
         return;
       } catch {
-        // Worker failed — fall through to main-thread mount
-        await this.disposeInstance();
+        // Worker failed — fall through to main-thread mount. openInWorker has
+        // already torn down its own worker and canvas; a stale attempt (a newer
+        // open() or close() since) must not dispose the instance that replaced it.
         if (token !== this.mountToken) return;
       }
     }
@@ -491,7 +492,7 @@ export class IdleScreenElement extends HostBase {
         return;
       }
       this.instance = inst;
-      inst.setPaused(eng.reducedMotion.value);
+      inst.setPaused(eng.reducedMotion.value || eng.hidden.value);
       this.dialog.classList.remove('show-fallback');
     } catch (err) {
       // Saver failed to mount — show the host's fallback slot instead of a
@@ -640,11 +641,21 @@ export class IdleScreenElement extends HostBase {
     };
 
     return new Promise<SaverInstance>((resolve, reject) => {
-      const handshakeTimer = setTimeout(() => {
+      // A failed handshake tears down THIS attempt's worker and canvas only:
+      // the worker can't be trusted for reuse, and a newer mount may already
+      // own this.worker and the surface.
+      const fail = (err: Error): void => {
+        clearTimeout(handshakeTimer);
         worker.removeEventListener('message', onMessage);
         worker.removeEventListener('error', onError);
-        reject(new Error('Worker mount handshake timed out'));
-      }, 5000);
+        worker.removeEventListener('message', onCaptured);
+        worker.removeEventListener('message', onInspected);
+        worker.terminate();
+        if (this.worker === worker) this.worker = null;
+        canvas.remove();
+        reject(err);
+      };
+      const handshakeTimer = setTimeout(() => fail(new Error('Worker mount handshake timed out')), 5000);
       const onMessage = (e: MessageEvent<WorkerOutbound>): void => {
         if (e.data.type === 'mounted') {
           clearTimeout(handshakeTimer);
@@ -687,18 +698,10 @@ export class IdleScreenElement extends HostBase {
 
           resolve(proxy);
         } else if (e.data.type === 'error') {
-          clearTimeout(handshakeTimer);
-          worker.removeEventListener('message', onMessage);
-          worker.removeEventListener('error', onError);
-          reject(new Error(e.data.message));
+          fail(new Error(e.data.message));
         }
       };
-      const onError = (e: ErrorEvent): void => {
-        clearTimeout(handshakeTimer);
-        worker.removeEventListener('message', onMessage);
-        worker.removeEventListener('error', onError);
-        reject(new Error(e.message));
-      };
+      const onError = (e: ErrorEvent): void => fail(new Error(e.message));
       worker.addEventListener('message', onMessage);
       worker.addEventListener('error', onError);
     });
@@ -877,7 +880,7 @@ export class IdleScreenElement extends HostBase {
             return;
           }
           this.instance = inst;
-          inst.setPaused(eng.reducedMotion.value);
+          inst.setPaused(eng.reducedMotion.value || eng.hidden.value);
         })
         .catch(() => {
           if (token !== this.mountToken || !this.dialog?.open) return;

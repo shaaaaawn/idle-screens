@@ -153,8 +153,11 @@ export class IdleScreensEngine {
     if (this.configMenu) {
       const hotkey = this.configMenu.hotkey;
       const onKey = (e: KeyboardEvent): void => {
-        const tgt = e.target as HTMLElement | null;
-        if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) {
+        // Leave the keystroke to a text field the user is typing in. A window
+        // listener sees `e.target` retargeted to a shadow host, so read the
+        // real origin. A <select> (the menu's own) keeps the hotkey.
+        const tgt = (typeof e.composedPath === 'function' ? e.composedPath()[0] : e.target) as HTMLElement | null;
+        if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.isContentEditable)) {
           return;
         }
         if (hotkey(e)) {
@@ -204,7 +207,7 @@ export class IdleScreensEngine {
   }
 
   private suppressed(): boolean {
-    if (this.config.disableOnLocalhost && hasWindow && /^(localhost|127\..+|\[::1\]|::1)$/.test(location.hostname)) {
+    if (this.config.disableOnLocalhost && hasWindow && /^(localhost|127(\.\d{1,3}){3}|\[::1\])$/.test(location.hostname)) {
       return true;
     }
     const url = hasWindow ? location.pathname + location.search : '';

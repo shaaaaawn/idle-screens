@@ -252,10 +252,14 @@ class LofiTank implements SaverInstance {
     this.ctx.host.dataset.mqFish = String(drawn);
   }
 
+  /** The device pixel ratio actually rendered: capped at 2, like the other tanks. */
+  private get pr(): number {
+    return Math.min(this.dpr, 2);
+  }
+
   private applySize(): void {
-    const dpr = Math.min(this.dpr, 2);
-    this.canvas.width = Math.max(1, Math.round(this.w * dpr));
-    this.canvas.height = Math.max(1, Math.round(this.h * dpr));
+    this.canvas.width = Math.max(1, Math.round(this.w * this.pr));
+    this.canvas.height = Math.max(1, Math.round(this.h * this.pr));
   }
 
   private start(): void {
@@ -290,7 +294,7 @@ class LofiTank implements SaverInstance {
     const w = this.w;
     const h = this.h;
     const pal = field.palette;
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    g.setTransform(this.pr, 0, 0, this.pr, 0, 0);
 
     // Water: a deep vertical gradient, lighter up top where the surface is.
     const water = g.createLinearGradient(0, 0, 0, h);

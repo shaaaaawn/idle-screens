@@ -388,18 +388,20 @@ describe('detectCapabilities', () => {
   describe('canvas context probing', () => {
     it('releases probed webgl2 context via WEBGL_lose_context', async () => {
       const loseContext = vi.fn();
+      const getExtension = vi.fn((name: string) => (name === 'WEBGL_lose_context' ? { loseContext } : null));
       const originalCreateElement = document.createElement.bind(document);
       vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
         const el = originalCreateElement(tag);
         if (tag === 'canvas') {
           (el as HTMLCanvasElement).getContext = ((type: string) =>
-            type === 'webgl2' ? { getExtension: () => ({ loseContext }) } : null) as HTMLCanvasElement['getContext'];
+            type === 'webgl2' ? { getExtension } : null) as HTMLCanvasElement['getContext'];
         }
         return el;
       });
       try {
         const caps = await detect();
         expect(caps.backends.webgl2).toBe(true);
+        expect(getExtension).toHaveBeenCalledWith('WEBGL_lose_context');
         expect(loseContext).toHaveBeenCalledTimes(1);
       } finally {
         vi.restoreAllMocks();

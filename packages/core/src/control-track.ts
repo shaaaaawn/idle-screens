@@ -89,7 +89,10 @@ function evalPath(
   let prevT = -Infinity;
   for (const k of deltas) {
     if (t < k.t) {
-      const rampStart = k.dur != null ? k.t - k.dur : prevT === -Infinity ? k.t : prevT;
+      // Same rule as integrateParam: a negative or non-finite dur is ignored, so the
+      // curve and its integral start the ramp at the same time.
+      const dur = k.dur != null && Number.isFinite(k.dur) && k.dur >= 0 ? k.dur : undefined;
+      const rampStart = dur != null ? k.t - dur : prevT === -Infinity ? k.t : prevT;
       if (t <= rampStart) return prevVal;
       const p = easeFn(k.ease ?? defaultEase, (t - rampStart) / (k.t - rampStart || 1));
       return lerpValue(type, prevVal, k.value, p);
