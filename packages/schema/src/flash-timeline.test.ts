@@ -440,7 +440,7 @@ describe('timelineFlashReport: a jump that lands on another key of the same path
 });
 
 describe('flashSamplingForecast', () => {
-  // A full-frame jump to 0.97 and a 100 ms glide back to 1, every 340 ms (the
+  // A full-frame jump to 0.97 and a 200 ms glide back to 1, every 340 ms (the
   // 256-key cap's worth, 43 s): 6 distinct key boundaries a second, one short
   // of dense, but each jump carries two changes, so the weighted count (9)
   // makes every second dense. Nothing visibly flashes, so the check walks
@@ -449,7 +449,7 @@ describe('flashSamplingForecast', () => {
     const keys = [];
     for (let i = 0; i < 128; i++) {
       keys.push(step(i * 340, 'top.opacity', 0.97));
-      keys.push({ t: i * 340, path: 'top.opacity', value: 1, dur: 100, ease: 'linear' });
+      keys.push({ t: i * 340, path: 'top.opacity', value: 1, dur: 200, ease: 'linear' });
     }
     const spec = scene('#000000', [fullFrame('top', '#ffffff')], keys, 44000);
     (spec.timeline as { loop?: boolean }).loop = false;

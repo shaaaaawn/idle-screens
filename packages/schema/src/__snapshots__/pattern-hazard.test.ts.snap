@@ -84,7 +84,7 @@ exports[`patternHazardReport: frozen reports > matches the reports the scan gave
   "example relay-board": {
     "area": 0.072337962963,
     "at": 5000,
-    "contrast": 0.200134658393,
+    "contrast": 0.231717339876,
     "fails": false,
     "flickerArea": 0,
     "flickerHz": 0,
@@ -151,12 +151,12 @@ exports[`patternHazardReport: frozen reports > matches the reports the scan gave
   "grating 19 px, lime on near-black": {
     "area": 1,
     "at": 5000,
-    "contrast": 0.618213125111,
+    "contrast": 0.66194273711,
     "fails": true,
     "flickerArea": 0,
     "flickerHz": 0,
     "kind": "pattern",
-    "message": "pattern hazard (photosensitivity): at t = 5000 ms the frame shows a regular stripe pattern (56 light-dark pairs of stripes at a pitch of 0.019 of the short side (about 20 px at 1080p), luminance swing 0.62) over 100% of the frame. ITU-R BT.1702 treats more than five light-dark pairs of such stripes as harmful above 40% of the screen when still, and above 25% when they move, turn or oscillate. To pass: lower the stripes' contrast (keep light and dark within 0.1 relative luminance of each other), use five or fewer stripes, break the regular spacing, or confine the pattern to a smaller part of the frame.",
+    "message": "pattern hazard (photosensitivity): at t = 5000 ms the frame shows a regular stripe pattern (56 light-dark pairs of stripes at a pitch of 0.019 of the short side (about 20 px at 1080p), luminance swing 0.66) over 100% of the frame. ITU-R BT.1702 treats more than five light-dark pairs of such stripes as harmful above 40% of the screen when still, and above 25% when they move, turn or oscillate. To pass: lower the stripes' contrast (keep light and dark within 0.1 relative luminance of each other), use five or fewer stripes, break the regular spacing, or confine the pattern to a smaller part of the frame.",
     "movingArea": 0,
     "pairs": 56,
     "pitch": 0.0185185185185,

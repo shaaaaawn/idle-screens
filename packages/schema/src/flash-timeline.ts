@@ -30,7 +30,7 @@
  * caller that needs to know whether the check would run out of budget (and so
  * refuse) without paying for the frames.
  */
-import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
+import { analyzeFlashes } from '@idle-screens/validator';
 import { layerCellFootprints, luminanceGrid } from './perceive';
 import { TRANSFORM_FIELDS, transformRangeOf, type TransformField, type TransformRange } from './paint';
 import { DEFAULT_KEY_DUR, timelineTracks, withoutTimeline } from './timeline';
@@ -63,6 +63,13 @@ export interface TimelineFlashReport {
  * so it counts too, deliberately conservative: a transform-only one is a candidate here and the
  * rendered WCAG analysis that follows decides whether it actually flashes (such a key can
  * only fail a scene closed by pushing a dense one past the sample budget).
+ *
+ * Geometry keys (`transform.*`, `sprite.radius`, `size`, a part's `path`) are not sampled, though
+ * a full-frame shape popped in and out by them strobes too. Sampling them was measured (2026-12)
+ * over ~4,000 shipped presets and eval takes: every geometry key refused 49 legitimate scenes as
+ * too dense to verify and ran the check 9× longer; only abrupt ones (dur < 200 ms or `step`) still
+ * pushed eight presets from ~0 to 1.3–3.5 s a check, past the Worker's CPU budget on production.
+ * Closing that gap needs a cheaper detector than rendering, not a wider list.
  */
 const LUMA_PATH = /(^|\.)(opacity|alpha|color|colors|stops|bands|gradient|stroke|fill|background|draw)(\.|$)|(^|\.)(sprite|parts?)$|^layers\.\d+$|^groups\.[^.]+$/;
 /** More than 3 flashes is at least 8 reversals; allow one that starts just before the window. */
@@ -79,8 +86,9 @@ const AREA_THRESHOLD = 0.25;
 
 /**
  * Each luminance-bearing path's key boundaries: a step changes at `t`, a
- * glide runs from `t` to `t + dur`. Under `loop`, a second lap so a window
- * can straddle the wrap. `lap` is 0 without `loop`.
+ * glide runs from `t` to `t + dur`. Under `loop`, enough laps to fill a
+ * one-second window (a short loop repeats inside it) plus one, so a window
+ * can straddle the wrap; at most 20. `lap` is 0 without `loop`.
  *
  * `jumps` are the times where the path changes twice at once: a jump (a
  * `dur: 0` key, or a `step`-eased key landing at `t + dur`) that falls on
@@ -93,7 +101,13 @@ function lumaTracks(spec: SaverSpec): { tracks: Array<{ path: string; times: num
   if (!tl) return { tracks: [], lap: 0 };
   const lap = tl.loop && tl.duration ? tl.duration : 0;
   const tracks: Array<{ path: string; times: number[]; jumps: number[] }> = [];
-  const laps = (ts: number[]): number[] => (lap ? [...ts, ...ts.map((b) => b + lap)] : ts);
+  const lapCount = lap > 0 ? Math.min(20, Math.ceil(WINDOW / lap) + 1) : 1;
+  const laps = (ts: number[]): number[] => {
+    if (!lap) return ts;
+    const out: number[] = [];
+    for (let k = 0; k < lapCount; k++) for (const b of ts) out.push(b + k * lap);
+    return out;
+  };
   for (const [path, keys] of timelineTracks(spec)) {
     if (!LUMA_PATH.test(path)) continue;
     const bounds: number[] = [];
@@ -371,8 +385,9 @@ export function timelineFlashReport(spec: SaverSpec): TimelineFlashReport {
   let worst: TimelineFlashReport = { ...PASS };
   for (const c of flashSampleChunks(spec)) {
     if (c.over) return failClosed(worst, c);
-    // The grid carries gamma-encoded luma; WCAG flashes are measured in linear light (exact for greys, close for chroma).
-    const samples = c.times.map((t) => ({ t, lum: luminanceGrid(spec, { t, cols: COLS, rows: ROWS }).cells.flat().map((v) => srgbToLinear(v * 255)) }));
+    // WCAG flashes are measured in true linear relative luminance per colour channel
+    // (avoiding the convex srgbToLinear(Y') underestimate on saturated red/magenta).
+    const samples = c.times.map((t) => ({ t, lum: luminanceGrid(spec, { t, cols: COLS, rows: ROWS }, 200, true).cells }));
     const r = analyzeFlashes(samples);
     if (r.general.worstTileFlashesPerSecond > worst.flashesPerSecond || (!worst.fails && r.general.fails)) {
       worst = {
