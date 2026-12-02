@@ -540,8 +540,12 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
 
     When none of those apply, omit `color`: nothing would paint it, the spec
     is stored as written (no colour is filled in), and the canvas, the
-    perception numbers and the native renderers read the sprite exactly as
-    they read the same sprite with a colour nothing paints. A `color` you do
+    luminance grid, coverage and the native renderers read the sprite exactly
+    as they read the same sprite with a colour nothing paints. One estimate
+    is the exception: the mean colour behind dominance (`meanLuma`,
+    `contrast`) and the text-contrast advisory weighs a see-through gradient
+    stop (`opacity` < 1) part-way toward the flat colour when there is one,
+    and reads the stop as itself when there is not. A `color` you do
     declare is still validated, still what a `colors`-less part inherits, and
     still a key and steer target; a key cannot be set on a `color` that is
     not there. No other sprite kind has this case — a circle, ring, rect,

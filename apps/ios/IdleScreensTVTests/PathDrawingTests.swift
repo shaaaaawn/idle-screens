@@ -182,9 +182,16 @@ final class PathDrawingTests: XCTestCase {
                 let bare = try render(bareLayers, tier: tier, background: "#0a1424")
                 let dressed = try render(try layers(head + ##""color":"#12ab34","## + paint + "}"), tier: tier, background: "#0a1424")
                 XCTAssertEqual(bare.px, dressed.px, "case \(i) \(tier)")
-                XCTAssertTrue(bare.px.contains { $0 > 60 }, "case \(i) \(tier): something is drawn")
+                let empty = try render([], tier: tier, background: "#0a1424")
+                XCTAssertNotEqual(bare.px, empty.px, "case \(i) \(tier): something is drawn")
             }
         }
+        // The control: where the colour IS painted (a flat fill), it shows — so
+        // the equalities above are not a renderer that ignores colour.
+        let flat = ##"{"kind":"polygon","radius":[0.45,0.45],"path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z""##
+        let white = try render(try layers(flat + "}"), background: "#0a1424")
+        let green = try render(try layers(flat + ##","color":"#12ab34"}"##), background: "#0a1424")
+        XCTAssertNotEqual(white.px, green.px)
     }
 
     func testSpanScreenCoversTheFrameOnEveryAspect() throws {
