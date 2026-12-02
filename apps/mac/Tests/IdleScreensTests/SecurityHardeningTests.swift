@@ -25,6 +25,55 @@ final class SecurityHardeningTests: XCTestCase {
     XCTAssertFalse(PairLink.isValidChannelId(String(repeating: "a", count: 65)))
   }
 
+  func testPairLinkSocketRefusesInvalidChannelIds() {
+    XCTAssertEqual(PairLink.socketChannel(for: "ballet_1"), "ballet_1")
+    XCTAssertEqual(PairLink.socketChannel(for: nil), "default")
+    XCTAssertEqual(PairLink.socketChannel(for: ""), "default")
+    XCTAssertEqual(PairLink.socketChannel(for: "../admin"), "default")
+    XCTAssertEqual(PairLink.socketChannel(for: "-flag"), "default")
+    XCTAssertEqual(PairLink.socketChannel(for: "lobby/ws?x="), "default")
+  }
+
+  func testUpdateURLPolicy() {
+    let allowed = [
+      "https://idlescreens.com/mac/", "HTTPS://cdn.example/x", "http://localhost:8787/mac/",
+      "http://localhost/mac/", "http://LOCALHOST:5177/", "http://127.0.0.1:8787/",
+    ]
+    for raw in allowed {
+      XCTAssertTrue(BundleManager.isAllowedUpdateURL(URL(string: raw)!), raw)
+    }
+    let refused = [
+      "http://idlescreens.com/mac/", "http://localhost:80@evil.example/",
+      "https://user@idlescreens.com/mac/", "https://user:pw@idlescreens.com/mac/",
+      "http://localhost.evil.example/", "ftp://idlescreens.com/", "file:///etc/",
+    ]
+    for raw in refused {
+      XCTAssertFalse(BundleManager.isAllowedUpdateURL(URL(string: raw)!), raw)
+    }
+  }
+
+  func testUpdateRedirectsAreRecheckedAgainstThePolicy() {
+    let guardian = UpdateRedirectGuard()
+    let source = URL(string: "https://idlescreens.com/mac/manifest.json")!
+    let response = HTTPURLResponse(
+      url: source, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: nil)!
+
+    func follow(_ destination: String) -> URLRequest? {
+      let task = URLSession.shared.dataTask(with: source)  // never resumed
+      var followed: URLRequest?
+      guardian.urlSession(
+        URLSession.shared, task: task, willPerformHTTPRedirection: response,
+        newRequest: URLRequest(url: URL(string: destination)!)
+      ) { followed = $0 }
+      return followed
+    }
+
+    XCTAssertNotNil(follow("https://cdn.idlescreens.com/mac/manifest.json"))
+    XCTAssertNil(follow("http://idlescreens.com/mac/manifest.json"))
+    XCTAssertNil(follow("http://localhost:80@evil.example/manifest.json"))
+    XCTAssertNil(follow("file:///etc/passwd"))
+  }
+
   func testNavigationPolicyAllowlist() {
     let webRoot = URL(fileURLWithPath: "/tmp/idle-web-root", isDirectory: true)
     let server = URL(string: "https://idlescreens.com")!

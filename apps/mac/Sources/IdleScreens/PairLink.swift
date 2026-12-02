@@ -41,7 +41,7 @@ final class PairLink: NSObject {
 
   /// Connect (or reconnect on a different channel). Safe to call repeatedly.
   func start(channelId: String?) {
-    let target = (channelId?.isEmpty == false ? channelId! : "default")
+    let target = Self.socketChannel(for: channelId)
     if !stopped, target == self.channelId, task != nil { return }
     self.channelId = target
     stopped = false
@@ -67,6 +67,14 @@ final class PairLink: NSObject {
     task = socket
     socket.resume()
     receive(on: socket)
+  }
+
+  /// The channel the control socket joins for a configured id. An id that
+  /// fails `isValidChannelId` (or none) never reaches the socket path: the
+  /// link registers on `default` instead, so pushes still find this Mac.
+  static func socketChannel(for channelId: String?) -> String {
+    guard let channelId, isValidChannelId(channelId) else { return "default" }
+    return channelId
   }
 
   static func isValidChannelId(_ id: String) -> Bool {
