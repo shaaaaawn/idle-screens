@@ -17,13 +17,11 @@ fn id_path() -> PathBuf {
     crate::config::data_dir().join("device-id")
 }
 
-/// Validate a bare channel identifier (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`).
+/// Validate a bare channel identifier (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`): the
+/// server's shape (`keys::is_channel_id`) with an alphanumeric first
+/// character, so an id handed to a child process can never read as a flag.
 pub fn is_valid_channel_id(id: &str) -> bool {
-    id.len() <= 64
-        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    crate::keys::is_channel_id(id) && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
 }
 
 fn random_u64_pair() -> (u64, u64) {

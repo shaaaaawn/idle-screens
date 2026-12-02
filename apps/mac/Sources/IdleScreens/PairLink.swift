@@ -77,12 +77,10 @@ final class PairLink: NSObject {
     return channelId
   }
 
+  /// The server's shape (`ChannelKeySeed.isChannelId`), never with a leading
+  /// `-`: a pushed id must not read as a flag.
   static func isValidChannelId(_ id: String) -> Bool {
-    guard !id.isEmpty, id.count <= 64, !id.hasPrefix("-") else { return false }
-    return id.unicodeScalars.allSatisfy { s in
-      (s.value >= 48 && s.value <= 57) || (s.value >= 65 && s.value <= 90)
-        || (s.value >= 97 && s.value <= 122) || s == "-" || s == "_"
-    }
+    ChannelKeySeed.isChannelId(id) && !id.hasPrefix("-")
   }
 
   private func receive(on socket: URLSessionWebSocketTask) {
