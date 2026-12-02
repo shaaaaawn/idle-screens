@@ -637,11 +637,11 @@ describe('validateSpec — Screen Test cold-read messages (F141, F142, F148)', (
   });
 
   describe('F141: a missing colour is reported as missing', () => {
-    it('a polygon whose parts carry the paint (was: "must be a hex colour like #0a3a52")', () => {
-      const parts = spec({ kind: 'polygon', radius: [0.1, 0.1], parts: [{ path: leaf, color: '#ff0000' }] });
-      expect(msg(parts, 'layers[0].sprite.color')).toBe('`color` is required (or a `colors` palette); parts without their own colour inherit it, and a gradient or stroke does not stand in for it');
-      const gradient = spec({ kind: 'polygon', radius: [0.1, 0.1], path: leaf, gradient: { type: 'linear', from: [0, -1], to: [0, 1], stops: [{ at: 0, color: '#000000' }, { at: 1, color: '#ffffff' }] } });
-      expect(msg(gradient, 'layers[0].sprite.color')).toMatch(/^`color` is required \(or a `colors` palette\)/);
+    it('a polygon that paints its colour says what paints it (a polygon that does not needs none: sprite-color-optional.test.ts)', () => {
+      const parts = spec({ kind: 'polygon', radius: [0.1, 0.1], parts: [{ path: leaf, color: '#ff0000' }, { path: leaf }] });
+      expect(msg(parts, 'layers[0].sprite.color')).toBe("`color` is required (or a `colors` palette): parts[1] has no `color` or `gradient` of its own, so it inherits the sprite's");
+      const flat = spec({ kind: 'polygon', radius: [0.1, 0.1], path: leaf, stroke: { color: '#000000', width: 0.01 } });
+      expect(msg(flat, 'layers[0].sprite.color')).toMatch(/^`color` is required \(or a `colors` palette\): the fill paints it/);
     });
 
     it('other sprites and strokes, and a `colors` palette still stands in for it', () => {

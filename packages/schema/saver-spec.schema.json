@@ -1133,12 +1133,18 @@
         },
         {
           "type": "object",
-          "required": ["kind", "radius", "color"],
+          "required": ["kind", "radius"],
+          "anyOf": [
+            { "required": ["color"] },
+            { "required": ["gradient"] },
+            { "required": ["stroke"] },
+            { "required": ["parts"] }
+          ],
           "additionalProperties": false,
           "properties": {
             "kind": { "const": "polygon" },
             "radius": { "$ref": "#/definitions/positiveRange", "description": "Circumradius range (px or viewport-units)." },
-            "color": { "$ref": "#/definitions/hexColor" },
+            "color": { "$ref": "#/definitions/hexColor", "description": "The entity colour. Required whenever something paints it; optional when nothing does: the fill is a gradient, or fill: false leaves only the stroke, or every filled part has its own color or gradient (and the layer's links, if any, carry their own color). The validator checks the exact rule; this schema only requires one of color, gradient, stroke or parts." },
             "sides": { "type": "integer", "minimum": 3, "maximum": 12, "description": "Regular n-gon, point up. Default 6. Not with points." },
             "points": {
               "type": "array",

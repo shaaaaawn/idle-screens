@@ -2,7 +2,7 @@ import { LIMITS, SCHEMA_VERSION, type IdleSequence, type SaverSpec, type SpecErr
 import { applyDeltasShared, canonicalSpecPath, describeStructuralDifferences, morphNothingMorphable, readSpecPath, steerablePaths, structuralSignature, suggestSpecPath } from './steer';
 import { canWrapMorph, morphChainRoot } from './sequence';
 import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
-import { FONT_PX_RE, MAX_PATH_POINTS, MAX_SCENE_PATH_POINTS, PATH_TOKENS, flattenPath, isPointsPath, pointsPathD, type PathFillRule } from './shapes';
+import { FONT_PX_RE, MAX_PATH_POINTS, MAX_SCENE_PATH_POINTS, PATH_TOKENS, flattenPath, isPointsPath, pointsPathD, polygonColorUse, type PathFillRule } from './shapes';
 import { scalarWanted } from './validate-hints';
 import { nearest } from './nearest';
 
@@ -880,8 +880,11 @@ function color(v: unknown, path: string, err: (p: string, m: string) => void, mi
 
 /** A sprite's entity colour: required unless a `colors` palette supplies it (normalizeColors fills it from `colors[0]`). */
 const SPRITE_COLOR_MISSING = '`color` is required (or a `colors` palette)';
-/** Polygon parts and gradients paint over the entity colour but do not replace the need for one (F141). */
-const POLYGON_COLOR_MISSING = `${SPRITE_COLOR_MISSING}; parts without their own colour inherit it, and a gradient or stroke does not stand in for it`;
+/**
+ * A polygon needs its entity colour only when something paints it (F141,
+ * relaxed): `use` is `polygonColorUse`'s clause naming what does.
+ */
+const polygonColorMissing = (use: string): string => `${SPRITE_COLOR_MISSING}: ${use}`;
 
 type WarnFn = (path: string, code: string, message: string) => void;
 
@@ -1382,11 +1385,11 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
       }
     }
   }
-  validateSprite(layer.sprite, `${path}.sprite`, err, warn, spec);
+  validateSprite(layer.sprite, `${path}.sprite`, err, warn, spec, layer.links);
   validateMotion(layer.motion, `${path}.motion`, err, warn, spec);
 }
 
-function validateSprite(sprite: unknown, path: string, err: (p: string, m: string) => void, warn: WarnFn, spec?: unknown): void {
+function validateSprite(sprite: unknown, path: string, err: (p: string, m: string) => void, warn: WarnFn, spec?: unknown, links?: unknown): void {
   if (!isObj(sprite)) return err(path, 'must be an object');
 
   let knownSet: Set<string>;
@@ -1500,7 +1503,13 @@ function validateSprite(sprite: unknown, path: string, err: (p: string, m: strin
       if (sprite.origin !== undefined && !(Array.isArray(sprite.origin) && sprite.origin.length === 2 && sprite.origin.every((v: unknown) => isNum(v) && Math.abs(v) <= 1))) err(`${path}.origin`, 'must be [x, y] in the unit box (-1..1): the point placed at the position');
     }
     if (sprite.soft !== undefined && typeof sprite.soft !== 'boolean') err(`${path}.soft`, 'must be a boolean');
-    color(sprite.color, `${path}.color`, err, POLYGON_COLOR_MISSING);
+    // The entity colour is optional when nothing paints it: a gradient fill,
+    // stroke-only line art, or parts that each carry their own paint.
+    if (sprite.color !== undefined || sprite.colors !== undefined) color(sprite.color, `${path}.color`, err, SPRITE_COLOR_MISSING);
+    else {
+      const colorUse = polygonColorUse(sprite, links);
+      if (colorUse !== null) err(`${path}.color`, polygonColorMissing(colorUse));
+    }
     validatePalette(sprite, path, err);
   } else if (sprite.kind === 'stroke') {
     knownSet = KNOWN_STROKE;

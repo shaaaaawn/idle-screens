@@ -696,6 +696,10 @@ extension SpecSubset.Sprite: Decodable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        // A polygon may carry no `color` when nothing paints it (a gradient
+        // fill, stroke-only line art, self-painted parts): the schema's
+        // validator lets it through only then, so this stand-in never reaches
+        // a pixel on a valid spec (PathDrawingTests pins that).
         let color = try c.decodeIfPresent(String.self, forKey: .color) ?? "#ffffff"
         let colors = try c.decodeIfPresent([String].self, forKey: .colors) ?? [color]
         switch kind {

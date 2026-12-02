@@ -515,8 +515,15 @@ export type SpriteSpec =
    * the fill from the centre like a soft circle. Rotates with `spin`. A
    * `points` polygon with `stroke`, `fill: false` or `gradient` draws as the
    * closed path through its points (X711) — keyed points become line art.
+   *
+   * `color` (or a `colors` palette) is the entity colour: required whenever
+   * something paints it, optional when nothing does — the fill is a
+   * `gradient`, or `fill: false` leaves only the stroke (a stroke has its own
+   * colour), or every filled part of `parts` has its own `color` or
+   * `gradient` — and the layer has no `links` that would borrow it. See
+   * `polygonColorUse`. Readers resolve it through `entityColor`, never bare.
    */
-  | { kind: 'polygon'; radius: [number, number]; color: string; sides?: number; points?: Array<[number, number]>; path?: string; fillRule?: 'auto' | 'nonzero' | 'evenodd'; fill?: boolean; gradient?: PathGradient; stroke?: PathStroke; parts?: PathPart[]; span?: 'box' | 'width' | 'height' | 'screen'; origin?: [number, number]; soft?: boolean; colors?: string[]; colorWeights?: number[] }
+  | { kind: 'polygon'; radius: [number, number]; color?: string; sides?: number; points?: Array<[number, number]>; path?: string; fillRule?: 'auto' | 'nonzero' | 'evenodd'; fill?: boolean; gradient?: PathGradient; stroke?: PathStroke; parts?: PathPart[]; span?: 'box' | 'width' | 'height' | 'screen'; origin?: [number, number]; soft?: boolean; colors?: string[]; colorWeights?: number[] }
   /**
    * A freehand mark: a path through `points` (2..24 unit coordinates in
    * −1..1, scaled by the seeded `length`) stroked `width` wide with round

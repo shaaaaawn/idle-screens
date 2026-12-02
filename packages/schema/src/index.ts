@@ -20,4 +20,4 @@ export * from './sequence';
 export * from './timeline';
 export * from './period';
 export * from './examples';
-export { drawSpan, flattenPath, isPathPolygon, pathFrame, pathParts, strokeDrawnSamples, strokeLines, trimLines, trimPolyline, MAX_PATH_POINTS, type FlattenedPath, type ResolvedPart } from './shapes';
+export { UNPAINTED_COLOR, entityColor, polygonColorUse, drawSpan, flattenPath, isPathPolygon, pathFrame, pathParts, strokeDrawnSamples, strokeLines, trimLines, trimPolyline, MAX_PATH_POINTS, type FlattenedPath, type ResolvedPart } from './shapes';

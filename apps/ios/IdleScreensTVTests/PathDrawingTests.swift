@@ -163,6 +163,30 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertGreaterThan(right, 190)
     }
 
+    /// A polygon needs no `color` when nothing paints it (schema: `polygonColorUse`):
+    /// a gradient fill, stroke-only line art, parts that each carry their own
+    /// paint. The decoder's stand-in for the missing colour (`#ffffff`) must
+    /// then never reach a pixel: each draws exactly as with a colour nothing paints.
+    func testAPolygonWithNoColourDrawsAsOneWithAnUnusedColour() throws {
+        let cases = [
+            ##""path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z","gradient":{"type":"linear","from":[-1,0],"to":[1,0],"stops":[{"at":0,"color":"#203040"},{"at":1,"color":"#c8501e","opacity":0.6}]}"##,
+            ##""path":"M -1 0 L 1 0 M 0 -1 L 0 1","fill":false,"stroke":{"color":"#7ab070","width":0.06}"##,
+            ##""points":[[-1,1],[0,-1],[1,1]],"gradient":{"type":"radial","center":[0,0],"radius":1,"stops":[{"at":0,"color":"#ffd9a0"},{"at":1,"color":"#2c6a3a"}]}"##,
+            ##""parts":[{"path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z","color":"#336633"},{"path":"M -0.5 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 Z","gradient":{"type":"linear","from":[0,-1],"to":[0,1],"stops":[{"at":0,"color":"#000000"},{"at":1,"color":"#8080ff"}]},"stroke":{"color":"#101010","width":0.03}},{"path":"M -0.8 0 L 0.8 0","fill":false,"stroke":{"color":"#f4e8c8","width":0.05}}]"##,
+        ]
+        for (i, paint) in cases.enumerated() {
+            let head = ##"{"kind":"polygon","radius":[0.45,0.45],"##
+            let bareLayers = try layers(head + paint + "}")
+            guard case .polygon(_, _, _, _, _, _, let d) = bareLayers[0].sprite, d != nil else { return XCTFail("case \(i): no drawing") }
+            for tier in [CapabilityTier.t3, .t2] {
+                let bare = try render(bareLayers, tier: tier, background: "#0a1424")
+                let dressed = try render(try layers(head + ##""color":"#12ab34","## + paint + "}"), tier: tier, background: "#0a1424")
+                XCTAssertEqual(bare.px, dressed.px, "case \(i) \(tier)")
+                XCTAssertTrue(bare.px.contains { $0 > 60 }, "case \(i) \(tier): something is drawn")
+            }
+        }
+    }
+
     func testSpanScreenCoversTheFrameOnEveryAspect() throws {
         for (w, h) in [(CGFloat(320), CGFloat(180)), (180, 320)] {
             let r = try render(try layers(##"{"kind":"polygon","radius":[0.1,0.1],"color":"#ffffff","span":"screen","path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z"}"##), w: w, h: h)

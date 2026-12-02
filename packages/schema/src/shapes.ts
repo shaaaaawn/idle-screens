@@ -50,6 +50,59 @@ export function isShapedSprite(s: SpriteSpec): s is ShapedSprite {
   return s.kind === 'circle' || s.kind === 'ring' || s.kind === 'streak' || s.kind === 'rect' || s.kind === 'polygon' || s.kind === 'stroke' || s.kind === 'bar';
 }
 
+/**
+ * The ink a renderer falls back to when a polygon carries no `color` and no
+ * `colors`. The validator only lets a polygon go without one when nothing
+ * paints the entity colour (`polygonColorUse`), so on a valid spec this value
+ * never reaches a pixel or a perception number: it exists so a state the
+ * validator never saw (a morph's mid-frame, an unvalidated spec) draws the
+ * engine's default ink — the one text and links already use — instead of
+ * leaking the canvas's previous fill style or throwing in a hex parse. It is
+ * resolved at read time and never written into a spec.
+ */
+export const UNPAINTED_COLOR = '#e6e8ef';
+
+/** An entity's colour: its `colors` palette pick, else the sprite's `color`, else `UNPAINTED_COLOR`. */
+export function entityColor(s: ShapedSprite, colorIndex: number): string {
+  return s.colors?.[colorIndex] ?? s.color ?? UNPAINTED_COLOR;
+}
+
+/**
+ * What paints a polygon's entity colour (`color`, or its `colors` pick), as a
+ * clause for an error message — or null when nothing does, which is when the
+ * sprite may go without one:
+ *
+ *  - a plain polygon (`sides`, or `points` with no path paint) fills with it;
+ *  - a `path` / points-path fills with it unless it has a `gradient` or
+ *    `fill: false` (then only the stroke draws, and a stroke has its own colour);
+ *  - a part of `parts` inherits it unless the part has its own `color`, a
+ *    `gradient`, or `fill: false`;
+ *  - the layer's `links` draw in it unless they carry their own `color`.
+ *
+ * `soft` changes nothing: it shades the flat colour, and a gradient replaces
+ * both. Takes untrusted input (the validator calls it before the sprite is
+ * known to be well-formed) and never throws.
+ */
+export function polygonColorUse(sprite: unknown, links?: unknown): string | null {
+  const obj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!obj(sprite)) return null;
+  const fillsFlat = (piece: Record<string, unknown>): boolean => piece.fill !== false && piece.gradient === undefined;
+  if (Array.isArray(sprite.parts)) {
+    const inheriting: number[] = [];
+    sprite.parts.forEach((part, i) => { if (obj(part) && part.color === undefined && fillsFlat(part)) inheriting.push(i); });
+    if (inheriting.length > 0) {
+      const more = inheriting.length > 1 ? ` (and ${inheriting.length - 1} more)` : '';
+      return `parts[${inheriting[0]}]${more} has no \`color\` or \`gradient\` of its own, so it inherits the sprite's`;
+    }
+  } else {
+    const pathPaint = typeof sprite.path === 'string' || (Array.isArray(sprite.points) && (sprite.stroke !== undefined || sprite.fill === false || sprite.gradient !== undefined));
+    if (!pathPaint) return 'the polygon fills with it';
+    if (fillsFlat(sprite)) return 'the fill paints it (a `gradient`, or `fill: false` with a stroke, would not)';
+  }
+  if (obj(links) && links.color === undefined) return "this layer's `links` have no `color`, so the lines take the sprite's";
+  return null;
+}
+
 /** 0..1 fill of bar `index`: `values[i] / max`, `max` defaulting to the largest value. Read at paint time so steered values glide. */
 export function barFraction(s: BarSprite, index: number): number {
   const n = s.values.length;

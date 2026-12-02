@@ -8,7 +8,7 @@
  */
 
 import type { Entity } from './simulate';
-import { isPathPolygon, isShapedSprite, pathParts, ruleArea } from './shapes';
+import { UNPAINTED_COLOR, entityColor, isPathPolygon, isShapedSprite, pathParts, ruleArea } from './shapes';
 import { fieldRgb, fieldRgbAt, fieldSampleTime, hexToRgb255, rgb255Luma } from './field';
 import type { FieldBackground, LayerSpec, SaverSpec } from './types';
 
@@ -61,31 +61,37 @@ export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
     // A path drawing reads as its parts' paint, weighted by each part's
     // area: a gradient by its mean stop (opacity-weighted toward the part's
     // colour), a stroke-only part by its stroke.
+    // No colour at all (a polygon may go without when nothing paints it): a
+    // translucent gradient stop then reads as its own colour, since there is
+    // no flat colour to weigh it toward; every other read is of paint the
+    // part does carry.
     const base = s.colors?.[e.colorIndex] ?? s.color;
     let sr = 0, sg = 0, sb = 0, wsum = 0;
     for (const part of pathParts(s)) {
-      const pc = hexRgb(part.color ?? base);
+      const under = part.color ?? base;
+      const pc = under === undefined ? null : hexRgb(under);
       let c: Rgb;
-      if (!part.fill) c = part.stroke ? hexRgb(part.stroke.color) : pc;
+      if (!part.fill) c = part.stroke ? hexRgb(part.stroke.color) : pc ?? hexRgb(UNPAINTED_COLOR);
       else if (part.gradient) {
         let gr = 0, gg = 0, gb = 0;
         for (const st of part.gradient.stops) {
           const sc = hexRgb(st.color);
+          const u = pc ?? sc;
           const o = st.opacity ?? 1;
-          gr += sc.r * o + pc.r * (1 - o);
-          gg += sc.g * o + pc.g * (1 - o);
-          gb += sc.b * o + pc.b * (1 - o);
+          gr += sc.r * o + u.r * (1 - o);
+          gg += sc.g * o + u.g * (1 - o);
+          gb += sc.b * o + u.b * (1 - o);
         }
         const n = part.gradient.stops.length;
         c = { r: gr / n, g: gg / n, b: gb / n };
-      } else c = pc;
+      } else c = pc ?? hexRgb(UNPAINTED_COLOR);
       const w = Math.max(1e-4, part.fill ? ruleArea(part.flat.points, part.rule === 'evenodd', 1, 1) : part.box.hw * part.box.hh * 0.1) * part.opacity;
       sr += c.r * w; sg += c.g * w; sb += c.b * w; wsum += w;
     }
     if (wsum > 0) return { r: sr / wsum, g: sg / wsum, b: sb / wsum };
   }
   if (isShapedSprite(s)) {
-    return hexRgb(s.colors?.[e.colorIndex] ?? s.color);
+    return hexRgb(entityColor(s, e.colorIndex));
   }
   if (s.kind === 'text' || s.kind === 'textBlock') return hexRgb(s.color ?? '#e6e8ef');
   return { r: 0.75, g: 0.75, b: 0.75 }; // emoji: mid-bright approximation
@@ -100,7 +106,7 @@ export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
 export function spriteInks(layer: LayerSpec, e: Entity): string[] | null {
   const s = layer.sprite;
   if (s.kind === 'polygon' && isPathPolygon(s)) {
-    const base = s.colors?.[e.colorIndex] ?? s.color;
+    const base = entityColor(s, e.colorIndex);
     const inks: string[] = [];
     for (const part of pathParts(s)) {
       if (part.opacity <= 0) continue;
@@ -120,7 +126,7 @@ export function spriteInks(layer: LayerSpec, e: Entity): string[] | null {
 export function spriteHex(layer: LayerSpec, e: Entity): string | null {
   const s = layer.sprite;
   if (isShapedSprite(s)) {
-    return s.colors?.[e.colorIndex] ?? s.color;
+    return entityColor(s, e.colorIndex);
   }
   if (s.kind === 'text' || s.kind === 'textBlock') return s.color ?? '#e6e8ef';
   return null; // emoji carry their own palette

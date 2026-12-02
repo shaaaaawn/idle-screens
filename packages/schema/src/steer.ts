@@ -304,6 +304,16 @@ export function lerpValue(from: unknown, to: unknown, k: number, specRoot = fals
         const bv = (b as Record<string, unknown>)[kName];
         out[kName] = root && kName === 'timeline' ? (kk > 0 ? bv : av) : kName === 'transform' ? walk(...alignTransform(av, bv), kName) : walk(av, bv, kName);
       }
+      // A polygon may go without a `color` when nothing paints it, and a part
+      // without one inherits the sprite's. The target's own paint only steps
+      // in at k > 0, so at k = 0 a sprite or part keeps the colour it is
+      // leaving behind when the target has none: the lerp starts on the
+      // outgoing look instead of on a colour neither end declared.
+      if (kk === 0 && out.color === undefined && (key === 'sprite' || typeof (a as Record<string, unknown>).path === 'string')) {
+        const ac = (a as Record<string, unknown>).color;
+        if (typeof ac === 'string') out.color = ac;
+        else delete out.color;
+      }
       return out;
     }
     return kk > 0 ? b : a; // non-interpolable → step to target
