@@ -75,12 +75,23 @@ const evalSink = (dir: string): import('vite').Plugin => ({
         res.end();
         return;
       }
-      // Block cross-origin CSRF writes: require a localhost origin and JSON content type.
+      // Block cross-origin CSRF writes: a browser's Origin must name this
+      // server (its host equals the request's Host, so `vite --host` from
+      // another machine still works), and the body must be JSON. Vite's own
+      // allowedHosts check has already vetted Host by the time this runs.
       const origin = req.headers.origin;
-      if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
-        res.statusCode = 403;
-        res.end('forbidden origin');
-        return;
+      if (origin !== undefined) {
+        let originHost: string | null = null;
+        try {
+          originHost = new URL(origin).host; // `null` (an opaque origin) throws
+        } catch {
+          originHost = null;
+        }
+        if (!originHost || originHost !== (req.headers.host ?? '').toLowerCase()) {
+          res.statusCode = 403;
+          res.end('forbidden origin');
+          return;
+        }
       }
       const ct = req.headers['content-type'] ?? '';
       if (!ct.toLowerCase().startsWith('application/json')) {
@@ -109,7 +120,7 @@ const evalSink = (dir: string): import('vite').Plugin => ({
         void (async () => {
           try {
             const { mkdir, writeFile } = await import('node:fs/promises');
-            const { join, resolve, sep } = await import('node:path');
+            const { relative, resolve, sep } = await import('node:path');
             const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
               runId?: string;
               evalId?: string;
@@ -138,7 +149,8 @@ const evalSink = (dir: string): import('vite').Plugin => ({
               await writeFile(target, text, 'utf8');
             }
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: true }));
+            // Relative to the sink dir (`<evalId>/<runId>`): never an absolute path.
+            res.end(JSON.stringify({ ok: true, path: relative(root, outDir).split(sep).join('/') }));
           } catch (err) {
             res.statusCode = 500;
             res.end(String(err));

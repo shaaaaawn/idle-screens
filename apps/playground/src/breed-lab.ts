@@ -48,7 +48,9 @@ const names = [...new Set([...Object.keys(BUNDLED_BREEDS), ...Object.keys(SRC).m
 for (const u of q.get('url')?.split(',').filter(Boolean) ?? []) {
   try {
     const resolved = new URL(u, location.href);
-    if (resolved.origin !== location.origin) continue;
+    // An opaque origin (data:, blob: of one, file: in some browsers) reads as
+    // the string 'null' — and so would a sandboxed page's own: never a match.
+    if (resolved.origin === 'null' || resolved.origin !== location.origin) continue;
     rows.push({ label: resolved.pathname.split('/').pop() || u, url: resolved.href });
   } catch {
     // ignore malformed URL
