@@ -470,9 +470,14 @@ export class IdleScreenElement extends HostBase {
         this.dialog.classList.remove('show-fallback');
         return;
       } catch {
-        // Worker failed — fall through to main-thread mount. openInWorker has
-        // already torn down its own worker and canvas; a stale attempt (a newer
-        // open() or close() since) must not dispose the instance that replaced it.
+        // Worker failed — fall through to main-thread mount. A stale attempt (a
+        // newer open() or close() since) returns first: it must not dispose the
+        // instance that replaced it. Still ours, nothing else owns the surface
+        // or this.worker, so clear what this attempt left: a failed handshake
+        // tore itself down already, but a synchronous throw (a cross-origin
+        // worker URL, a failed transfer) leaves its canvas and worker behind.
+        if (token !== this.mountToken) return;
+        await this.disposeInstance();
         if (token !== this.mountToken) return;
       }
     }
