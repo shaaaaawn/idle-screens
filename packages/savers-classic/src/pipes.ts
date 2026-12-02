@@ -392,9 +392,10 @@ class PipesInstance implements SaverInstance {
    * steps; anything else repaints and replays the prefix.
    */
   renderFrame(t: number, _seed: number): void {
-    this.t = t;
-    const { epoch, start, plan } = this.epochAt(Math.max(0, t));
-    const stepsDone = Math.min(plan.steps.length, Math.floor((t - start) / plan.stepMs));
+    const tt = Math.max(0, t);
+    this.t = tt;
+    const { epoch, start, plan } = this.epochAt(tt);
+    const stepsDone = Math.max(0, Math.min(plan.steps.length, Math.floor((tt - start) / plan.stepMs)));
     if (epoch === this.paintedEpoch && stepsDone >= this.paintedSteps) {
       this.drawSteps(plan, this.paintedSteps, stepsDone);
     } else {

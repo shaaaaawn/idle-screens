@@ -1,7 +1,7 @@
 import type { ControlTrack, Ease, ParamDelta, ParamSpace, ParamValue } from './types';
 
 function easeFn(e: Ease, p: number): number {
-  const x = p <= 0 ? 0 : p >= 1 ? 1 : p;
+  const x = !Number.isFinite(p) || p <= 0 ? 0 : p >= 1 ? 1 : p;
   switch (e) {
     case 'step':
       return x >= 1 ? 1 : 0;
@@ -18,10 +18,18 @@ function lerp(a: number, b: number, p: number): number {
 }
 
 function parseHex(c: string): [number, number, number] | null {
-  const m = /^#?([0-9a-f]{6})$/i.exec(c.trim());
-  if (!m) return null;
-  const n = parseInt(m[1]!, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const trimmed = c.trim();
+  const m6 = /^#?([0-9a-f]{6})$/i.exec(trimmed);
+  if (m6) {
+    const n = parseInt(m6[1]!, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const m3 = /^#?([0-9a-f]{3})$/i.exec(trimmed);
+  if (m3) {
+    const s = m3[1]!;
+    return [parseInt(s[0]! + s[0]!, 16), parseInt(s[1]! + s[1]!, 16), parseInt(s[2]! + s[2]!, 16)];
+  }
+  return null;
 }
 
 function toHex(rgb: [number, number, number]): string {
@@ -81,7 +89,10 @@ function evalPath(
   let prevT = -Infinity;
   for (const k of deltas) {
     if (t < k.t) {
-      const rampStart = k.dur != null ? k.t - k.dur : prevT === -Infinity ? k.t : prevT;
+      // Same rule as integrateParam: a negative or non-finite dur is ignored, so the
+      // curve and its integral start the ramp at the same time.
+      const dur = k.dur != null && Number.isFinite(k.dur) && k.dur >= 0 ? k.dur : undefined;
+      const rampStart = dur != null ? k.t - dur : prevT === -Infinity ? k.t : prevT;
       if (t <= rampStart) return prevVal;
       const p = easeFn(k.ease ?? defaultEase, (t - rampStart) / (k.t - rampStart || 1));
       return lerpValue(type, prevVal, k.value, p);
@@ -102,14 +113,18 @@ export function sampleTrack(
   track: ControlTrack,
   t: number,
 ): Record<string, ParamValue> {
+  if (!Number.isFinite(t)) return defaultParams(space);
   const byPath = new Map<string, ParamDelta[]>();
   for (const d of track.deltas) {
+    if (!Number.isFinite(d.t)) continue;
     const arr = byPath.get(d.path) ?? [];
     arr.push(d);
     byPath.set(d.path, arr);
   }
   const wrapped =
-    track.loop && track.duration && track.duration > 0 ? t % track.duration : t;
+    track.loop && track.duration && track.duration > 0
+      ? ((t % track.duration) + track.duration) % track.duration
+      : t;
 
   const out: Record<string, ParamValue> = {};
   for (const [path, def] of Object.entries(space)) {
@@ -133,7 +148,7 @@ export function defaultParams(space: ParamSpace): Record<string, ParamValue> {
 /** ∫₀ᵘ ease dx, for the eases easeFn defines. `step` holds 0 until u = 1 (the
  *  value jumps at the keyframe), so its running integral is 0 on [0, 1). */
 function easeIntegral(e: Ease, u: number): number {
-  const x = u <= 0 ? 0 : u >= 1 ? 1 : u;
+  const x = !Number.isFinite(u) || u <= 0 ? 0 : u >= 1 ? 1 : u;
   switch (e) {
     case 'step':
       return 0;
@@ -156,6 +171,11 @@ function integrateDeltas(
   let prevVal = dflt;
   let prevT = -Infinity;
   for (const k of deltas) {
+    if (k.t <= 0) {
+      prevVal = k.value;
+      prevT = k.t;
+      continue;
+    }
     // Identical rampStart rule to evalPath — including a `dur` that reaches
     // back past the previous keyframe, where sampling starts mid-ease. The
     // eased span is therefore integrated in the ramp's ORIGINAL coordinates
@@ -177,7 +197,7 @@ function integrateDeltas(
         (k.value - prevVal) * D0 * (easeIntegral(ease, ub) - easeIntegral(ease, ua));
     }
     if (t <= k.t) return acc;
-    cursor = k.t;
+    cursor = Math.max(cursor, k.t);
     prevVal = k.value;
     prevT = k.t;
   }
@@ -223,16 +243,16 @@ export function integrateParam(
     return n;
   };
   const dflt = clamp(numericValue(def.default) ?? 0);
-  if (def.type !== 'number' || t <= 0) return dflt * Math.max(0, t);
+  if (def.type !== 'number' || !Number.isFinite(t) || t <= 0) return Number.isFinite(t) && t > 0 ? dflt * t : 0;
   const deltas: Array<{ t: number; value: number; ease?: Ease; dur?: number }> = [];
   for (const d of track.deltas) {
-    if (d.path !== path) continue;
+    if (d.path !== path || !Number.isFinite(d.t)) continue;
     const raw = numericValue(d.value);
     if (raw === null) continue;
     const value = clamp(raw);
     const entry: { t: number; value: number; ease?: Ease; dur?: number } = { t: d.t, value };
     if (d.ease !== undefined) entry.ease = d.ease;
-    if (d.dur !== undefined) entry.dur = d.dur;
+    if (d.dur !== undefined && Number.isFinite(d.dur) && d.dur >= 0) entry.dur = d.dur;
     deltas.push(entry);
   }
   deltas.sort((a, b) => a.t - b.t);

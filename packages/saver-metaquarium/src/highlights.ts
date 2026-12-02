@@ -152,7 +152,7 @@ export class HighlightPass {
   }
 
   dispose(): void {
-    this.target?.dispose();
+    this.release();
     this.resolve.dispose();
     (this.quadScene.children[0] as Mesh).geometry.dispose();
   }

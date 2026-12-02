@@ -135,6 +135,49 @@ describe('IdleScreensEngine (E2-E22)', () => {
     expect(e.isSleeping.value).toBe(true); // forceSleep still bypasses
   });
 
+  it('E6b: disableOnLocalhost matches loopback hosts only, not look-alikes', () => {
+    for (const host of ['http://127.0.0.1:8787/', 'http://[::1]:5177/']) {
+      setURL(host);
+      const e = make({ disableOnLocalhost: true });
+      e.sleep();
+      expect(e.isSleeping.value, host).toBe(false);
+    }
+    for (const host of ['https://127.example.com/', 'https://localhost.example.com/']) {
+      setURL(host);
+      const e = make({ disableOnLocalhost: true });
+      e.sleep();
+      expect(e.isSleeping.value, host).toBe(true);
+    }
+  });
+
+  it('E6c: the menu hotkey leaves text fields alone', () => {
+    const e = make();
+    e.init();
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    try {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true, composed: true }));
+      expect(e.configMenuOpen.value).toBe(false);
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, metaKey: true, bubbles: true, composed: true }));
+      expect(e.configMenuOpen.value).toBe(true);
+    } finally {
+      input.remove();
+    }
+  });
+
+  it('E6d: destroy removes window.__idleScreens only while it is still this engine\'s', () => {
+    const w = window as unknown as { __idleScreens?: unknown };
+    const a = make();
+    a.init();
+    const b = make();
+    b.init(); // b's hook replaces a's
+    const hookB = w.__idleScreens;
+    a.destroy();
+    expect(w.__idleScreens).toBe(hookB);
+    b.destroy();
+    expect(w.__idleScreens).toBeUndefined();
+  });
+
   it('E8: selection "fixed" keeps a chosen saver across sleeps', () => {
     const e = make({ selection: 'fixed', defaultPluginId: 'a' });
     e.setPlugin('b');
