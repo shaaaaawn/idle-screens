@@ -450,6 +450,14 @@ enum SpecTimeline {
                     out[name] = walk(oa[name], bv, kk, key: name)
                 }
             }
+            // steer.ts: a polygon may go without a `color` when nothing paints
+            // it, and a part without one inherits the sprite's. At k = 0 a
+            // sprite or part keeps the colour it is leaving when the target has
+            // none, so the lerp starts on the outgoing look.
+            if kk <= 0, out["color"] == nil, case .string(let ac)? = oa["color"] {
+                if key == "sprite" { out["color"] = .string(ac) }
+                else if case .string? = oa["path"] { out["color"] = .string(ac) }
+            }
             return .object(out)
         }
         return kk > 0 ? b : (a ?? .null)

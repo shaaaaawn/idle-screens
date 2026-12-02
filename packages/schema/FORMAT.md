@@ -479,8 +479,8 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     `"evenodd"` are SVG's own rules — use them for pasted SVG, for overlap
     patterns (a rosette of overlapping circles wants `evenodd`), and when a
     same-colour shape sits inside another on purpose (`auto` would cut it).
-  - **`gradient`** replaces the flat colour of the fill (the sprite still
-    needs a `color` or `colors`; a gradient does not stand in for it):
+  - **`gradient`** replaces the flat colour of the fill, so a gradient-filled
+    sprite needs no `color` (see **When a polygon needs a `color`** below):
     `{ "type": "linear", "from": [0, -1], "to": [0, 1], "stops": [{ "at": 0, "color": "#2c6a3a" }, { "at": 1, "color": "#7ab070", "opacity": 0.6 }] }`
     or `{ "type": "radial", "center": [0, 0], "radius": 1, "focus": [-0.3, -0.4], "stops": [...] }`
     (2..8 stops, `at` 0..1 non-decreasing, optional per-stop `opacity`).
@@ -510,18 +510,46 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     `…stroke.draw.end` is a key target like the stroke's width.
     **Native:** rendered.
   - **`fill: false`** draws the stroke only — line art. Then open paths
-    (no `Z`) are fine: veins, hatching, antennae, rigging.
+    (no `Z`) are fine: veins, hatching, antennae, rigging. The stroke has its
+    own `color` (required, never inherited), so the sprite needs none.
   - **`parts`** — a multi-colour drawing in one layer:
     `"parts": [{ "path": "…", "color": "#c8501e" }, { "path": "…", "gradient": {…}, "stroke": {…}, "opacity": 0.85 }, …]`
     (1..256), drawn back to front, each with its own `path`, `color`
     (default: the entity's colour, so `colors` palettes still pick per
     entity), `fillRule`, `fill`, `gradient`, `stroke` and `opacity`. With
-    `parts`, put that paint on the parts, never on the sprite. The sprite
-    still needs its own `color` (or a `colors` palette): parts without a
-    colour inherit it, and it is required even when every part sets one. One layer
+    `parts`, put that paint on the parts, never on the sprite. A filled part
+    with no `color` and no `gradient` inherits the sprite's `color` (or its
+    `colors` pick), so the sprite needs one only when some part does that;
+    when every part carries its own paint, leave it off. One layer
     holds a whole illustration, and a counted layer reuses it: a balloon with
     gores, shading, ropes and basket × 7 drifting entities, all parts moving
     as one.
+  - **When a polygon needs a `color`.** The sprite's `color` (or a `colors`
+    palette) is the entity colour, and it is required exactly when something
+    paints it:
+    - a plain polygon (`sides`, or `points` with no `stroke`, `gradient` or
+      `fill: false`) fills with it — **required**;
+    - a `path` or points drawing fills with it unless it has a `gradient`, or
+      `fill: false` leaves only the stroke — a `stroke` on a filled shape
+      outlines the fill, it does not replace it, so `path` + `stroke` alone
+      still **requires** a `color`;
+    - a part of `parts` inherits it unless the part has its own `color`, a
+      `gradient`, or `fill: false` — one inheriting part makes it
+      **required**, and the error names that part;
+    - the layer's `links` draw in it unless `links.color` is set.
+
+    When none of those apply, omit `color`: nothing would paint it, the spec
+    is stored as written (no colour is filled in), and the canvas, the
+    luminance grid, coverage and the native renderers read the sprite exactly
+    as they read the same sprite with a colour nothing paints. One estimate
+    is the exception: the mean colour behind dominance (`meanLuma`,
+    `contrast`) and the text-contrast advisory weighs a see-through gradient
+    stop (`opacity` < 1) part-way toward the flat colour when there is one,
+    and reads the stop as itself when there is not. A `color` you do
+    declare is still validated, still what a `colors`-less part inherits, and
+    still a key and steer target; a key cannot be set on a `color` that is
+    not there. No other sprite kind has this case — a circle, ring, rect,
+    bar, streak or stroke always paints its colour, so theirs stays required.
   - **`span`** — how the unit box lands on screen: `"box"` (default, the
     square sized by `radius`), `"width"` (x spans the full screen width; y
     keeps `radius`), `"height"`, `"screen"` (both). **`origin`** `[x, y]` is

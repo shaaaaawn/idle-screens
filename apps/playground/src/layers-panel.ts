@@ -1,4 +1,4 @@
-import { EXAMPLE_BY_ID, type SaverSpec, type LayerSpec, type SpriteSpec, type MotionSpec } from '@idle-screens/schema';
+import { EXAMPLE_BY_ID, UNPAINTED_COLOR, type SaverSpec, type LayerSpec, type SpriteSpec, type MotionSpec } from '@idle-screens/schema';
 import type { SaverInstance, SaverLayer } from '@idle-screens/core';
 
 export interface LayersHandle {
@@ -252,7 +252,8 @@ export function buildLayersPanel(mount: HTMLElement): LayersHandle {
       container.append(makeField('Feather', numInput(s.feather ?? 0, { step: 0.05, min: 0, max: 1 }, (v) => { (layer.sprite as typeof s).feather = v > 0 ? Math.min(1, v) : undefined; })));
     } else if (s.kind === 'polygon') {
       container.append(
-        makeField('Color', colorField(s.color, (v) => { (layer.sprite as typeof s).color = v; })),
+        // A polygon may carry no colour (a gradient fill, line art, self-painted parts): show the default ink; picking one sets it.
+        makeField('Color', colorField(s.color ?? UNPAINTED_COLOR, (v) => { (layer.sprite as typeof s).color = v; })),
         makeField('Radius', rangeInput([...s.radius], { step: 0.0005, min: 0 }, (v) => { (layer.sprite as typeof s).radius = v; })),
         makeField('Soft', checkField(s.soft ?? false, (v) => { (layer.sprite as typeof s).soft = v || undefined; })),
       );

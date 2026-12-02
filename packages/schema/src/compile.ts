@@ -30,7 +30,7 @@ import { LIMITS } from './types';
 import { FIELD_RASTER_SHORT_SIDE, FIELD_RASTER_SHORT_SIDE_LOW, fieldRgbAt, fieldSampleTime } from './field';
 import { createFinishPass, createSceneCanvas, presentWithFinish, type FinishPass } from './finish';
 import { canMorph, canWrapMorph, morphChainRoot, normalizeSeed, resolveSegment, segmentRenderSeed, segmentStart, sequenceSwapCompatible, sequenceWantsFinish } from './sequence';
-import { FEATHER_MASK_SIZE, FONT_PX_RE, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FEATHER_MASK_SIZE, FONT_PX_RE, entityColor, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 
 const DEFAULT_STEER_DUR = 1000;
@@ -807,7 +807,7 @@ class SpecInstance implements SaverInstance {
       return;
     }
     const resolvedColor = isShapedSprite(sprite)
-      ? (sprite.colors?.[e.colorIndex] ?? sprite.color)
+      ? entityColor(sprite, e.colorIndex)
       : sprite.kind === 'text' || sprite.kind === 'textBlock' ? (sprite.color ?? '#e6e8ef') : '#e6e8ef';
     if (ribbon) {
       // X469: one continuous ribbon from the head back through every echo,
@@ -1401,7 +1401,11 @@ class SpecInstance implements SaverInstance {
     }
     if (sprite.kind === 'polygon') {
       const r = sz / 2;
-      const resolvedColor = sprite.colors?.[e.colorIndex] ?? sprite.color;
+      // A polygon may carry no colour when nothing paints it (a gradient
+      // fill, stroke-only line art, self-painted parts): `entityColor` then
+      // answers the default ink, so no draw below ever assigns `undefined`
+      // as a style (which a canvas ignores, leaking the last one).
+      const resolvedColor = entityColor(sprite, e.colorIndex);
       if (isPathPolygon(sprite)) {
         const fr = pathFrame(sprite, r, this.w, this.h);
         if (pathDrawCost(sprite) >= PATH_BLIT_MIN_POINTS && !this.noPathCache && this.drawingSteady(built, sprite) && this.blitPath(sprite, p, r, rot, resolvedColor, fr)) return;
@@ -1718,7 +1722,7 @@ class SpecInstance implements SaverInstance {
       if (!resolvedColor) {
         const sprite = built.layer.sprite;
         if (isShapedSprite(sprite)) {
-          resolvedColor = sprite.colors?.[ei.colorIndex] ?? sprite.color;
+          resolvedColor = entityColor(sprite, ei.colorIndex);
         } else resolvedColor = '#e6e8ef';
       }
       let a = links.alpha ?? alphaAt(ei, t);

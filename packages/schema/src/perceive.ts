@@ -18,7 +18,7 @@ import { adviseSpec } from './advise';
 import { cohesionOf, type LayerCohesion } from './cohesion';
 import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, rgbLuma, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
 import { FIELD_RASTER_SHORT_SIDE, fieldRgbAt, fieldSampleTime, rgb255Luma } from './field';
-import { FONT_PX_RE, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FONT_PX_RE, entityColor, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 import {
   alphaAt,
@@ -2151,7 +2151,7 @@ export function sceneColour(spec: SaverSpec, opts: PerceiveOptions = {}): SceneC
       // down: a part at opacity 0 adds nothing (X609).
       if (s.kind === 'polygon' && isPathPolygon(s)) {
         const fr = pathFrame(s, sz / 2, scene.w, scene.h);
-        const base = s.colors?.[e.colorIndex] ?? s.color;
+        const base = entityColor(s, e.colorIndex);
         for (const part of pathParts(s)) {
           const ink = partInkArea(part, fr.sx, fr.sy, sz / 2);
           if (part.gradient) { const gw = gradientStopWeights(part.gradient.stops); part.gradient.stops.forEach((st, i) => add(st.color, a * ink.fill * (st.opacity ?? 1) * gw[i]!)); }
