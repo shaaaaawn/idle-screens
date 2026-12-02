@@ -18,7 +18,14 @@ final class BundleManager {
 
   /// Default update source: the site's /mac/ bundle (idlescreens.com/mac/manifest.json).
   var baseURL: URL {
-    URL(string: defaults.string(forKey: Self.baseURLKey) ?? "https://idlescreens.com/mac/")!
+    let fallback = URL(string: "https://idlescreens.com/mac/")!
+    guard let raw = defaults.string(forKey: Self.baseURLKey),
+      let url = URL(string: raw),
+      let scheme = url.scheme?.lowercased(),
+      scheme == "https"
+        || (scheme == "http" && (url.host == "localhost" || url.host == "127.0.0.1"))
+    else { return fallback }
+    return url
   }
 
   private var cacheRoot: URL {
@@ -76,7 +83,7 @@ final class BundleManager {
   struct ManifestFile: Decodable {
     let path: String
     /// Lowercase hex SHA-256 of the file's bytes. Downloads that don't match
-    /// are rejected — a compromised host/CDN can't ship the app arbitrary code.
+    /// are rejected against manifest integrity / transfer corruption.
     let sha256: String
   }
 
@@ -107,49 +114,63 @@ final class BundleManager {
     task.resume()
   }
 
-  private func isSafeManifestPath(_ path: String) -> Bool {
-    guard !path.hasPrefix("/") else { return false }
-    return !path.split(separator: "/", omittingEmptySubsequences: false).contains("..")
+  static func isSafeManifestPath(_ path: String) -> Bool {
+    guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("\\") else { return false }
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    return !parts.contains("..") && !parts.contains(".") && !parts.contains("")
   }
 
   private func download(_ manifest: Manifest, completion: @escaping (Bool, String) -> Void) {
     let fm = FileManager.default
-    guard manifest.files.allSatisfy({ isSafeManifestPath($0.path) }) else {
-      completion(false, "Update rejected: invalid file path in manifest.")
+    guard manifest.files.allSatisfy({ Self.isSafeManifestPath($0.path) }) else {
+      DispatchQueue.main.async {
+        completion(false, "Update rejected: invalid file path in manifest.")
+      }
       return
     }
     let staging = cacheRoot.deletingLastPathComponent()
       .appendingPathComponent("web-cache-staging", isDirectory: true)
+    let stagingPrefix = staging.standardizedFileURL.path + "/"
     try? fm.removeItem(at: staging)
     try? fm.createDirectory(at: staging, withIntermediateDirectories: true)
 
     let group = DispatchGroup()
+    let lock = NSLock()
     var ok = true
+    let markFailed = {
+      lock.lock()
+      ok = false
+      lock.unlock()
+    }
     for file in manifest.files {
       group.enter()
       let src = baseURL.appendingPathComponent(file.path)
       URLSession.shared.dataTask(with: src) { data, _, _ in
         defer { group.leave() }
-        guard let data else { ok = false; return }
-        // Integrity gate: reject any file whose bytes don't hash to the
-        // manifest's SHA-256 (defends the update path against a compromised
-        // host/CDN or truncated transfer).
+        guard let data else { markFailed(); return }
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         guard digest == file.sha256.lowercased() else {
           NSLog("[idle-screens] integrity mismatch for \(file.path): got \(digest)")
-          ok = false
+          markFailed()
           return
         }
-        let dest = staging.appendingPathComponent(file.path)
+        let dest = staging.appendingPathComponent(file.path).standardizedFileURL
+        guard dest.path.hasPrefix(stagingPrefix) else {
+          markFailed()
+          return
+        }
         try? fm.createDirectory(
           at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        do { try data.write(to: dest) } catch { ok = false }
+        do { try data.write(to: dest) } catch { markFailed() }
       }.resume()
     }
 
     group.notify(queue: .main) { [weak self] in
       guard let self else { return }
-      guard ok else {
+      lock.lock()
+      let succeeded = ok
+      lock.unlock()
+      guard succeeded else {
         try? fm.removeItem(at: staging)
         completion(false, "Update download failed.")
         return
@@ -160,8 +181,8 @@ final class BundleManager {
         try fm.createDirectory(
           at: self.cacheRoot.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.moveItem(at: staging, to: self.cacheRoot)
-        self.defaults.set(manifest.version, forKey: Self.versionKey)
         if self.usingCachedBundle {
+          self.defaults.set(manifest.version, forKey: Self.versionKey)
           completion(true, "Updated \(manifest.files.count) files (bundle v\(manifest.version)).")
         } else {
           // Downloaded bundle has fewer savers than the built-in set — keep the

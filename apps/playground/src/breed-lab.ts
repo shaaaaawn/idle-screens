@@ -45,7 +45,15 @@ const rows: { label: string; url?: string; load?: () => Promise<Object3D>; clip?
 const clipNames = q.get('clips')?.split(',').filter(Boolean) ?? [];
 const names = [...new Set([...Object.keys(BUNDLED_BREEDS), ...Object.keys(SRC).map(nameOf)])].sort()
   .filter((n) => !only || only.includes(n));
-for (const u of q.get('url')?.split(',').filter(Boolean) ?? []) rows.push({ label: u.split('/').pop()!, url: u });
+for (const u of q.get('url')?.split(',').filter(Boolean) ?? []) {
+  try {
+    const resolved = new URL(u, location.href);
+    if (resolved.origin !== location.origin) continue;
+    rows.push({ label: resolved.pathname.split('/').pop() || u, url: resolved.href });
+  } catch {
+    // ignore malformed URL
+  }
+}
 const b64 = (s: string): ArrayBuffer => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
 for (const id of q.get('minted')?.split(',').map(Number).filter(Number.isInteger) ?? []) {
   const breed = breedOf(id);
@@ -108,7 +116,7 @@ renderer.setPixelRatio(1);
 renderer.setSize(CELL * COLS, CELL * Math.max(1, rows.length));
 renderer.setScissorTest(true);
 const loader = new GLTFLoader();
-const draco = new DRACOLoader(); draco.setDecoderPath('/draco/'); loader.setDRACOLoader(draco);
+const draco = new DRACOLoader(); draco.setDecoderPath(`${import.meta.env.BASE_URL}draco/`); loader.setDRACOLoader(draco);
 
 function stage(obj: Object3D): Scene {
   const scene = new Scene();

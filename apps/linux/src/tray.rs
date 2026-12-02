@@ -486,15 +486,24 @@ pub fn run(cli: &crate::cli::Cli) -> anyhow::Result<()> {
     // Keep this screen reachable for phone pushes for as long as the tray
     // runs — without it a paired phone's pushes 409 ("not connected yet").
     crate::pair::spawn_control_socket(None, |channel| {
+        if !crate::pair::is_valid_channel_id(&channel) {
+            log::warn!("ignoring invalid pushed channel id");
+            return;
+        }
         log::info!("pushed to channel {channel}; launching saver");
         let exe = std::env::current_exe()
             .unwrap_or_else(|_| std::path::PathBuf::from("idle-screens-wayland"));
-        let _ = Command::new(exe)
-            .args(["--channel", &channel])
+        if let Ok(mut child) = Command::new(exe)
+            .arg(format!("--channel={channel}"))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
+            .spawn()
+        {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
     });
 
     let rt = tokio::runtime::Builder::new_current_thread()

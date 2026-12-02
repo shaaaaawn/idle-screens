@@ -1737,11 +1737,11 @@ function buildPropertiesPanel(mount: HTMLElement): PropertiesHandle {
     const variant = SAVER_VARIANTS[m.id];
     panel.innerHTML = `
       <div class="wb-object">
-        <span class="wb-object-name">${m.label}</span>
+        <span class="wb-object-name">${escapeHtml(m.label)}</span>
         ${workerEligible ? '<span class="wb-badge" title="OffscreenCanvas + Web Worker">Worker</span>' : ''}
       </div>
       <dl class="wb-props">
-        ${row('ID', `<code>${m.id}</code>`)}
+        ${row('ID', `<code>${escapeHtml(m.id)}</code>`)}
         ${variant ? row('Variant', variant) : ''}
         ${row('Package', `<code>${packageFor(s)}</code>`)}
         ${row('Backend', formatBackendLabel(m.id, minBackend, viewport()))}

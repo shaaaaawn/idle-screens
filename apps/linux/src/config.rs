@@ -218,13 +218,16 @@ fn with_trailing_slash(mut url: String) -> String {
 /// Bare ids get this screen's `device` id so a paired phone can retarget the
 /// display; explicit URLs are the user's business and pass through untouched.
 pub fn resolve_channel_url(channel: &str) -> String {
-    if channel.contains("://") {
+    if channel.starts_with("https://") || channel.starts_with("http://") {
         channel.to_string()
-    } else {
+    } else if crate::pair::is_valid_channel_id(channel) {
         format!(
             "{CHANNEL_BASE}{channel}?device={}",
             crate::pair::device_id()
         )
+    } else {
+        log::warn!("rejecting unsafe channel value '{channel}'; falling back to default");
+        format!("{CHANNEL_BASE}default?device={}", crate::pair::device_id())
     }
 }
 

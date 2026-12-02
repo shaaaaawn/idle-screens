@@ -115,11 +115,12 @@ struct SpecSubset: Decodable, Equatable {
         /// sliding as a block (web parity: compile.ts paintBackground).
         func driftedStops(at t: Double) -> [GradientStop] {
             guard let stops, let drift, drift.period > 0 else { return stops ?? [] }
-            let amount = drift.amount ?? 0.15
+            let period = Swift.max(10_000, drift.period)
+            let amount = Swift.min(0.3, Swift.max(0, drift.amount ?? 0.15))
             let n = Double(stops.count)
             return stops.enumerated().map { i, stop in
                 let phase = Double(i) / n * 2 * .pi
-                let at = stop.at + amount * sin(t * 2 * .pi / drift.period + phase)
+                let at = stop.at + amount * sin(t * 2 * .pi / period + phase)
                 return GradientStop(at: Swift.min(1, Swift.max(0, at)), color: stop.color)
             }
         }

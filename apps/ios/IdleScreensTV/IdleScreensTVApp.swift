@@ -125,7 +125,12 @@ enum DeepLink {
         case "channel": url.pathComponents.dropFirst().first
         default: url.host()
         }
-        guard let id, !id.isEmpty else { return nil }
+        guard let id, !id.isEmpty, id.count <= 64, !id.hasPrefix("-"),
+              id.unicodeScalars.allSatisfy({ s in
+                  (s.value >= 48 && s.value <= 57) || (s.value >= 65 && s.value <= 90)
+                      || (s.value >= 97 && s.value <= 122) || s == "-" || s == "_"
+              })
+        else { return nil }
         return id
     }
 }

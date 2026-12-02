@@ -715,10 +715,12 @@ struct WebSceneView: UIViewRepresentable {
         func webView(_ webView: WKWebView,
                      decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
-            guard action.targetFrame?.isMainFrame != false else { return decisionHandler(.allow) }
             let url = action.request.url
             let sameOrigin = url?.scheme == baseURL.scheme && url?.host == baseURL.host
                 && url?.port == baseURL.port
+            guard action.targetFrame?.isMainFrame != false else {
+                return decisionHandler(sameOrigin ? .allow : .cancel)
+            }
             let isChannel = url?.path.hasPrefix("/channel/") == true
             decisionHandler(sameOrigin && isChannel ? .allow : .cancel)
         }

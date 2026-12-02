@@ -31,71 +31,85 @@ pub fn build(state: &Rc<AppState>) -> webkit6::WebView {
     if let Some(settings) = webkit6::prelude::WebViewExt::settings(&view) {
         settings.set_enable_webgl(true);
         settings.set_media_playback_requires_user_gesture(false);
-        // Bundled mode loads file://; allow sibling assets under the web root.
+        // Bundled mode loads file://; allow sibling assets under the web root
+        // without disabling the Same-Origin Policy (never universal file access).
         settings.set_allow_file_access_from_file_urls(true);
-        settings.set_allow_universal_access_from_file_urls(true);
+        settings.set_allow_universal_access_from_file_urls(false);
     }
 
     // A screensaver has no right-click menu.
     view.connect_context_menu(|_, _, _| true);
 
-    // Private channels: put this machine's key for the channel being loaded
-    // into the page's storage before any page script runs (keys.rs), so the
-    // page answers its socket's `auth-required` instead of showing the gate.
-    // Every navigation re-seeds: a paired phone's push makes the page load
-    // another channel itself (`location.href`), and that channel's key is the
-    // one its socket asks for. Only the channel URL's own origin is seeded.
-    // Connected before the quit handler below, so the seed is in place before
-    // any handler lets a navigation go.
-    if let Mode::Channel(channel_url) = &state.settings.mode {
-        if let Some(origin) = crate::keys::origin(channel_url) {
-            let keys_dir = crate::keys::keys_dir(&crate::config::config_dir());
-            seed_key(&view, &state.current_url(), &origin, &keys_dir);
-            view.connect_decide_policy(move |view, decision, decision_type| {
-                if decision_type == PolicyDecisionType::NavigationAction {
-                    let uri = decision
-                        .downcast_ref::<NavigationPolicyDecision>()
-                        .and_then(|nav| nav.navigation_action())
-                        .and_then(|action| action.request())
-                        .and_then(|req| req.uri());
-                    if let Some(uri) = uri {
-                        if crate::keys::origin(&uri).as_deref() == Some(origin.as_str()) {
-                            seed_key(view, &uri, &origin, &keys_dir);
-                        }
-                    }
-                }
-                // Not decided here: the default (or the quit handler) decides.
-                false
-            });
+    // Unified navigation policy across all modes:
+    //  1. Re-seed private-channel keys on same-origin channel navigations.
+    //  2. Handle `idle-screens://quit` in windowed/kiosk modes.
+    //  3. Block arbitrary cross-origin or `file://` navigations outside the
+    //     active channel origin or the bundled web root.
+    let allowed_origin = match &state.settings.mode {
+        Mode::Channel(channel_url) => crate::keys::origin(channel_url),
+        Mode::Savers => None,
+    };
+    let keys_dir = crate::keys::keys_dir(&crate::config::config_dir());
+    if let Some(ref origin) = allowed_origin {
+        seed_key(&view, &state.current_url(), origin, &keys_dir);
+    }
+    let bundled_prefix = {
+        let base = state.bundled_url();
+        base.rsplit_once('/')
+            .map(|(dir, _)| format!("{dir}/"))
+            .unwrap_or(base)
+    };
+    let allow_quit = state.settings.windowed || state.settings.kiosk;
+    let policy_state = state.clone();
+    view.connect_decide_policy(move |view, decision, decision_type| {
+        if decision_type == PolicyDecisionType::NewWindowAction {
+            decision.ignore();
+            return true;
         }
-    }
-
-    // Escape in the webview → native quit via custom URI. Windowed dev needs
-    // it because there is no input watcher to dismiss the window; kiosk needs
-    // it because suppressing that watcher is the whole point, which otherwise
-    // leaves SIGTERM as the only exit.
-    if state.settings.windowed || state.settings.kiosk {
-        let quit_state = state.clone();
-        view.connect_decide_policy(move |_, decision, decision_type| {
-            if decision_type != PolicyDecisionType::NavigationAction {
+        if decision_type != PolicyDecisionType::NavigationAction {
+            decision.use_();
+            return false;
+        }
+        let Some(uri) = decision
+            .downcast_ref::<NavigationPolicyDecision>()
+            .and_then(|nav| nav.navigation_action())
+            .and_then(|action| action.request())
+            .and_then(|req| req.uri())
+        else {
+            decision.ignore();
+            return true;
+        };
+        let uri_str = uri.as_str();
+        if uri_str == "about:blank" {
+            decision.use_();
+            return true;
+        }
+        if allow_quit && uri_str.starts_with(QUIT_URI) {
+            decision.ignore();
+            policy_state.begin_shutdown();
+            return true;
+        }
+        let lower_uri = uri_str.to_ascii_lowercase();
+        if uri_str.starts_with(&bundled_prefix)
+            && !uri_str.contains("/../")
+            && !uri_str.ends_with("/..")
+            && !lower_uri.contains("%2e")
+            && !uri_str.contains('\\')
+        {
+            decision.use_();
+            return true;
+        }
+        if let Some(ref origin) = allowed_origin {
+            if crate::keys::origin(uri_str).as_deref() == Some(origin.as_str()) {
+                seed_key(view, uri_str, origin, &keys_dir);
                 decision.use_();
-                return false;
+                return true;
             }
-            let is_quit = decision
-                .downcast_ref::<NavigationPolicyDecision>()
-                .and_then(|nav| nav.navigation_action())
-                .and_then(|action| action.request())
-                .and_then(|req| req.uri())
-                .is_some_and(|uri| uri.starts_with(QUIT_URI));
-            if is_quit {
-                decision.ignore();
-                quit_state.begin_shutdown();
-            } else {
-                decision.use_();
-            }
-            false
-        });
-    }
+        }
+        log::warn!("blocked navigation to disallowed URI: {uri_str}");
+        decision.ignore();
+        true
+    });
 
     // Web content process died → reload (Mac watchdog parity).
     let crash_state = state.clone();

@@ -75,9 +75,37 @@ const evalSink = (dir: string): import('vite').Plugin => ({
         res.end();
         return;
       }
+      // Block cross-origin CSRF writes: require a localhost origin and JSON content type.
+      const origin = req.headers.origin;
+      if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+        res.statusCode = 403;
+        res.end('forbidden origin');
+        return;
+      }
+      const ct = req.headers['content-type'] ?? '';
+      if (!ct.toLowerCase().startsWith('application/json')) {
+        res.statusCode = 415;
+        res.end('expected application/json');
+        return;
+      }
+      const MAX_BODY_BYTES = 20 * 1024 * 1024;
+      let totalBytes = 0;
+      let aborted = false;
       const chunks: Buffer[] = [];
-      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('data', (c: Buffer) => {
+        if (aborted) return;
+        totalBytes += c.length;
+        if (totalBytes > MAX_BODY_BYTES) {
+          aborted = true;
+          res.statusCode = 413;
+          res.end('payload too large');
+          req.destroy();
+          return;
+        }
+        chunks.push(c);
+      });
       req.on('end', () => {
+        if (aborted) return;
         void (async () => {
           try {
             const { mkdir, writeFile } = await import('node:fs/promises');
@@ -88,25 +116,29 @@ const evalSink = (dir: string): import('vite').Plugin => ({
               files?: Record<string, string>;
             };
             // runId and evalId land in a filesystem path, so they are treated
-            // as untrusted: anything but [A-Za-z0-9._-] is replaced, which
-            // takes `..` and separators out of play before they are joined.
-            const safe = (s: string | undefined, fallback: string): string =>
-              (s ?? '').replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 120) || fallback;
+            // as untrusted: restrict to [A-Za-z0-9._-] and explicitly reject
+            // dot-only segments (`.`, `..`).
+            const safe = (s: string | undefined, fallback: string): string => {
+              const cleaned = (s ?? '').replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 120);
+              return !cleaned || cleaned === '.' || cleaned === '..' ? fallback : cleaned;
+            };
             const root = resolve(dir);
-            const outDir = join(root, safe(body.evalId, 'unknown-eval'), safe(body.runId, 'run'));
-            // Belt and braces: confirm the join stayed inside the sink root.
-            if (outDir !== root && !outDir.startsWith(root + sep)) {
+            const outDir = resolve(root, safe(body.evalId, 'unknown-eval'), safe(body.runId, 'run'));
+            // Belt and braces: confirm the join stayed strictly inside the sink root.
+            if (!outDir.startsWith(root + sep)) {
               res.statusCode = 400;
               res.end('path escapes sink root');
               return;
             }
             await mkdir(outDir, { recursive: true });
             for (const [name, text] of Object.entries(body.files ?? {})) {
-              if (!/^[A-Za-z0-9._-]+$/.test(name)) continue;
-              await writeFile(join(outDir, name), text, 'utf8');
+              if (!/^[A-Za-z0-9._-]+$/.test(name) || name === '.' || name === '..') continue;
+              const target = resolve(outDir, name);
+              if (!target.startsWith(outDir + sep)) continue;
+              await writeFile(target, text, 'utf8');
             }
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: true, path: outDir }));
+            res.end(JSON.stringify({ ok: true }));
           } catch (err) {
             res.statusCode = 500;
             res.end(String(err));

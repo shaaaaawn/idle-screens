@@ -172,17 +172,30 @@ pub fn is_safe_manifest_path(path: &str) -> bool {
         .any(|segment| segment == ".." || segment.is_empty())
 }
 
+/// Max bytes accepted per downloaded bundle file (defends against unbounded OOM).
+const MAX_DOWNLOAD_BYTES: u64 = 32 * 1024 * 1024;
+
+fn is_allowed_update_base(base: &str) -> bool {
+    base.starts_with("https://")
+        || base.starts_with("http://localhost:")
+        || base.starts_with("http://127.0.0.1:")
+}
+
 /// Fetch + verify + install the latest bundle. Returns a human-readable outcome.
 pub fn check_updates(settings: &Settings) -> anyhow::Result<String> {
     let base = &settings.update_base_url;
+    if !is_allowed_update_base(base) {
+        bail!("refusing non-HTTPS update base URL: {base}");
+    }
     let manifest_url = format!("{base}manifest.json");
-    let manifest: Manifest = serde_json::from_reader(
+    let manifest: Manifest = serde_json::from_reader(std::io::Read::take(
         ureq::get(&manifest_url)
             .timeout(std::time::Duration::from_secs(10))
             .call()
             .with_context(|| format!("fetching {manifest_url}"))?
             .into_reader(),
-    )
+        1024 * 1024,
+    ))
     .context("parsing manifest.json")?;
 
     let current = cached_version();
@@ -208,14 +221,21 @@ pub fn check_updates(settings: &Settings) -> anyhow::Result<String> {
             }
             let url = format!("{base}{}", file.path);
             let mut bytes = Vec::new();
-            std::io::copy(
-                &mut ureq::get(&url)
+            let mut limited = std::io::Read::take(
+                ureq::get(&url)
                     .timeout(std::time::Duration::from_secs(30))
                     .call()
                     .with_context(|| format!("fetching {url}"))?
                     .into_reader(),
-                &mut bytes,
-            )?;
+                MAX_DOWNLOAD_BYTES + 1,
+            );
+            std::io::copy(&mut limited, &mut bytes)?;
+            if bytes.len() as u64 > MAX_DOWNLOAD_BYTES {
+                bail!(
+                    "file {} exceeds max download size ({MAX_DOWNLOAD_BYTES} bytes)",
+                    file.path
+                );
+            }
             let digest = hex(&Sha256::digest(&bytes));
             if digest != file.sha256.to_lowercase() {
                 bail!("sha256 mismatch for {} ({digest})", file.path);

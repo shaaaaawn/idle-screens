@@ -20,7 +20,7 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
   /// Called when the whole queue is done (or there was nothing to do).
   var onComplete: (() -> Void)?
 
-  private lazy var cacheDir: URL = {
+  private var cacheDir: URL {
     // Key the cache on a hash of savers.json (falling back to app version) so a
     // bundle refresh or any saver-list change regenerates thumbnails.
     let key: String
@@ -34,7 +34,7 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
     let dir = base.appendingPathComponent("idle-screens/thumbs/\(key)", isDirectory: true)
     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
-  }()
+  }
 
   private func cacheURL(_ id: String) -> URL {
     cacheDir.appendingPathComponent("\(id).png")
@@ -61,6 +61,7 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
 
   /// Generate any thumbnails not already cached. No-op in channel mode.
   func generateMissing(ids: [String]) {
+    teardown()
     queue = ids.filter { !FileManager.default.fileExists(atPath: cacheURL($0).path) }
     guard !queue.isEmpty else { onComplete?(); return }
     setupWebView()
@@ -115,6 +116,28 @@ final class ThumbnailRenderer: NSObject, WKNavigationDelegate {
     settleTimer = Timer.scheduledTimer(withTimeInterval: 2.5, repeats: false) { [weak self] _ in
       self?.snapshot()
     }
+  }
+
+  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    skipCurrent()
+  }
+
+  func webView(
+    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    skipCurrent()
+  }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    skipCurrent()
+  }
+
+  private func skipCurrent() {
+    settleTimer?.invalidate()
+    settleTimer = nil
+    if !queue.isEmpty { queue.removeFirst() }
+    renderNext()
   }
 
   private func snapshot() {
