@@ -22,7 +22,8 @@
     }
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "keywords": [
     "screensaver",
@@ -36,12 +37,16 @@
     "url": "https://github.com/shaaaaawn/idle-screens/issues"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
     "dev": "tsup --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

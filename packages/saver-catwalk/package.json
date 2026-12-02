@@ -22,7 +22,8 @@
     }
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "keywords": [
     "screensaver",
@@ -36,7 +37,8 @@
     "url": "https://github.com/shaaaaawn/idle-screens/issues"
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
@@ -49,5 +51,8 @@
   },
   "devDependencies": {
     "@idle-screens/core": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

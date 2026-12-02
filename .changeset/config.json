@@ -7,6 +7,6 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["@idle-screens/playground"],
+  "ignore": ["@idle-screens/playground", "@idle-screens/mac-web"],
   "privatePackages": { "version": true, "tag": false }
 }

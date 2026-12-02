@@ -31,6 +31,35 @@ are a rights holder and object to their inclusion, please open an issue.
 **Code license**: the HTML/CSS implementations by Bryan Braun are MIT-licensed.
 This library's ports are original TypeScript/canvas2d reimplementations, also MIT.
 
+> Copyright (c) 2014 Bryan Braun
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy
+> of this software and associated documentation files (the "Software"), to deal
+> in the Software without restriction, including without limitation the rights
+> to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+> copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all
+> copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+> IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+> FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+> AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+> LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+> OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+> SOFTWARE.
+
+## Third-party runtime assets
+
+- **Google Draco 3D Data Compression** (`draco_decoder.js`, `draco_decoder.wasm`,
+  `draco_wasm_wrapper.js`) — bundled in `@idle-screens/saver-metaquarium` (`dist/draco/`)
+  and `apps/playground/public/draco/` via Three.js to decode Draco-compressed GLB
+  models offline without a CDN. Licensed under the
+  [Apache License 2.0](packages/saver-metaquarium/DRACO-LICENSE)
+  (Copyright Google LLC).
+
 ## Original savers
 
 The following savers are original to this project. The declarative ones are

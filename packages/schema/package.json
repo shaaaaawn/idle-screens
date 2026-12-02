@@ -23,7 +23,8 @@
     "./saver-spec.schema.json": "./saver-spec.schema.json"
   },
   "publishConfig": {
-    "access": "public"
+    "access": "public",
+    "provenance": true
   },
   "keywords": [
     "screensaver",
@@ -39,7 +40,8 @@
   "files": [
     "dist",
     "saver-spec.schema.json",
-    "FORMAT.md"
+    "FORMAT.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsup",
@@ -56,5 +58,8 @@
   "devDependencies": {
     "@idle-screens/core": "workspace:*",
     "ajv": "^8.17.1"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

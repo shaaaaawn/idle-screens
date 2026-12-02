@@ -20,9 +20,12 @@ function copyDraco(): void {
   // walk to the decoder that ships beside the loader.
   const req = createRequire(join(process.cwd(), 'package.json'));
   const loader = req.resolve('three/examples/jsm/loaders/DRACOLoader.js');
-  const from = join(dirname(loader), '..', 'libs', 'draco', 'gltf');
+  const dracoRoot = join(dirname(loader), '..', 'libs', 'draco');
+  const from = join(dracoRoot, 'gltf');
   mkdirSync('dist/draco', { recursive: true });
   cpSync(from, 'dist/draco', { recursive: true });
+  cpSync(join(dracoRoot, 'README.md'), 'dist/draco/README.md');
+  cpSync('DRACO-LICENSE', 'dist/draco/LICENSE');
   // Published next to dist/*.js so `new URL('./draco/', import.meta.url)`
   // works when the host serves this package's files as-is. A bundler that
   // inlines the tank chunk must copy these files into its own output (or

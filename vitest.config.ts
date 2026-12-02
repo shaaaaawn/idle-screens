@@ -26,6 +26,7 @@ export default defineConfig({
         'packages/schema/src/**/*.ts',
         'packages/validator/src/**/*.ts',
         'packages/capabilities/src/**/*.ts',
+        'packages/saver-black-hole/src/**/*.ts',
         'packages/saver-tide/src/**/*.ts',
         'packages/saver-limelight/src/**/*.ts',
         'packages/saver-slipstream/src/**/*.ts',
@@ -44,6 +45,7 @@ export default defineConfig({
         'packages/savers-classic/src/*-shared.ts',
         // WebGPU backends — unit-hostile; covered by e2e / device-tier paths.
         'packages/savers-classic/src/*-gpu.ts',
+        'packages/saver-black-hole/src/index.ts',
         'packages/saver-tide/src/index.ts',
         'packages/saver-limelight/src/index.ts',
         'packages/saver-slipstream/src/index.ts',
@@ -141,6 +143,16 @@ export default defineConfig({
           branches: 62,
           functions: 81,
           lines: 88,
+        },
+        // saver-black-hole: measured 2026-12-02 → 1.67 / 0 / 0 / 1.83. Only the
+        // manifest and control track have unit tests; the canvas renderer and
+        // page victims run in e2e. A ratchet against getting worse, not a target:
+        // raise it as unit tests land.
+        'packages/saver-black-hole/src/**': {
+          statements: 1,
+          branches: 0,
+          functions: 0,
+          lines: 1,
         },
         // saver-tide: measured 2026-07-26 → 92.96 / 70.96 / 89.47 / 97.27; gate at −2.
         'packages/saver-tide/src/**': {

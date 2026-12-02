@@ -51,7 +51,7 @@ pnpm test                   # vitest run (NOT what CI runs — see preflight)
 pnpm test:coverage          # vitest + coverage thresholds (what CI runs)
 pnpm dev                    # Vite playground at localhost:5177 (PLAYGROUND_PORT overrides)
 pnpm test:e2e               # Playwright (element + savers + determinism + config menu)
-pnpm test:all               # build + typecheck + lint + test + e2e (missing coverage!)
+pnpm test:all               # build + typecheck + lint + test:coverage + e2e
 ```
 
 **Important:** `pnpm build` must run before `pnpm typecheck` on a clean checkout. Packages typecheck against each other's emitted `dist/*.d.ts`, so the declarations must exist first.
@@ -107,7 +107,7 @@ savers (`grep -rn 'passthrough: true' packages/*/src` is the truth).
 - **Linux app** (`.github/workflows/linux-ci.yml`): `cargo fmt`, clippy, build, test across three legs — Arch x86_64, Debian trixie x86_64, Debian trixie aarch64 (native arm runner). Triggers on `apps/linux/**` changes on `main` and on PRs into it.
 - **Linux release** (`.github/workflows/linux-release.yml`): tag `linux-v*` → x86_64 **and** aarch64 tarballs + GitHub Release. Built on Debian trixie, not Arch: a binary's glibc floor is its build base, and trixie's runs on Arch while the reverse does not.
 - All packages use **tsup** for builds. Output goes to `dist/`.
-- Tests use **Vitest** with happy-dom. E2e uses **Playwright** with Chromium.
+- Tests use **Vitest** (`node` environment by default; DOM/element tests opt into `happy-dom` per file via `@vitest-environment happy-dom`). E2e uses **Playwright** with Chromium.
 
 ## Releasing (changesets)
 
@@ -225,7 +225,7 @@ published via OIDC, remove the repo `NPM_TOKEN` secret and prefer
 
 ## Conventions
 
-- TypeScript strict mode with `noUncheckedIndexedAccess` and `verbatimModuleSyntax`.
+- TypeScript strict mode with `verbatimModuleSyntax`. `noUncheckedIndexedAccess` is on in `tsconfig.base.json`, but every package except `core` turns it off in its own `tsconfig.json` (`grep -l '"noUncheckedIndexedAccess": false' packages/*/tsconfig.json` is the truth).
 - `"type": "module"` throughout -- ESM only.
 - Node >= 22 required (see `engines` in root `package.json`).
 - GitHub org is `shaaaaawn` (5 a's). npm scope is `@idle-screens`. npm username is `shawnfx`.
@@ -242,6 +242,6 @@ The Angular site at `~/code/shawn-site` consumes `@idle-screens/core`, `@idle-sc
 ## npm publishing
 
 - npm org: `idle-screens` (on npmjs.com). npm username: `shawnfx`.
-- All packages publish with `publishConfig: { "access": "public" }`.
+- All packages publish with `publishConfig: { "access": "public", "provenance": true }`.
 - Scoped packages require the npm org to exist or publish returns 404.
-- Granular access token with "Bypass 2FA" is required for CI publishing (classic automation tokens fail with 403).
+- CI publishing prefers npm Trusted Publishing (OIDC, `id-token: write`, npm ≥ 11.5.1); the legacy `NPM_TOKEN` fallback requires a granular access token with "Bypass 2FA" (classic automation tokens fail with 403).

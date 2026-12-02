@@ -32,8 +32,8 @@ come in two kinds:
   play with the live page, a three.js aquarium), and
 - SaverSpecs: JSON scenes with no code in them, which the schema package
   validates and compiles into a plugin. They are built to be accepted
-  from strangers and from AI agents, and they are flash-safe by
-  construction.
+  from strangers and from AI agents, with structural WCAG 2.3.1
+  flash-safety floors and publish-time flash/pattern validators.
 
 [idlescreens.com](https://idlescreens.com) runs on these packages. Its
 channels are live scenes, published and steered by people and AI agents,
@@ -125,7 +125,7 @@ touch. Cmd+K or Ctrl+K opens the built-in saver picker.
 Sizes and speeds in a spec are fractions of the screen's shorter side, so
 `radius: 0.005` is about 5 px on a 1080p display. `compileSaver` throws on an
 invalid spec, and the safety floors are not negotiable. Try
-`pulse: { period: 200 }` and you get:
+`pulse: { amp: 0.3, period: 200 }` and you get:
 
 ```
 layers[0].pulse.period: must be >= 500 ms (flash-safety floor)
@@ -228,8 +228,8 @@ and seed. Those two rules are what make the determinism proof pass.
 
 - [`packages/schema/FORMAT.md`](packages/schema/FORMAT.md): the SaverSpec format reference.
 - [`THREAT-MODEL.md`](THREAT-MODEL.md): what the engine trusts, what it does not, and why a SaverSpec cannot run code.
+- [`SECURITY.md`](SECURITY.md): how to report security or photosensitivity issues privately.
 - [`docs/`](docs/README.md): design notes, roadmaps and specs. [`docs/research/`](docs/research) is the original thinking behind the project, kept as history rather than guidance.
-- [`docs/ios-release.md`](docs/ios-release.md): the TestFlight and App Store runbook for the Apple apps.
 
 ## Attribution
 
