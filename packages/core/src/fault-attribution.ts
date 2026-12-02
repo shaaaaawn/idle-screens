@@ -47,7 +47,9 @@ export function isSaverFaultFilename(filename: unknown, origin: string): boolean
 export function isSaverFaultRejectionHint(hint: string, origin: string): boolean {
   if (!hint) return true;
   if (SAVER_FAULT_LOC.test(hint)) return true;
-  const urls = hint.match(/https?:\/\/[^\s)]+/gi);
+  // Match any URI scheme (https://, http://, chrome-extension://, moz-extension://, file://, ...)
+  // so browser-extension rejection stacks are recognized as foreign rather than URL-free.
+  const urls = hint.match(/[a-z][a-z0-9+.-]*:\/\/[^\s)]+/gi);
   if (!urls) return true;
   return urls.some((u) => sameOrigin(u, origin));
 }

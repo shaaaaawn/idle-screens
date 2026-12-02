@@ -33,9 +33,15 @@ describe('backendSupported (separate axis)', () => {
     expect(backendSupported(d, 'webgl2')).toBe(false);
     expect(backendSupported(d, 'webgpu')).toBe(false);
   });
-  it('a higher backend implies the lower ones', () => {
+  it('a higher backend implies the lower ones, except webgpu does not imply webgl2', () => {
     expect(backendSupported(device('webgpu'), 'canvas2d')).toBe(true);
     expect(backendSupported(device('webgl2'), 'canvas2d')).toBe(true);
+    expect(
+      backendSupported(
+        { backends: { css: true, canvas2d: true, webgl2: false, webgpu: true, offscreenCanvas: true } },
+        'webgl2',
+      ),
+    ).toBe(false);
   });
 });
 

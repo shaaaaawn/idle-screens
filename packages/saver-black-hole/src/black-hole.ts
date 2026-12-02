@@ -108,6 +108,7 @@ class BlackHoleInstance implements SaverInstance {
     this.w = ctx.width;
     this.h = ctx.height;
     this.buildDisk();
+    this.sizeCanvas();
     this.measure();
     this.collectVictims();
     this.paused = ctx.reducedMotion;
@@ -125,6 +126,13 @@ class BlackHoleInstance implements SaverInstance {
   }
 
   // ---- geometry ----
+  private sizeCanvas(): void {
+    const dpr = Math.min(this.ctxSaver.dpr, 2);
+    this.canvas.width = Math.max(1, Math.round(this.w * dpr));
+    this.canvas.height = Math.max(1, Math.round(this.h * dpr));
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
   private measure(): void {
     const s = Math.min(this.w, this.h);
     this.rh = s * this.params.holeRadius;
@@ -140,10 +148,6 @@ class BlackHoleInstance implements SaverInstance {
     this.ay = this.h / 2 - my;
     this.hx = this.cx0;
     this.hy = this.cy0;
-    const dpr = Math.min(this.ctxSaver.dpr, 2);
-    this.canvas.width = Math.max(1, Math.round(this.w * dpr));
-    this.canvas.height = Math.max(1, Math.round(this.h * dpr));
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   private temp(tn: number): [number, number, number] {
@@ -182,6 +186,7 @@ class BlackHoleInstance implements SaverInstance {
     if (!page) return;
     let els = page.victims(VICTIM_SELECTOR);
     els = els.filter((el) => !els.some((o) => o !== el && o.contains(el)));
+    // Batch all layout reads before any style writes to avoid per-element sync reflows.
     const rng = this.ctxSaver.rng;
     for (const el of els) {
       const r = el.getBoundingClientRect();
@@ -199,8 +204,10 @@ class BlackHoleInstance implements SaverInstance {
         prevWillChange: el.style.willChange,
         prevTransition: el.style.transition,
       });
-      el.style.willChange = 'transform, opacity';
-      el.style.transition = 'none';
+    }
+    for (const v of this.victims) {
+      v.el.style.willChange = 'transform, opacity';
+      v.el.style.transition = 'none';
     }
   }
 
@@ -431,6 +438,7 @@ class BlackHoleInstance implements SaverInstance {
     this.h = height;
     if (dpr !== undefined) this.ctxSaver.dpr = dpr;
     this.restoreVictims();
+    this.sizeCanvas();
     this.measure();
     this.collectVictims();
     if (this.paused) this.renderStill();

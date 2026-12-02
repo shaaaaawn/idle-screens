@@ -344,23 +344,33 @@ export class FluidGPU implements SaverInstance {
     this.canvas.style.cssText = 'display:block;width:100%;height:100%';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.setAttribute('data-fluid-backend', 'webgpu');
-    ctx.host.appendChild(this.canvas);
     this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
     this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
 
-    this.gpuCtx = this.canvas.getContext('webgpu')!;
+    const gpuCtx = this.canvas.getContext('webgpu');
+    if (!gpuCtx) {
+      device.destroy();
+      throw new Error('fluid-gpu: no webgpu context');
+    }
+    this.gpuCtx = gpuCtx;
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.gpuCtx.configure({
-      device,
-      format: this.format,
-      alphaMode: 'opaque',
-    });
+    try {
+      this.gpuCtx.configure({
+        device,
+        format: this.format,
+        alphaMode: 'opaque',
+      });
 
-    this.f = {} as Record<FName, GPUBuffer>;
-    for (const n of FIELDS) this.f[n] = mkStorage(device);
+      this.f = {} as Record<FName, GPUBuffer>;
+      for (const n of FIELDS) this.f[n] = mkStorage(device);
 
-    this.initPipelines();
-    this.initUniforms();
+      this.initPipelines();
+      this.initUniforms();
+    } catch (err) {
+      device.destroy();
+      throw err;
+    }
+    ctx.host.appendChild(this.canvas);
 
     this.emitters = buildEmitters(ctx.rng, GPU_N);
 

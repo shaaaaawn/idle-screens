@@ -1,4 +1,4 @@
-import { effect } from './reactive';
+import { effect, untracked } from './reactive';
 import { IdleScreensEngine } from './engine';
 import { createRng } from './rng';
 import { renderFaultScreen } from './fault-screen';
@@ -136,6 +136,9 @@ export class IdleScreenElement extends HostBase {
   /** @internal Force the setTimeout-based rAF polyfill in Workers (for testing). */
   forceRafPolyfill = false;
   private mountToken = 0;
+  private captureSeq = 0;
+  private inspectSeq = 0;
+  private dialogActive = false;
   private armed = false;
   private armTimer: ReturnType<typeof setTimeout> | null = null;
   private hintTimer: ReturnType<typeof setTimeout> | null = null;
@@ -275,8 +278,20 @@ export class IdleScreenElement extends HostBase {
         const sleeping = eng.isSleeping.value;
         const active = eng.activePlugin.value;
         const passthrough = eng.activeIsPassthrough.value;
-        if (sleeping && active) this.open(active, passthrough);
-        else this.close();
+        untracked(() => {
+          if (sleeping && active) void this.open(active, passthrough);
+          else this.close();
+        });
+      }),
+    );
+
+    // Reflect reduced-motion and tab visibility without remounting the saver.
+    this.disposers.push(
+      effect(() => {
+        const reduced = eng.reducedMotion.value;
+        const hidden = eng.hidden.value;
+        this.dialog.classList.toggle('reduced', reduced);
+        this.instance?.setPaused(reduced || hidden);
       }),
     );
 
@@ -410,9 +425,14 @@ export class IdleScreenElement extends HostBase {
     this.dialog.classList.toggle('reduced', eng.reducedMotion.value);
     this.crashed = false;
     this.activeSaverId = plugin.manifest.id;
-    if (!this.dialog.open) {
-      this.dialog.classList.remove('leaving');
-      this.dialog.showModal();
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+    this.dialog.classList.remove('leaving');
+    if (!this.dialogActive) {
+      this.dialogActive = true;
+      if (!this.dialog.open) this.dialog.showModal();
       this.arm();
       this.scheduleHint();
       window.addEventListener('resize', this.onResize);
@@ -426,6 +446,7 @@ export class IdleScreenElement extends HostBase {
     // (Re)mount the active saver.
     const token = ++this.mountToken;
     await this.disposeInstance();
+    if (token !== this.mountToken) return;
     const w = window.innerWidth;
     const h = window.innerHeight;
     const seed = eng.config.seed >>> 0;
@@ -534,7 +555,6 @@ export class IdleScreenElement extends HostBase {
     // caller B's frame. Answers ride the same message listener the proxy
     // installs below; a 2s timeout keeps a dead worker from parking a caller
     // forever (resolving null matches the contract: "nothing to show yet").
-    let captureSeq = 0;
     const pendingCaptures = new Map<number, (bitmap: ImageBitmap | null) => void>();
     const onCaptured = (e: MessageEvent<WorkerOutbound>): void => {
       if (e.data.type !== 'captured') return;
@@ -542,10 +562,11 @@ export class IdleScreenElement extends HostBase {
       if (settle) {
         pendingCaptures.delete(e.data.id);
         settle(e.data.bitmap);
+      } else {
+        e.data.bitmap?.close();
       }
     };
     worker.addEventListener('message', onCaptured);
-    let inspectSeq = 0;
     const pendingInspects = new Map<number, (state: Record<string, unknown> | null) => void>();
     const onInspected = (e: MessageEvent<WorkerOutbound>): void => {
       if (e.data.type !== 'inspected') return;
@@ -568,7 +589,7 @@ export class IdleScreenElement extends HostBase {
             resolve(null);
             return;
           }
-          const id = ++captureSeq;
+          const id = ++this.captureSeq;
           const timer = setTimeout(() => {
             pendingCaptures.delete(id);
             resolve(null);
@@ -589,7 +610,7 @@ export class IdleScreenElement extends HostBase {
             resolve(null);
             return;
           }
-          const id = ++inspectSeq;
+          const id = ++this.inspectSeq;
           const timer = setTimeout(() => {
             pendingInspects.delete(id);
             resolve(null);
@@ -613,14 +634,20 @@ export class IdleScreenElement extends HostBase {
         this.cleanupWorkerHandlers = null;
         worker.postMessage({ type: 'dispose' } satisfies WorkerInbound);
         worker.terminate();
-        this.worker = null;
+        if (this.worker === worker) this.worker = null;
         canvas.remove();
       },
     };
 
     return new Promise<SaverInstance>((resolve, reject) => {
+      const handshakeTimer = setTimeout(() => {
+        worker.removeEventListener('message', onMessage);
+        worker.removeEventListener('error', onError);
+        reject(new Error('Worker mount handshake timed out'));
+      }, 5000);
       const onMessage = (e: MessageEvent<WorkerOutbound>): void => {
         if (e.data.type === 'mounted') {
+          clearTimeout(handshakeTimer);
           worker.removeEventListener('message', onMessage);
           worker.removeEventListener('error', onError);
 
@@ -634,7 +661,7 @@ export class IdleScreenElement extends HostBase {
             this.cleanupWorkerHandlers?.();
             this.cleanupWorkerHandlers = null;
             worker.terminate();
-            this.worker = null;
+            if (this.worker === worker) this.worker = null;
             this.instance = null;
             this.surface?.replaceChildren();
             void this.open(plugin, passthrough, true);
@@ -642,6 +669,7 @@ export class IdleScreenElement extends HostBase {
           worker.addEventListener('error', onCrash);
           worker.addEventListener('messageerror', onCrash);
           this.cleanupWorkerHandlers = () => {
+            disposed = true;
             worker.removeEventListener('error', onCrash);
             worker.removeEventListener('messageerror', onCrash);
             // disposeInstance() caches the Worker for reuse WITHOUT calling
@@ -659,12 +687,14 @@ export class IdleScreenElement extends HostBase {
 
           resolve(proxy);
         } else if (e.data.type === 'error') {
+          clearTimeout(handshakeTimer);
           worker.removeEventListener('message', onMessage);
           worker.removeEventListener('error', onError);
           reject(new Error(e.data.message));
         }
       };
       const onError = (e: ErrorEvent): void => {
+        clearTimeout(handshakeTimer);
         worker.removeEventListener('message', onMessage);
         worker.removeEventListener('error', onError);
         reject(new Error(e.message));
@@ -675,7 +705,8 @@ export class IdleScreenElement extends HostBase {
   }
 
   private close(): void {
-    if (!this.dialog?.open) return;
+    if (!this.dialogActive && !this.dialog?.open) return;
+    this.dialogActive = false;
     ++this.mountToken; // an async mount still in flight must not install into a closed dialog
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('error', this.onRuntimeError);
@@ -688,13 +719,16 @@ export class IdleScreenElement extends HostBase {
     void this.disposeInstance();
     const reduced = this._engine?.reducedMotion.value;
     if (reduced) {
-      this.dialog.close();
+      if (this.closeTimer) { clearTimeout(this.closeTimer); this.closeTimer = null; }
+      this.dialog.classList.remove('leaving');
+      if (this.dialog.open) this.dialog.close();
       return;
     }
     this.dialog.classList.add('leaving');
     if (this.closeTimer) clearTimeout(this.closeTimer);
     this.closeTimer = setTimeout(() => {
-      if (this.dialog.open) this.dialog.close();
+      this.closeTimer = null;
+      if (!this.dialogActive && this.dialog.open) this.dialog.close();
       this.dialog.classList.remove('leaving');
     }, 320);
   }
@@ -706,6 +740,7 @@ export class IdleScreenElement extends HostBase {
     if (this.instance) {
       if (this.worker) {
         // Worker instance: send dispose but cache the worker for reuse
+        this.terminateCachedWorker();
         this.worker.postMessage({ type: 'dispose' } satisfies WorkerInbound);
         this.cachedWorker = { worker: this.worker, url: this.currentWorkerUrl! };
         this.worker = null;
@@ -768,14 +803,14 @@ export class IdleScreenElement extends HostBase {
   }
 
   private readonly onRuntimeError = (ev: ErrorEvent): void => {
-    if (!this.dialog?.open || !this.instance) return;
+    if (!this.dialog?.open || !this.instance || this.worker) return;
     if (this._engine?.pluginById(this.activeSaverId)?.manifest.passthrough) return; // page noise, not ours
     if (!this.isSaverRelatedRuntimeFault(ev)) return;
     this.engageCrashScreen(ev.error ?? ev.message);
   };
 
   private readonly onRuntimeRejection = (ev: PromiseRejectionEvent): void => {
-    if (!this.dialog?.open || !this.instance) return;
+    if (!this.dialog?.open || !this.instance || this.worker) return;
     if (this._engine?.pluginById(this.activeSaverId)?.manifest.passthrough) return;
     if (!this.isSaverRelatedRejection(ev)) return;
     this.engageCrashScreen(ev.reason);
@@ -861,19 +896,33 @@ export class IdleScreenElement extends HostBase {
 
   private teardown(): void {
     ++this.mountToken; // nor into a disconnected element
+    this.dialogActive = false;
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('error', this.onRuntimeError);
     window.removeEventListener('unhandledrejection', this.onRuntimeRejection);
     if (this.resizeTimer) { clearTimeout(this.resizeTimer); this.resizeTimer = null; }
     void this.disposeInstance();
     this.terminateCachedWorker();
-    if (this.armTimer) clearTimeout(this.armTimer);
-    if (this.hintTimer) clearTimeout(this.hintTimer);
-    if (this.closeTimer) clearTimeout(this.closeTimer);
+    if (this.armTimer) { clearTimeout(this.armTimer); this.armTimer = null; }
+    if (this.hintTimer) { clearTimeout(this.hintTimer); this.hintTimer = null; }
+    if (this.closeTimer) { clearTimeout(this.closeTimer); this.closeTimer = null; }
+    this.dialog?.classList.remove('leaving', 'show-fallback');
+    if (this.dialog?.open) this.dialog.close();
+    if (this.menuDialog?.open) this.menuDialog.close();
+    this.menuDialog?.remove();
+    this.menuDialog = null;
+    this.menuSelect = null;
+    this.menuBuilt = false;
     for (const d of this.disposers) d();
     this.disposers = [];
     if (this.ownsEngine) this._engine?.destroy(); // external engines are the caller's to destroy
     this._engine = null;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    'idle-screen': IdleScreenElement;
   }
 }
 

@@ -728,6 +728,8 @@ function disposeOwned(root: Object3D): void {
   root.traverse((o) => {
     const skinned = o as Partial<SkinnedMesh>;
     if (skinned.isSkinnedMesh && skinned.skeleton) skinned.skeleton.dispose();
+    const instanced = o as { isInstancedMesh?: boolean; dispose?: () => void };
+    if (instanced.isInstancedMesh && typeof instanced.dispose === 'function') instanced.dispose();
     const mesh = o as Partial<Mesh>;
     if (mesh.geometry?.userData?.mqOwned) mesh.geometry.dispose();
     const mats: Material[] = Array.isArray(mesh.material)
@@ -1347,7 +1349,7 @@ class TankInstance implements SaverInstance {
       ctx.host.appendChild(this.canvas);
       this.ownsCanvas = true;
     }
-    this.canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
+    this.canvas.addEventListener('webglcontextlost', this.onContextLost);
 
     if (probeSoftwareGL()) this.quality = qualityFor('minimal');
 
@@ -1367,7 +1369,7 @@ class TankInstance implements SaverInstance {
     // Far enough for the horizon's outer ring (radius 820 ± 45) seen across
     // the tank from the widest orbit (`cameraDistance` 400): the far side of
     // that ring is ~1270 out. Nothing past the fog is visible anyway.
-    this.camera = new PerspectiveCamera(55, this.w / this.h, 1, CAMERA_FAR);
+    this.camera = new PerspectiveCamera(55, this.w / Math.max(1, this.h), 1, CAMERA_FAR);
 
     const fogHex = String(this.space.fogColor?.default ?? '#030009');
     this.fogColor.set(fogHex);
@@ -2824,8 +2826,15 @@ class TankInstance implements SaverInstance {
    *  succeed (gateway flakes are transient). Bounded to a single retry per
    *  spawn, guarded by wantKey, and skipped after dispose. Population loading
    *  was never pure in t (it is network), so the timer breaks nothing. */
+  private healTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.stop();
+  };
+
   private healLater(index: number, url: string, key: string): void {
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      this.healTimers.delete(timer);
       void (async (): Promise<void> => {
         if (this.disposed || this.wantKey !== key) return;
         const tpl = await this.template(url, this.str('dracoPath'));
@@ -2840,6 +2849,7 @@ class TankInstance implements SaverInstance {
         if (this.paused) this.renderStill();
       })();
     }, 15_000);
+    this.healTimers.add(timer);
   }
 
   /** Fish actually spawned — the sparse array's holes are loads in flight. */
@@ -4723,7 +4733,7 @@ class TankInstance implements SaverInstance {
     this.h = height;
     if (dpr !== undefined) this.ctxSaver.dpr = dpr;
     this.applyPr();
-    this.camera.aspect = width / height;
+    this.camera.aspect = width / Math.max(1, height);
     this.camera.updateProjectionMatrix();
     if (this.paused) this.renderStill();
   }
@@ -4781,6 +4791,9 @@ class TankInstance implements SaverInstance {
 
   dispose(): void {
     this.disposed = true;
+    for (const t of this.healTimers) clearTimeout(t);
+    this.healTimers.clear();
+    this.canvas.removeEventListener('webglcontextlost', this.onContextLost);
     this.finishPass?.dispose();
     this.highlightPass?.dispose();
     this.mirror?.dispose();

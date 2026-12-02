@@ -7,22 +7,24 @@ import type {
   SaverInfo,
 } from './types';
 
+const BACKENDS: readonly Backend[] = ['css', 'canvas2d', 'webgl2', 'webgpu'];
 const BACKEND_RANK: Record<Backend, number> = { css: 0, canvas2d: 1, webgl2: 2, webgpu: 3 };
 const COST_RANK: Record<CostTier, number> = { idle: 0, low: 1, medium: 2, high: 3 };
 const TIER_ORDER: CapabilityTier[] = ['minimal', 'basic', 'standard', 'high'];
 
-/** Does the device provide `min` (or any higher backend, which implies the lower ones)? */
+/** Does the device provide `min` (direct check for GPU APIs, or higher tier for canvas2d/css)? */
 export function backendSupported(caps: Capabilities, min: Backend = 'css'): boolean {
+  if (caps.backends[min] === true) return true;
+  // WebGPU does not guarantee a working WebGL2 context.
+  if (min === 'webgl2' || min === 'webgpu') return false;
   const need = BACKEND_RANK[min];
-  return (Object.keys(caps.backends) as Backend[]).some(
-    (b) => caps.backends[b] && BACKEND_RANK[b] >= need,
-  );
+  return BACKENDS.some((b) => caps.backends[b] && BACKEND_RANK[b] >= need);
 }
 
 /** The best backend the device has. */
 function topBackend(caps: Capabilities): Backend {
   let best: Backend = 'css';
-  for (const b of Object.keys(caps.backends) as Backend[]) {
+  for (const b of BACKENDS) {
     if (caps.backends[b] && BACKEND_RANK[b] > BACKEND_RANK[best]) best = b;
   }
   return best;

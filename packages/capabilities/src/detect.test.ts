@@ -360,11 +360,51 @@ describe('detectCapabilities', () => {
       const caps = await detect();
       expect(caps.backends.webgpu).toBe(false);
     });
+
+    it('rejects software fallback WebGPU adapters and times out stalled requestAdapter', async () => {
+      Object.defineProperty(navigator, 'gpu', {
+        value: { requestAdapter: () => Promise.resolve({ isFallbackAdapter: true }) },
+        configurable: true,
+      });
+      expect((await detect()).backends.webgpu).toBe(false);
+
+      vi.useFakeTimers();
+      try {
+        Object.defineProperty(navigator, 'gpu', {
+          value: { requestAdapter: () => new Promise(() => {}) },
+          configurable: true,
+        });
+        const pending = detect();
+        await vi.advanceTimersByTimeAsync(2100);
+        expect((await pending).backends.webgpu).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   // ---- canvas context probing ----
 
   describe('canvas context probing', () => {
+    it('releases probed webgl2 context via WEBGL_lose_context', async () => {
+      const loseContext = vi.fn();
+      const originalCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, 'createElement').mockImplementation((tag: string) => {
+        const el = originalCreateElement(tag);
+        if (tag === 'canvas') {
+          (el as HTMLCanvasElement).getContext = ((type: string) =>
+            type === 'webgl2' ? { getExtension: () => ({ loseContext }) } : null) as HTMLCanvasElement['getContext'];
+        }
+        return el;
+      });
+      try {
+        const caps = await detect();
+        expect(caps.backends.webgl2).toBe(true);
+        expect(loseContext).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
     it('reports canvas2d based on getContext("2d") support', async () => {
       const caps = await detect();
       // In happy-dom, canvas.getContext may return null, but it should not throw

@@ -120,7 +120,9 @@ export class IdleScreensEngine {
       this.disposers.push(() => document.removeEventListener('visibilitychange', onVis));
     }
 
-    const mq = hasWindow ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    const mq = hasWindow && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)')
+      : null;
     if (mq) {
       this._reducedMotion.value = mq.matches;
       const onMq = (): void => {
@@ -151,6 +153,10 @@ export class IdleScreensEngine {
     if (this.configMenu) {
       const hotkey = this.configMenu.hotkey;
       const onKey = (e: KeyboardEvent): void => {
+        const tgt = e.target as HTMLElement | null;
+        if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) {
+          return;
+        }
         if (hotkey(e)) {
           e.preventDefault();
           this.toggleConfigMenu();
@@ -179,6 +185,8 @@ export class IdleScreensEngine {
     this.installDebugHook();
   }
 
+  private debugHook: unknown = null;
+
   destroy(): void {
     this.idle.stop();
     if (this.clockTimer !== null) {
@@ -188,10 +196,15 @@ export class IdleScreensEngine {
     for (const d of this.disposers) d();
     this.disposers = [];
     this.started = false;
+    if (hasWindow && this.debugHook !== null) {
+      const w = window as unknown as { __idleScreens?: unknown };
+      if (w.__idleScreens === this.debugHook) delete w.__idleScreens;
+      this.debugHook = null;
+    }
   }
 
   private suppressed(): boolean {
-    if (this.config.disableOnLocalhost && hasWindow && /^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+    if (this.config.disableOnLocalhost && hasWindow && /^(localhost|127\..+|\[::1\]|::1)$/.test(location.hostname)) {
       return true;
     }
     const url = hasWindow ? location.pathname + location.search : '';
@@ -263,7 +276,7 @@ export class IdleScreensEngine {
 
   private installDebugHook(): void {
     if (!hasWindow) return;
-    (window as unknown as { __idleScreens?: unknown }).__idleScreens = {
+    const hook = {
       sleep: () => this.forceSleep(),
       wake: () => this.wake(),
       toggle: () => this.toggle(),
@@ -276,5 +289,7 @@ export class IdleScreensEngine {
       active: () => this.activePlugin.value?.manifest.id ?? null,
       plugins: this.pluginList,
     };
+    this.debugHook = hook;
+    (window as unknown as { __idleScreens?: unknown }).__idleScreens = hook;
   }
 }

@@ -253,8 +253,9 @@ class LofiTank implements SaverInstance {
   }
 
   private applySize(): void {
-    this.canvas.width = Math.max(1, Math.round(this.w * this.dpr));
-    this.canvas.height = Math.max(1, Math.round(this.h * this.dpr));
+    const dpr = Math.min(this.dpr, 2);
+    this.canvas.width = Math.max(1, Math.round(this.w * dpr));
+    this.canvas.height = Math.max(1, Math.round(this.h * dpr));
   }
 
   private start(): void {

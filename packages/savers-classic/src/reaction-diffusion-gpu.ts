@@ -126,12 +126,22 @@ export class ReactionDiffusionGPU implements SaverInstance {
     this.canvas.style.cssText = 'display:block;width:100%;height:100%';
     this.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.setAttribute('data-rd-backend', 'webgpu');
-    ctx.host.appendChild(this.canvas);
     this.sizeCanvas();
 
-    this.gpuCtx = this.canvas.getContext('webgpu')!;
+    const gpuCtx = this.canvas.getContext('webgpu');
+    if (!gpuCtx) {
+      device.destroy();
+      throw new Error('reaction-diffusion-gpu: no webgpu context');
+    }
+    this.gpuCtx = gpuCtx;
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.gpuCtx.configure({ device, format: this.format, alphaMode: 'opaque' });
+    try {
+      this.gpuCtx.configure({ device, format: this.format, alphaMode: 'opaque' });
+    } catch (err) {
+      device.destroy();
+      throw err;
+    }
+    ctx.host.appendChild(this.canvas);
 
     const sz = GPU_N * GPU_N * 8;
     const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST;
