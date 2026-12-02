@@ -218,7 +218,12 @@ fn with_trailing_slash(mut url: String) -> String {
 /// Bare ids get this screen's `device` id so a paired phone can retarget the
 /// display; explicit URLs are the user's business and pass through untouched.
 pub fn resolve_channel_url(channel: &str) -> String {
-    if channel.starts_with("https://") || channel.starts_with("http://") {
+    let has_prefix = |prefix: &str| {
+        channel
+            .get(..prefix.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+    };
+    if has_prefix("https://") || has_prefix("http://") {
         channel.to_string()
     } else if crate::pair::is_valid_channel_id(channel) {
         format!(
@@ -363,6 +368,20 @@ mod tests {
             resolve_channel_url("https://example.com/x"),
             "https://example.com/x"
         );
+        assert_eq!(
+            resolve_channel_url("HTTPS://example.com/x"),
+            "HTTPS://example.com/x"
+        );
+        assert_eq!(
+            resolve_channel_url("Http://localhost:8787/channel/x"),
+            "Http://localhost:8787/channel/x"
+        );
+        // Short and multi-byte input must not panic on the prefix slice.
+        assert!(is_channel_url(&resolve_channel_url("ht"), "ht"));
+        assert!(is_channel_url(
+            &resolve_channel_url("h\u{e9}\u{e9}\u{e9}\u{e9}"),
+            "default"
+        ));
         let url = resolve_channel_url("ballet");
         assert!(
             is_channel_url(&url, "ballet"),

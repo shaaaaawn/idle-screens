@@ -1,3 +1,5 @@
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 use std::rc::Rc;
 
 use gtk4::gdk;
@@ -53,12 +55,13 @@ pub fn build(state: &Rc<AppState>) -> webkit6::WebView {
     if let Some(ref origin) = allowed_origin {
         seed_key(&view, &state.current_url(), origin, &keys_dir);
     }
-    let bundled_prefix = {
-        let base = state.bundled_url();
-        base.rsplit_once('/')
-            .map(|(dir, _)| format!("{dir}/"))
-            .unwrap_or(base)
-    };
+    // The bundled web root, canonical, so the per-navigation check compares
+    // resolved paths. No root (or one that does not exist) allows no file://.
+    let bundled_root = state
+        .web_root
+        .borrow()
+        .as_deref()
+        .and_then(|root| std::fs::canonicalize(root).ok());
     let allow_quit = state.settings.windowed || state.settings.kiosk;
     let policy_state = state.clone();
     view.connect_decide_policy(move |view, decision, decision_type| {
@@ -89,12 +92,9 @@ pub fn build(state: &Rc<AppState>) -> webkit6::WebView {
             policy_state.begin_shutdown();
             return true;
         }
-        let lower_uri = uri_str.to_ascii_lowercase();
-        if uri_str.starts_with(&bundled_prefix)
-            && !uri_str.contains("/../")
-            && !uri_str.ends_with("/..")
-            && !lower_uri.contains("%2e")
-            && !uri_str.contains('\\')
+        if bundled_root
+            .as_deref()
+            .is_some_and(|root| is_bundled_file(uri_str, root))
         {
             decision.use_();
             return true;
@@ -159,6 +159,30 @@ pub fn build(state: &Rc<AppState>) -> webkit6::WebView {
     view
 }
 
+/// Is `uri` a `file:///…` URI for something that exists inside `root` (which
+/// must already be canonical)? The path is percent-decoded, then canonicalized
+/// (resolving `..`, `.` and symlinks; a missing file fails), and compared by
+/// path component — so no spelling of a path outside the bundle passes.
+fn is_bundled_file(uri: &str, root: &Path) -> bool {
+    let Some(rest) = uri
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("file://"))
+        .and_then(|_| uri.get(7..))
+    else {
+        return false;
+    };
+    // Empty authority only: the bundled URL never names a host.
+    if !rest.starts_with('/') {
+        return false;
+    }
+    // The bundled URL carries `?seed=…`; a literal `?` or `#` in a file name
+    // is percent-encoded, so the first raw one ends the path.
+    let encoded = rest.split(['?', '#']).next().unwrap_or_default();
+    let decoded: Vec<u8> = percent_encoding::percent_decode_str(encoded).collect();
+    let path = Path::new(std::ffi::OsStr::from_bytes(&decoded));
+    std::fs::canonicalize(path).is_ok_and(|resolved| resolved.starts_with(root))
+}
+
 /// Replace the page-start script with the seed for `url`'s channel, or none.
 fn seed_key(view: &webkit6::WebView, url: &str, origin: &str, keys_dir: &std::path::Path) {
     let Some(manager) = view.user_content_manager() else {
@@ -193,4 +217,50 @@ pub fn set_saver(view: &webkit6::WebView, id: &str) {
 #[allow(dead_code)]
 pub fn eval(view: &webkit6::WebView, js: &str) {
     view.evaluate_javascript(js, None, None, None::<&gio::Cancellable>, |_| {});
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_bundled_file;
+
+    #[test]
+    fn bundled_file_must_resolve_inside_the_web_root() {
+        let base = std::env::temp_dir().join(format!("isw-webview-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("web root");
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        std::fs::write(root.join("index.html"), "").unwrap();
+        std::fs::write(root.join("assets/main.js"), "").unwrap();
+        std::fs::write(base.join("secret.txt"), "").unwrap();
+        std::os::unix::fs::symlink(base.join("secret.txt"), root.join("link.txt")).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+        let dir = root.display().to_string().replace(' ', "%20");
+        let url = |p: &str| format!("file://{dir}{p}");
+
+        assert!(is_bundled_file(&url("/index.html?seed=42&browse=0"), &root));
+        assert!(is_bundled_file(&url("/assets/main.js#x"), &root));
+        assert!(is_bundled_file(&url("/assets/../index.html"), &root));
+        assert!(is_bundled_file(&format!("FILE://{dir}/index.html"), &root));
+
+        assert!(!is_bundled_file(&url("/../secret.txt"), &root));
+        assert!(!is_bundled_file(&url("/%2e%2e/secret.txt"), &root));
+        assert!(!is_bundled_file(
+            &url("/assets/..%2f..%2fsecret.txt"),
+            &root
+        ));
+        assert!(!is_bundled_file(&url("/link.txt"), &root));
+        assert!(!is_bundled_file(&url("/missing.html"), &root));
+        assert!(!is_bundled_file(
+            &format!("file://evil.example{dir}/index.html"),
+            &root
+        ));
+        assert!(!is_bundled_file("file:///etc/passwd", &root));
+        assert!(!is_bundled_file(
+            "https://idlescreens.com/index.html",
+            &root
+        ));
+        assert!(!is_bundled_file("file:", &root));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

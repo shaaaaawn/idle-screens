@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::io::Read;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -19,9 +19,8 @@ fn id_path() -> PathBuf {
 
 /// Validate a bare channel identifier (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`).
 pub fn is_valid_channel_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= 64
-        && !id.starts_with('-')
+    id.len() <= 64
+        && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -45,6 +44,9 @@ pub fn device_id() -> String {
     if let Ok(id) = fs::read_to_string(&path) {
         let id = id.trim().to_string();
         if !id.is_empty() {
+            // `.mode(0o600)` below only applies on creation: tighten a file an
+            // older build (or a umask) left readable to others.
+            let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
             return id;
         }
     }
@@ -162,6 +164,21 @@ fn switch_target(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_ids_start_alphanumeric() {
+        assert!(is_valid_channel_id("ballet"));
+        assert!(is_valid_channel_id("amber-harbor-3f"));
+        assert!(is_valid_channel_id("ballet_1"));
+        assert!(is_valid_channel_id("7up"));
+        assert!(is_valid_channel_id(&"a".repeat(64)));
+        assert!(!is_valid_channel_id(""));
+        assert!(!is_valid_channel_id("-flag"));
+        assert!(!is_valid_channel_id("_hidden"));
+        assert!(!is_valid_channel_id("a/b"));
+        assert!(!is_valid_channel_id("caf\u{e9}"));
+        assert!(!is_valid_channel_id(&"a".repeat(65)));
+    }
 
     #[test]
     fn switch_target_rejects_urls_and_flags() {
