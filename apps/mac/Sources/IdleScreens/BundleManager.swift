@@ -23,6 +23,10 @@ final class BundleManager {
   static let maxManifestBytes = 1024 * 1024
   static let maxFileBytes = 32 * 1024 * 1024
   static let maxTotalBytes = 256 * 1024 * 1024
+  /// Max files one manifest may list (as the Linux updater), and how many of
+  /// them download at once.
+  static let maxManifestFiles = 2_000
+  static let maxConcurrentDownloads = 6
 
   /// Every update request goes through this session, so each redirect is
   /// checked against the same policy as `baseURL`.
@@ -190,6 +194,13 @@ final class BundleManager {
     _ manifest: Manifest, from base: URL, completion: @escaping (Bool, String) -> Void
   ) {
     let fm = FileManager.default
+    guard manifest.files.count <= Self.maxManifestFiles else {
+      rememberRejected(manifest.version)
+      DispatchQueue.main.async {
+        completion(false, "Update rejected: the manifest lists too many files.")
+      }
+      return
+    }
     guard manifest.files.allSatisfy({ Self.isSafeManifestPath($0.path) }) else {
       rememberRejected(manifest.version)
       DispatchQueue.main.async {
@@ -220,37 +231,58 @@ final class BundleManager {
       oversized = true
       lock.unlock()
     }
-    for file in manifest.files {
-      group.enter()
-      let src = base.appendingPathComponent(file.path)
-      fetch(src, maxBytes: Self.maxFileBytes) { result in
-        defer { group.leave() }
-        let data: Data
-        switch result {
-        case .ok(let body): data = body
-        case .tooLarge: markOversized(); return
-        case .failed: markFailed(); return
-        }
-        lock.lock()
-        totalBytes += data.count
-        let overTotal = totalBytes > Self.maxTotalBytes
-        lock.unlock()
-        guard !overTotal else { markOversized(); return }
-        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        guard digest == file.sha256.lowercased() else {
-          NSLog("[idle-screens] integrity mismatch for \(file.path): got \(digest)")
-          markFailed()
-          return
-        }
-        let dest = staging.appendingPathComponent(file.path).standardizedFileURL
-        guard dest.path.hasPrefix(stagingPrefix) else {
-          markFailed()
-          return
-        }
-        try? fm.createDirectory(
-          at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        do { try data.write(to: dest) } catch { markFailed() }
+    // Store one downloaded file into staging (or mark the update failed).
+    func store(_ file: ManifestFile, _ result: FetchResult) {
+      let data: Data
+      switch result {
+      case .ok(let body): data = body
+      case .tooLarge: markOversized(); return
+      case .failed: markFailed(); return
       }
+      lock.lock()
+      totalBytes += data.count
+      let overTotal = totalBytes > Self.maxTotalBytes
+      lock.unlock()
+      guard !overTotal else { markOversized(); return }
+      let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+      guard digest == file.sha256.lowercased() else {
+        NSLog("[idle-screens] integrity mismatch for \(file.path): got \(digest)")
+        markFailed()
+        return
+      }
+      let dest = staging.appendingPathComponent(file.path).standardizedFileURL
+      guard dest.path.hasPrefix(stagingPrefix) else {
+        markFailed()
+        return
+      }
+      try? fm.createDirectory(
+        at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
+      do { try data.write(to: dest) } catch { markFailed() }
+    }
+
+    // A few download slots, each taking the next file when its last one is
+    // stored, so a long manifest never fans out into one request per file at
+    // once. Once anything fails, the slots stop taking files.
+    let files = manifest.files
+    var nextIndex = 0
+    func runSlot() {
+      lock.lock()
+      guard ok, nextIndex < files.count else {
+        lock.unlock()
+        group.leave()
+        return
+      }
+      let file = files[nextIndex]
+      nextIndex += 1
+      lock.unlock()
+      fetch(base.appendingPathComponent(file.path), maxBytes: Self.maxFileBytes) { result in
+        store(file, result)
+        runSlot()
+      }
+    }
+    for _ in 0..<min(Self.maxConcurrentDownloads, files.count) {
+      group.enter()
+      runSlot()
     }
 
     group.notify(queue: .main) { [weak self] in
