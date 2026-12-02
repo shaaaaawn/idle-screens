@@ -17,11 +17,12 @@ fn id_path() -> PathBuf {
     crate::config::data_dir().join("device-id")
 }
 
-/// Validate a bare channel identifier (`[A-Za-z0-9][A-Za-z0-9_-]{0,63}`): the
-/// server's shape (`keys::is_channel_id`) with an alphanumeric first
-/// character, so an id handed to a child process can never read as a flag.
+/// Validate a bare channel identifier: the server's shape
+/// (`[A-Za-z0-9_-]{1,64}`, `keys::is_channel_id`), minus a leading `-`, so an
+/// id handed to a child process can never read as a flag. A leading `_` is a
+/// valid server id and stays accepted.
 pub fn is_valid_channel_id(id: &str) -> bool {
-    crate::keys::is_channel_id(id) && id.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric())
+    crate::keys::is_channel_id(id) && !id.starts_with('-')
 }
 
 fn random_u64_pair() -> (u64, u64) {
@@ -164,7 +165,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn channel_ids_start_alphanumeric() {
+    fn channel_ids_match_the_server_minus_a_leading_dash() {
         assert!(is_valid_channel_id("ballet"));
         assert!(is_valid_channel_id("amber-harbor-3f"));
         assert!(is_valid_channel_id("ballet_1"));
@@ -172,7 +173,7 @@ mod tests {
         assert!(is_valid_channel_id(&"a".repeat(64)));
         assert!(!is_valid_channel_id(""));
         assert!(!is_valid_channel_id("-flag"));
-        assert!(!is_valid_channel_id("_hidden"));
+        assert!(is_valid_channel_id("_hidden"));
         assert!(!is_valid_channel_id("a/b"));
         assert!(!is_valid_channel_id("caf\u{e9}"));
         assert!(!is_valid_channel_id(&"a".repeat(65)));

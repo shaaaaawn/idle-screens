@@ -135,7 +135,7 @@ final class BundleManager {
       }
       // Refused once for a reason a re-download cannot fix: skip it until the
       // server publishes a different version.
-      if self.defaults.integer(forKey: Self.rejectedVersionKey) == manifest.version {
+      if (self.defaults.object(forKey: Self.rejectedVersionKey) as? Int) == manifest.version {
         DispatchQueue.main.async { completion(false, "Already up to date.") }
         return
       }
