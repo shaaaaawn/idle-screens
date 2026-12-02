@@ -16,7 +16,7 @@
 import { createRng } from '@idle-screens/core';
 import { adviseSpec } from './advise';
 import { cohesionOf, type LayerCohesion } from './cohesion';
-import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, spriteHex, spriteLuma } from './luma';
+import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
 import { FIELD_RASTER_SHORT_SIDE, fieldRgbAt, fieldSampleTime, rgb255Luma } from './field';
 import { FONT_PX_RE, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
@@ -266,7 +266,7 @@ function textBlockRevealFraction(
  * a self-intersecting outline fills both lobes, as `ctx.fill()` does.
  */
 /** A path gradient at unit-box point (u, v): luma and opacity of the interpolated stop. */
-function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; opacity: number } {
+function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; rgb: Rgb; opacity: number } {
   let t: number;
   if (gr.type === 'linear') {
     const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
@@ -281,7 +281,12 @@ function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; opa
   while (k < st.length - 2 && t > st[k + 1]!.at) k++;
   const A = st[k]!, B = st[Math.min(k + 1, st.length - 1)]!;
   const w = B.at > A.at ? (t - A.at) / (B.at - A.at) : 0;
-  return { luma: hexLuma(A.color) * (1 - w) + hexLuma(B.color) * w, opacity: (A.opacity ?? 1) * (1 - w) + (B.opacity ?? 1) * w };
+  const ca = hexRgb(A.color), cb = hexRgb(B.color);
+  return {
+    luma: hexLuma(A.color) * (1 - w) + hexLuma(B.color) * w,
+    rgb: { r: ca.r * (1 - w) + cb.r * w, g: ca.g * (1 - w) + cb.g * w, b: ca.b * (1 - w) + cb.b * w },
+    opacity: (A.opacity ?? 1) * (1 - w) + (B.opacity ?? 1) * w,
+  };
 }
 
 function polygonCellCoverage(
@@ -578,6 +583,28 @@ function discCellInk(cx: number, cy: number, rOuter: number, rInner: number, sof
  * sampled at its rest position. Good enough to perceive composition, focus,
  * balance — and now smear.
  */
+/** Clip segment (x0,y0)→(x1,y1) to [0..w, 0..h] via Liang–Barsky; returns [t0, t1] in [0, 1] or null if outside. */
+function clipSegmentToViewport(x0: number, y0: number, x1: number, y1: number, w: number, h: number): [number, number] | null {
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  let t0 = 0;
+  let t1 = 1;
+  const clip = (p: number, q: number): boolean => {
+    if (p === 0) return q >= 0;
+    const r = q / p;
+    if (p < 0) {
+      if (r > t1) return false;
+      if (r > t0) t0 = r;
+    } else {
+      if (r < t0) return false;
+      if (r < t1) t1 = r;
+    }
+    return true;
+  };
+  if (!clip(-dx, x0) || !clip(dx, w - x0) || !clip(-dy, y0) || !clip(dy, h - y0)) return null;
+  return [t0, t1];
+}
+
 export function luminanceGrid(
   spec: SaverSpec,
   opts: LuminanceGridOptions = {},
@@ -587,6 +614,12 @@ export function luminanceGrid(
    * stripes finer than a 200-cell grid can (see `pattern-hazard.ts`).
    */
   maxSide = 200,
+  /**
+   * @internal Compute cells in WCAG linear relative luminance (0..1) directly
+   * per colour channel instead of gamma-space luma. Used by flash and pattern
+   * safety checks so saturated chroma (red/magenta) is not underestimated.
+   */
+  linear = false,
 ): LuminanceGrid {
   // A `timeline` resolves at the sample time; without one this is `spec` itself.
   spec = resolveTimelineAt(spec, opts.t ?? 5000);
@@ -599,6 +632,15 @@ export function luminanceGrid(
   const cellW = w / cols;
   const cellH = h / rows;
 
+  // When `linear` is true (safety checks), track sRGB (R, G, B) per cell
+  // through Canvas2D-matching sRGB compositing, then convert each final cell
+  // to true WCAG linear relative luminance (0.2126·lin(R) + 0.7152·lin(G) + 0.0722·lin(B)).
+  // This matches `srgbToLinear(Y')` identically on greys while eliminating
+  // the 4–6× underestimate on saturated red/magenta.
+  const rgbR = linear ? new Float64Array(cols * rows) : null;
+  const rgbG = linear ? new Float64Array(cols * rows) : null;
+  const rgbB = linear ? new Float64Array(cols * rows) : null;
+
   // Background: vertical gradient (or solid) + optional bottom band — or a
   // field, sampled per cell with the renderer's own function at the same
   // bucketed time, so the grid's ground IS what the raster paints.
@@ -606,70 +648,122 @@ export function luminanceGrid(
   const bgRow: number[] = new Array(rows).fill(0);
   let bgCells: number[] | undefined;
   if (!bg || bg.type === 'solid') {
-    bgRow.fill(hexLuma(bg?.color ?? '#05050a'));
+    const col = bg?.color ?? '#05050a';
+    bgRow.fill(hexLuma(col));
+    if (rgbR && rgbG && rgbB) {
+      const c = hexRgb(col);
+      rgbR.fill(c.r); rgbG.fill(c.g); rgbB.fill(c.b);
+    }
   } else if (bg.type === 'field') {
     bgCells = new Array<number>(cols * rows);
     const short = Math.max(1, Math.min(w, h));
     const seed = scene.seed;
     const ft = fieldSampleTime(bg, t);
-    // The canvas paints a field from a raster FIELD_RASTER_SHORT_SIDE cells
-    // on the short side (compile.ts drawField). A grid finer than that reads
-    // the raster cell under each grid cell's centre, as the screen shows it,
-    // instead of sampling the field per grid cell (finer than any screen,
-    // and the dominant cost of a fine grid).
     const fCols = Math.max(1, Math.round((FIELD_RASTER_SHORT_SIDE * w) / short));
     const fRows = Math.max(1, Math.round((FIELD_RASTER_SHORT_SIDE * h) / short));
     const viaRaster = cols > fCols || rows > fRows;
-    const rasterLum = viaRaster ? new Float64Array(fCols * fRows).fill(-1) : null;
-    const fieldLum = (c: number, r: number): number => {
-      if (!rasterLum) return rgb255Luma(fieldRgbAt(((c + 0.5) * cellW) / short, ((r + 0.5) * cellH) / short, ft, bg, seed));
+    const rasterRgb = viaRaster ? new Array<readonly [number, number, number] | undefined>(fCols * fRows) : null;
+    const fieldColor = (c: number, r: number): readonly [number, number, number] => {
+      if (!rasterRgb) return fieldRgbAt(((c + 0.5) * cellW) / short, ((r + 0.5) * cellH) / short, ft, bg, seed);
       const fc = Math.min(fCols - 1, Math.floor(((c + 0.5) / cols) * fCols));
       const fr = Math.min(fRows - 1, Math.floor(((r + 0.5) / rows) * fRows));
       const k = fr * fCols + fc;
-      if (rasterLum[k]! < 0) rasterLum[k] = rgb255Luma(fieldRgbAt(((fc + 0.5) * w) / fCols / short, ((fr + 0.5) * h) / fRows / short, ft, bg, seed));
-      return rasterLum[k]!;
+      let hit = rasterRgb[k];
+      if (!hit) {
+        hit = fieldRgbAt(((fc + 0.5) * w) / fCols / short, ((fr + 0.5) * h) / fRows / short, ft, bg, seed);
+        rasterRgb[k] = hit;
+      }
+      return hit;
     };
     for (let r = 0; r < rows; r++) {
       let rowSum = 0;
       for (let c = 0; c < cols; c++) {
-        const lum = fieldLum(c, r);
-        bgCells[r * cols + c] = lum;
+        const rgb = fieldColor(c, r);
+        const idx = r * cols + c;
+        const lum = rgb255Luma(rgb);
+        bgCells[idx] = lum;
+        if (rgbR && rgbG && rgbB) {
+          rgbR[idx] = rgb[0] / 255; rgbG[idx] = rgb[1] / 255; rgbB[idx] = rgb[2] / 255;
+        }
         rowSum += lum;
       }
       bgRow[r] = rowSum / cols;
     }
   } else {
     const stops = [...bg.stops].sort((a, b) => a.at - b.at);
+    const bgRowRgb: Rgb[] | null = linear ? new Array<Rgb>(rows) : null;
     for (let r = 0; r < rows; r++) {
       const y = (r + 0.5) / rows;
       let lum: number;
-      if (y <= stops[0]!.at) lum = hexLuma(stops[0]!.color);
-      else if (y >= stops[stops.length - 1]!.at) lum = hexLuma(stops[stops.length - 1]!.color);
-      else {
+      let rc: Rgb | undefined;
+      if (y <= stops[0]!.at) {
+        lum = hexLuma(stops[0]!.color);
+        if (bgRowRgb) rc = hexRgb(stops[0]!.color);
+      } else if (y >= stops[stops.length - 1]!.at) {
+        lum = hexLuma(stops[stops.length - 1]!.color);
+        if (bgRowRgb) rc = hexRgb(stops[stops.length - 1]!.color);
+      } else {
         let i = 0;
         while (i < stops.length - 1 && stops[i + 1]!.at < y) i++;
         const a = stops[i]!;
         const b = stops[i + 1]!;
         const k = b.at === a.at ? 0 : (y - a.at) / (b.at - a.at);
         lum = hexLuma(a.color) + (hexLuma(b.color) - hexLuma(a.color)) * k;
+        if (bgRowRgb) {
+          const ca = hexRgb(a.color), cb = hexRgb(b.color);
+          rc = { r: ca.r + (cb.r - ca.r) * k, g: ca.g + (cb.g - ca.g) * k, b: ca.b + (cb.b - ca.b) * k };
+        }
       }
       bgRow[r] = lum;
+      if (bgRowRgb && rc) bgRowRgb[r] = rc;
     }
     if (bg.band) {
       const bandPx = bg.band.height * (spec.units === 'px' ? 1 : Math.min(w, h));
       const fromRow = Math.max(0, Math.floor((h - bandPx) / cellH));
-      for (let r = fromRow; r < rows; r++) bgRow[r] = hexLuma(bg.band.color);
+      const bandLum = hexLuma(bg.band.color);
+      const bandRgb = bgRowRgb ? hexRgb(bg.band.color) : null;
+      for (let r = fromRow; r < rows; r++) {
+        bgRow[r] = bandLum;
+        if (bgRowRgb && bandRgb) bgRowRgb[r] = bandRgb;
+      }
+    }
+    if (rgbR && rgbG && rgbB && bgRowRgb) {
+      for (let r = 0; r < rows; r++) {
+        const c = bgRowRgb[r]!;
+        const base = r * cols;
+        rgbR.fill(c.r, base, base + cols);
+        rgbG.fill(c.g, base, base + cols);
+        rgbB.fill(c.b, base, base + cols);
+      }
     }
   }
 
   const cells = new Array<number>(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells[r * cols + c] = bgCells ? bgCells[r * cols + c]! : bgRow[r]!;
 
-  const compose = (idx: number, lum: number, a: number, blend: LayerSpec['blend']): void => {
+  const compose = (idx: number, lum: number, a: number, blend: LayerSpec['blend'], rgb?: Rgb): void => {
     const cur = cells[idx]!;
     if (blend === 'lighter' || blend === 'screen') cells[idx] = Math.min(1, cur + lum * a);
     else if (blend === 'multiply') cells[idx] = cur * (1 - a * (1 - lum));
     else cells[idx] = cur * (1 - a) + lum * a;
+    if (rgbR && rgbG && rgbB) {
+      const sr = rgb ? rgb.r : lum;
+      const sg = rgb ? rgb.g : lum;
+      const sb = rgb ? rgb.b : lum;
+      if (blend === 'lighter' || blend === 'screen') {
+        rgbR[idx] = Math.min(1, rgbR[idx]! + sr * a);
+        rgbG[idx] = Math.min(1, rgbG[idx]! + sg * a);
+        rgbB[idx] = Math.min(1, rgbB[idx]! + sb * a);
+      } else if (blend === 'multiply') {
+        rgbR[idx] = rgbR[idx]! * (1 - a * (1 - sr));
+        rgbG[idx] = rgbG[idx]! * (1 - a * (1 - sg));
+        rgbB[idx] = rgbB[idx]! * (1 - a * (1 - sb));
+      } else {
+        rgbR[idx] = rgbR[idx]! * (1 - a) + sr * a;
+        rgbG[idx] = rgbG[idx]! * (1 - a) + sg * a;
+        rgbB[idx] = rgbB[idx]! * (1 - a) + sb * a;
+      }
+    }
   };
 
   // A filled box — fillRect for a rect or bar, the glyph box of text, a
@@ -679,7 +773,7 @@ export function luminanceGrid(
   // quarter turn) that is the box's overlap with each cell; turned, the exact
   // overlap of its four-corner outline — not its bounding box, which lit a
   // thin 37° plank with ten times its ink.
-  const splatBox = (p: { x: number; y: number }, cx: number, cy: number, hx: number, hy: number, rot: number, lum: number, a: number, blend: LayerSpec['blend']): void => {
+  const splatBox = (p: { x: number; y: number }, cx: number, cy: number, hx: number, hy: number, rot: number, lum: number, a: number, blend: LayerSpec['blend'], rgb?: Rgb): void => {
     const cr = Math.cos(rot);
     const sr = Math.sin(rot);
     const ox = cx - p.x;
@@ -699,7 +793,7 @@ export function luminanceGrid(
         if (fy <= 0) continue;
         for (let c = c0; c <= c1; c++) {
           const fx = Math.max(0, Math.min((c + 1) * cellW, tx + ex) - Math.max(c * cellW, tx - ex)) / cellW;
-          if (fx > 0) compose(r * cols + c, lum, a * fx * fy, blend);
+          if (fx > 0) compose(r * cols + c, lum, a * fx * fy, blend, rgb);
         }
       }
       return;
@@ -717,7 +811,7 @@ export function luminanceGrid(
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const f = cov[(r - r0) * nc + (c - c0)]!;
-        if (f > 0) compose(r * cols + c, lum, a * f, blend);
+        if (f > 0) compose(r * cols + c, lum, a * f, blend, rgb);
       }
     }
   };
@@ -733,6 +827,7 @@ export function luminanceGrid(
     const headAlpha = alphaAt(e, tPass) * lifeA * alphaScale;
     const headSize = sizeAt(e, tPass);
     const lum = spriteLuma(layer, e);
+    const rgb = linear ? spriteRgb(layer, e) : undefined;
     const soft = layer.sprite.kind === 'circle' && !!layer.sprite.soft;
     const echoes = trailEchoes(trail, tPass, headAlpha, headSize, (pt) => posOf(scene, e, pt), w, h, layer.wrap !== false,
       // As the renderer: a shape echoes at its time samples only; circles fill
@@ -742,7 +837,7 @@ export function luminanceGrid(
       const a = ec.alpha;
       const rad = ec.r;
       if (layer.sprite.kind === 'polygon' && rad * 2 >= POLYGON_OUTLINE_CELLS * Math.min(cellW, cellH)) {
-        splatPolygonOutline(layer, layer.sprite, e, ec, rad * 2, Math.min(1, a), lum, ec.t);
+        splatPolygonOutline(layer, layer.sprite, e, ec, rad * 2, Math.min(1, a), lum, ec.t, rgb);
         continue;
       }
       const pos = ec;
@@ -760,7 +855,7 @@ export function luminanceGrid(
             const d = Math.hypot((c + 0.5) * cellW - pos.x, (r + 0.5) * cellH - pos.y);
             if (d > rad + Math.min(cellW, cellH) / 2) continue;
           }
-          compose(r * cols + c, lum, Math.min(1, a * wgt), layer.blend);
+          compose(r * cols + c, lum, Math.min(1, a * wgt), layer.blend, rgb);
         }
       }
     }
@@ -771,7 +866,7 @@ export function luminanceGrid(
   // per cell is the fraction of it the outline fills; `soft` is the renderer's
   // radial gradient (centred on the entity, radius = circumradius) clipped to
   // that outline, additive or not — nothing reaches past it (perception-lab S1-07).
-  const splatPolygonOutline = (layer: LayerSpec, s: PolygonSprite, e: Entity, p: { x: number; y: number }, sz: number, a: number, lum: number, tPass: number): void => {
+  const splatPolygonOutline = (layer: LayerSpec, s: PolygonSprite, e: Entity, p: { x: number; y: number }, sz: number, a: number, lum: number, tPass: number, rgb?: Rgb): void => {
     const radius = sz / 2;
     const rot = rotationAt(e, tPass) + paintRotation(spec, layer);
     const cr = Math.cos(rot);
@@ -830,7 +925,7 @@ export function luminanceGrid(
     // Plain polygons (sides/points) keep the single-fill path below; path
     // polygons composite part by part, back to front, as the canvas paints them.
     const parts = isPathPolygon(s) ? pathParts(s) : null;
-    const fillPass = (ring: Array<{ x: number; y: number }>, rule: boolean, partLum: number, partA: number, part: ResolvedPart | null): void => {
+    const fillPass = (ring: Array<{ x: number; y: number }>, rule: boolean, partLum: number, partA: number, part: ResolvedPart | null, partRgb?: Rgb): void => {
       const cov = polygonCellCoverage(ring, cellW, cellH, c0, c1, r0, r1, rule);
       for (let r = r0; r <= r1; r++) {
         for (let c = c0; c <= c1; c++) {
@@ -838,12 +933,12 @@ export function luminanceGrid(
           if (!(f > 0)) continue;
           const x = (c + 0.5) * cellW;
           const y = (r + 0.5) * cellH;
-          let cl = partLum, ca = 1;
+          let cl = partLum, crgb = partRgb, ca = 1;
           if (part?.gradient) {
             const [u, v] = unitAt(x, y);
             const [gu, gv] = gradientSpace(part, u, v);
             const g = gradientAt(part.gradient, gu, gv);
-            cl = g.luma; ca = g.opacity;
+            cl = g.luma; crgb = g.rgb; ca = g.opacity;
           }
           // A soft fill is the renderer's radial gradient: a plain polygon's
           // over its circumradius, a single path drawing's over its unit
@@ -851,22 +946,24 @@ export function luminanceGrid(
           const wgt = !s.soft ? f
             : !parts ? f * softProfile(Math.hypot(x - p.x, y - p.y) / Math.max(radius, 1e-6))
               : !s.parts && !part?.gradient ? f * softProfile(Math.hypot(...unitAt(x, y))) : f;
-          if (wgt > 0) compose(r * cols + c, cl, a * partA * ca * Math.min(1, wgt), layer.blend);
+          if (wgt > 0) compose(r * cols + c, cl, a * partA * ca * Math.min(1, wgt), layer.blend, crgb);
         }
       }
     };
     if (!parts) {
-      fillPass(pts, polygonFillRule(s) === 'evenodd', lum, 1, null);
+      fillPass(pts, polygonFillRule(s) === 'evenodd', lum, 1, null, rgb);
       return;
     }
     for (const part of parts) {
       const partLum = part.color ? hexLuma(part.color) : lum;
+      const partRgb = linear ? (part.color ? hexRgb(part.color) : rgb) : undefined;
       if (part.fill && part.flat.points.length >= 3) {
-        fillPass(part.flat.points.map(([u, v]) => mapUnit(u, v)), part.rule === 'evenodd', partLum, part.opacity, part);
+        fillPass(part.flat.points.map(([u, v]) => mapUnit(u, v)), part.rule === 'evenodd', partLum, part.opacity, part, partRgb);
       }
       if (part.stroke) {
         const sa = (part.stroke.opacity ?? 1) * part.opacity;
         const sl = hexLuma(part.stroke.color);
+        const srgb = linear ? hexRgb(part.stroke.color) : undefined;
         const scov = new Float64Array(nc * (r1 - r0 + 1));
         for (const qp of strokeQuadsPx(part)) {
           let qx0 = Infinity, qx1 = -Infinity, qy0 = Infinity, qy1 = -Infinity;
@@ -883,7 +980,7 @@ export function luminanceGrid(
         }
         for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
           const f = scov[(r - r0) * nc + (c - c0)]!;
-          if (f > 0) compose(r * cols + c, sl, a * sa * f, layer.blend);
+          if (f > 0) compose(r * cols + c, sl, a * sa * f, layer.blend, srgb);
         }
       }
     }
@@ -905,12 +1002,13 @@ export function luminanceGrid(
       const a = Math.min(1, alphaAt(e, tPass) * entA) * alphaScale;
       if (a <= 0.004) continue;
       const lum = spriteLuma(layer, e);
+      const rgb = linear ? spriteRgb(layer, e) : undefined;
       const p = posOf(scene, e, tPass);
       const sz = layer.transform || layer.group !== undefined ? sizeAt(e, tPass) * paintSize(spec, layer) : sizeAt(e, tPass);
       const s = layer.sprite;
 
       if (s.kind === 'polygon' && (sz >= POLYGON_OUTLINE_CELLS * Math.min(cellW, cellH) || (isPathPolygon(s) && ((s.span ?? 'box') !== 'box' || s.origin !== undefined)))) {
-        splatPolygonOutline(layer, s, e, p, sz, a, lum, tPass);
+        splatPolygonOutline(layer, s, e, p, sz, a, lum, tPass, rgb);
         continue;
       }
       if (s.kind === 'stroke') {
@@ -921,28 +1019,40 @@ export function luminanceGrid(
         const ca = Math.cos(angle);
         const sa = Math.sin(angle);
         const lw = strokeWidthPx(s, scale);
-        const stampAt = (q: { x: number; y: number }, u: number): void => {
-          const x = p.x + q.x * ca - q.y * sa;
-          const y = p.y + q.x * sa + q.y * ca;
+        const stampWorld = (x: number, y: number, u: number): void => {
           const c = Math.floor(x / cellW);
           const r = Math.floor(y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) return;
           const taper = s.taper ? strokeTaper(u) : 1;
-          compose(r * cols + c, lum, a * Math.min(1, (lw * taper) / cellH), layer.blend);
+          compose(r * cols + c, lum, a * Math.min(1, (lw * taper) / cellH), layer.blend, rgb);
         };
-        // Rasterize each segment at half-cell steps so a long stroke leaves a
-        // continuous line of ink, not a dotted one.
+        // Rasterize each viewport-clipped segment at half-cell steps so a long
+        // stroke leaves a continuous line of ink without unbounded iterations.
         const step = Math.min(cellW, cellH) / 2;
+        const maxSteps = (cols + rows) * 2 + 2;
         if (pts.length < 2) continue; // a `draw` span that paints nothing
-        stampAt(pts[0]!, 0);
+        const wx0 = p.x + pts[0]!.x * ca - pts[0]!.y * sa;
+        const wy0 = p.y + pts[0]!.x * sa + pts[0]!.y * ca;
+        stampWorld(wx0, wy0, 0);
         for (let i = 1; i < pts.length; i++) {
           const q0 = pts[i - 1]!;
           const q1 = pts[i]!;
-          const segLen = Math.hypot(q1.x - q0.x, q1.y - q0.y);
-          const sub = Math.max(1, Math.ceil(segLen / step));
-          for (let k = 1; k <= sub; k++) {
-            const f = k / sub;
-            stampAt({ x: q0.x + (q1.x - q0.x) * f, y: q0.y + (q1.y - q0.y) * f }, (i - 1 + f) / (pts.length - 1));
+          const x0 = p.x + q0.x * ca - q0.y * sa;
+          const y0 = p.y + q0.x * sa + q0.y * ca;
+          const x1 = p.x + q1.x * ca - q1.y * sa;
+          const y1 = p.y + q1.x * sa + q1.y * ca;
+          const clipped = clipSegmentToViewport(x0, y0, x1, y1, w, h);
+          if (!clipped) continue;
+          const [t0, t1] = clipped;
+          const cx0 = x0 + (x1 - x0) * t0;
+          const cy0 = y0 + (y1 - y0) * t0;
+          const cx1 = x0 + (x1 - x0) * t1;
+          const cy1 = y0 + (y1 - y0) * t1;
+          const segLen = Math.hypot(cx1 - cx0, cy1 - cy0);
+          const sub = Math.min(maxSteps, Math.max(1, Math.ceil(segLen / step)));
+          for (let k = t0 > 0 ? 0 : 1; k <= sub; k++) {
+            const f = t0 + ((t1 - t0) * k) / sub;
+            stampWorld(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, (i - 1 + f) / (pts.length - 1));
           }
         }
         continue;
@@ -951,16 +1061,26 @@ export function luminanceGrid(
         // Stamp along the segment from tail to head, like the renderer: motion
         // heading plus the entity's own resolved rotation.
         const heading = (headingAt(e, tPass, w, h) ?? 0) + (rotationAt(e, tPass) + paintRotation(spec, layer));
-        const steps = Math.max(2, Math.ceil(sz / Math.min(cellW, cellH)));
+        const x0 = p.x - Math.cos(heading) * sz;
+        const y0 = p.y - Math.sin(heading) * sz;
+        const clipped = clipSegmentToViewport(x0, y0, p.x, p.y, w, h);
+        if (!clipped) continue;
+        const [t0, t1] = clipped;
+        const cx0 = x0 + (p.x - x0) * t0;
+        const cy0 = y0 + (p.y - y0) * t0;
+        const cx1 = x0 + (p.x - x0) * t1;
+        const cy1 = y0 + (p.y - y0) * t1;
+        const clipLen = Math.hypot(cx1 - cx0, cy1 - cy0);
+        const steps = Math.min((cols + rows) * 2 + 2, Math.max(2, Math.ceil(clipLen / Math.min(cellW, cellH))));
         const wgt = Math.min(1, ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale) / cellH);
         for (let i = 0; i <= steps; i++) {
-          const k = i / steps;
-          const x = p.x - Math.cos(heading) * sz * (1 - k);
-          const y = p.y - Math.sin(heading) * sz * (1 - k);
+          const k = t0 + ((t1 - t0) * i) / steps;
+          const x = x0 + (p.x - x0) * k;
+          const y = y0 + (p.y - y0) * k;
           const c = Math.floor(x / cellW);
           const r = Math.floor(y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-          compose(r * cols + c, lum, a * k * wgt, layer.blend);
+          compose(r * cols + c, lum, a * k * wgt, layer.blend, rgb);
         }
         continue;
       }
@@ -999,7 +1119,7 @@ export function luminanceGrid(
       // Glyphs don't fill their box — ink is sparse. A revealing textBlock
       // has proportionally less ink lit.
       const inkWeight = (s.kind === 'text' || s.kind === 'emoji' || s.kind === 'textBlock' ? 0.55 : 1)
-        * (s.kind === 'textBlock' ? textBlockRevealFraction(s, w, h, t) * (s.opacity ?? 1) : 1);
+        * (s.kind === 'textBlock' ? textBlockRevealFraction(s, w, h, tPass) * (s.opacity ?? 1) : 1);
       // rect and bar are fillRect: the canvas paints each cell in proportion
       // to the area the box covers. Without this a 2 px scan line darkened
       // its whole 22 px grid row at full alpha, and 270 of them read as a
@@ -1007,7 +1127,7 @@ export function luminanceGrid(
       // about its entity as the renderer turns it — rotate, spin, rock and a
       // layer's or group's transform.rotate — text and emoji included.
       if (s.kind === 'rect' || s.kind === 'bar' || s.kind === 'text' || s.kind === 'emoji' || s.kind === 'textBlock') {
-        splatBox(p, centerX, centerY, halfX, halfY, rotationAt(e, tPass) + paintRotation(spec, layer), lum, a * inkWeight * shapeWeight, layer.blend);
+        splatBox(p, centerX, centerY, halfX, halfY, rotationAt(e, tPass) + paintRotation(spec, layer), lum, a * inkWeight * shapeWeight, layer.blend, rgb);
         continue;
       }
       // The canvas draws a soft sprite as a radial gradient that ends AT its
@@ -1025,7 +1145,7 @@ export function luminanceGrid(
           // contrast — light it by the ink it lays there, as rect/bar are.
           const wgt = discCellInk(centerX, centerY, halfX, inner, soft, c * cellW, r * cellH, cellW, cellH);
           if (wgt <= 0) continue;
-          compose(r * cols + c, lum, a * wgt * shapeWeight, layer.blend);
+          compose(r * cols + c, lum, a * wgt * shapeWeight, layer.blend, rgb);
         }
       }
     }
@@ -1037,6 +1157,7 @@ export function luminanceGrid(
       const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h);
       const la = Math.min(1, (layer.links.alpha ?? 0.6) * lifeA);
       const lum = layer.links.color ? hexLuma(layer.links.color) : 0.7;
+      const lrgb = linear ? (layer.links.color ? hexRgb(layer.links.color) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const wgt = Math.min(1, ((layer.links.width ?? defaultWidth) * scale) / cellH) * la * alphaScale;
       for (const edge of edges) {
@@ -1045,13 +1166,21 @@ export function luminanceGrid(
         // A link lives as long as both its ends (a staggered layer's lifeA is only its gate).
         const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
         if (env <= 0) continue;
-        const steps = Math.max(1, Math.ceil(edge.dist / Math.min(cellW, cellH)));
+        const clipped = clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
+        if (!clipped) continue;
+        const [t0, t1] = clipped;
+        const cx0 = pi.x + (pj.x - pi.x) * t0;
+        const cy0 = pi.y + (pj.y - pi.y) * t0;
+        const cx1 = pi.x + (pj.x - pi.x) * t1;
+        const cy1 = pi.y + (pj.y - pi.y) * t1;
+        const clipDist = Math.hypot(cx1 - cx0, cy1 - cy0);
+        const steps = Math.min((cols + rows) * 2 + 2, Math.max(1, Math.ceil(clipDist / Math.min(cellW, cellH))));
         for (let i = 0; i <= steps; i++) {
-          const k = i / steps;
+          const k = t0 + ((t1 - t0) * i) / steps;
           const c = Math.floor((pi.x + (pj.x - pi.x) * k) / cellW);
           const r = Math.floor((pi.y + (pj.y - pi.y) * k) / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-          compose(r * cols + c, lum, wgt * env, layer.blend);
+          compose(r * cols + c, lum, wgt * env, layer.blend, lrgb);
         }
       }
     }
@@ -1079,6 +1208,12 @@ export function luminanceGrid(
     }
   }
   splatPass(t, 1);
+
+  if (rgbR && rgbG && rgbB) {
+    for (let i = 0; i < cells.length; i++) {
+      cells[i] = relativeLuminance({ r: rgbR[i]!, g: rgbG[i]!, b: rgbB[i]! });
+    }
+  }
 
   // Deviation stats
   return finishGrid(cols, rows, cells, bgRow, bgCells);

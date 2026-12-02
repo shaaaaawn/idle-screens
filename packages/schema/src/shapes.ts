@@ -550,9 +550,16 @@ export type PathFillRule = 'auto' | 'nonzero' | 'evenodd';
 // on the string, so a frame that hands back the same path string looks it up
 // in O(1) — a `${rule}|${d}` key would re-hash a 60 kB string every call.
 const pathCache = { auto: new Map<string, FlattenedPath>(), nonzero: new Map<string, FlattenedPath>(), evenodd: new Map<string, FlattenedPath>() };
+const pathCacheBytes = { auto: 0, nonzero: 0, evenodd: 0 };
+const MAX_PATH_CACHE_BYTES = 2_000_000;
+const MAX_RAW_PATH_POINTS = 16_384;
+const MAX_RAW_RINGS = 256;
+const MAX_RAW_LINES = 2048;
+const MAX_TRACED_RINGS = 512;
 
 export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPath {
-  const cache = pathCache[rule] ?? pathCache.auto;
+  const key = rule === 'nonzero' || rule === 'evenodd' ? rule : 'auto';
+  const cache = pathCache[key];
   const hit = cache.get(d);
   if (hit) return hit;
   let out: FlattenedPath;
@@ -562,10 +569,17 @@ export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPa
     const lines = parsed.lines.map((l) => ({ points: l.closed ? simplifyRing(l.points) : simplifyLine(l.points), closed: l.closed }));
     out = { points: rule === 'auto' ? joinRings(rings) : bridge(rings), subpaths: rings.length, lines };
   } catch (e) {
-    out = { points: [], subpaths: 0, lines: [], error: e instanceof Error ? e.message : String(e) };
+    return { points: [], subpaths: 0, lines: [], error: e instanceof Error ? e.message : String(e) };
   }
-  if (cache.size > 256) cache.clear();
-  cache.set(d, out);
+  const approxBytes = d.length * 2 + out.points.length * 32;
+  if (approxBytes <= MAX_PATH_CACHE_BYTES) {
+    if (cache.size >= 256 || pathCacheBytes[key] + approxBytes > MAX_PATH_CACHE_BYTES) {
+      cache.clear();
+      pathCacheBytes[key] = 0;
+    }
+    cache.set(d, out);
+    pathCacheBytes[key] += approxBytes;
+  }
   return out;
 }
 
@@ -766,6 +780,8 @@ function boxOfFlat(flat: FlattenedPath): ResolvedPart['box'] {
 }
 
 const pathIds = new Map<string, number>();
+let pathIdsBytes = 0;
+const MAX_PATH_IDS_BYTES = 2_000_000;
 let pathSeq = 0;
 const paintSigs = new WeakMap<object, string>();
 /**
@@ -783,9 +799,16 @@ export function pathPaintSig(s: PolygonSprite): string {
     if (k !== 'path' || typeof v !== 'string') return v;
     let id = pathIds.get(v);
     if (id === undefined) {
-      if (pathIds.size > 4096) pathIds.clear(); // ids keep counting up, so a cleared table never reuses one
+      const bytes = v.length * 2;
+      if (pathIds.size >= 4096 || pathIdsBytes + bytes > MAX_PATH_IDS_BYTES) {
+        pathIds.clear(); // ids keep counting up, so a cleared table never reuses one
+        pathIdsBytes = 0;
+      }
       id = ++pathSeq;
-      pathIds.set(v, id);
+      if (bytes <= MAX_PATH_IDS_BYTES) {
+        pathIds.set(v, id);
+        pathIdsBytes += bytes;
+      }
     }
     return `#${id}`;
   });
@@ -832,11 +855,21 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
   let cx = 0, cy = 0, sx = 0, sy = 0;
   let lastCtrl: Pt | null = null; // reflected by S/T
   let lastCmd = '';
-  const push = (x: number, y: number): void => { ring.push([x, y]); cx = x; cy = y; };
+  let totalRawPoints = 0;
+  const push = (x: number, y: number): void => {
+    if (++totalRawPoints > MAX_RAW_PATH_POINTS) throw new Error(`path exceeds ${MAX_RAW_PATH_POINTS} flattened points`);
+    ring.push([x, y]); cx = x; cy = y;
+  };
   const lines: Array<{ points: Pt[]; closed: boolean }> = [];
   const close = (closed = false): void => {
-    if (ring.length >= 2) lines.push({ points: ring.slice(), closed });
-    if (ring.length >= 3) rings.push(ring);
+    if (ring.length >= 2) {
+      if (lines.length >= MAX_RAW_LINES) throw new Error(`path exceeds ${MAX_RAW_LINES} subpaths`);
+      lines.push({ points: ring.slice(), closed });
+    }
+    if (ring.length >= 3) {
+      if (rings.length >= MAX_RAW_RINGS) throw new Error(`path exceeds ${MAX_RAW_RINGS} closed rings`);
+      rings.push(ring);
+    }
     ring = [];
   };
   const cubic = (x1: number, y1: number, x2: number, y2: number, x: number, y: number): void => {
@@ -1104,7 +1137,9 @@ function joinRings(rings: Pt[][]): Pt[] {
   const traced: Pt[][] = [];
   const trace = (r: Pt[], m: number): void => {
     const o = Math.sign(signedArea(r)) === Math.sign(m) ? r : r.slice().reverse();
-    for (let k = 0; k < Math.abs(m); k++) traced.push(o);
+    const reps = Math.abs(m);
+    if (traced.length + reps > MAX_TRACED_RINGS) throw new Error(`path exceeds ${MAX_TRACED_RINGS} overlapping rings`);
+    for (let k = 0; k < reps; k++) traced.push(o);
   };
   for (let n = 0; n < rings.length; n++) {
     if (mult[n] !== 0) trace(rings[n]!, mult[n]!);

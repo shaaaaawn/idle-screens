@@ -447,6 +447,7 @@ class SpecInstance implements SaverInstance {
   private lastT = 0;
   /** Last time painted — detects non-contiguous seeks for the ghosting warm-up replay. */
   private lastRenderT = Number.NEGATIVE_INFINITY;
+  private inLiveLoop = false;
 
   /** The spec currently being rendered (base spec + any applied steering). */
   private effSpec: SaverSpec;
@@ -638,7 +639,12 @@ class SpecInstance implements SaverInstance {
     this.frameId = requestAnimationFrame((n) => this.loop(n));
     if (this.startT === 0) this.startT = now;
     this.lastT = now - this.startT + this.baseT;
-    this.renderFrame(this.lastT, this.seed);
+    this.inLiveLoop = true;
+    try {
+      this.renderFrame(this.lastT, this.seed);
+    } finally {
+      this.inLiveLoop = false;
+    }
   }
 
   private drawBackground(t: number): void {
@@ -2060,9 +2066,9 @@ class SpecInstance implements SaverInstance {
       const dt = 1000 / 60;
       const contiguous = this.lastRenderT !== Number.NEGATIVE_INFINITY
         && t > this.lastRenderT
-        && t - this.lastRenderT <= 250;
+        && (t - this.lastRenderT <= 250 || this.inLiveLoop);
       if (contiguous) {
-        this.paintFrame(t, 1 - Math.pow(g, (t - this.lastRenderT) / dt));
+        this.paintFrame(t, 1 - Math.pow(g, Math.min(t - this.lastRenderT, 250) / dt));
       } else {
         const k = Math.min(Math.ceil(Math.log(1 / 255) / Math.log(g)), LIMITS.maxGhostReplayFrames);
         const t0 = Math.max(0, t - k * dt);
@@ -2095,7 +2101,7 @@ class SpecInstance implements SaverInstance {
     if (dpr !== undefined) this.saverCtx.dpr = dpr;
     this.sizeCanvas();
     this.rebuild();
-    if (this.paused) this.renderFrame(0, this.seed);
+    if (this.paused) this.renderFrame(this.sceneNow(), this.seed);
   }
 
   /**

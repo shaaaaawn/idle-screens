@@ -342,7 +342,12 @@ function valueAtPath(root: unknown, path: string): unknown {
 function echo(v: unknown): string {
   if (isNum(v)) return String(v);
   if (Array.isArray(v) && v.length <= 4 && v.every(isNum)) return `[${v.join(', ')}]`;
-  const s = JSON.stringify(v) ?? String(v);
+  let s: string;
+  try {
+    s = JSON.stringify(v) ?? String(v);
+  } catch {
+    s = String(v);
+  }
   return s.length > 48 ? `${s.slice(0, 45)}…` : s;
 }
 
@@ -403,7 +408,7 @@ function normalizeColors(spec: unknown): void {
   for (const layer of spec.layers) {
     if (!isObj(layer)) continue;
     const sprite = (layer as Record<string, unknown>).sprite;
-    if (!isObj(sprite)) continue;
+    if (!isObj(sprite) || Object.isFrozen(sprite) || !Object.isExtensible(sprite)) continue;
     const sp = sprite as Record<string, unknown>;
     if (Array.isArray(sp.colors) && sp.colors.length > 0 && sp.color === undefined) {
       sp.color = sp.colors[0];
@@ -439,6 +444,7 @@ function aliasSpriteSize(spec: unknown): SpecWarning[] {
     if (!isObj(layer) || !isObj(layer.sprite)) return;
     const sp = layer.sprite;
     if (sp.size === undefined || !LAYER_SIZED_SPRITES.has(sp.kind as string) || layer.size !== undefined) return;
+    if (Object.isFrozen(layer) || !Object.isExtensible(layer) || Object.isFrozen(sp) || Object.isSealed(sp)) return;
     layer.size = sp.size;
     delete sp.size;
     out.push({ path: `layers[${i}].sprite.size`, code: 'misplaced-property', message: `${SPRITE_SIZE_MISPLACED} (applied as layers[${i}].size this time)` });
@@ -493,6 +499,30 @@ export function validateSpecPaths(spec: SaverSpec, paths: Iterable<string>, keye
   }
 }
 
+/** Total flattened path vertices × layer count across layers, skipping oversized inputs that fail their own limit check. */
+function scenePathPoints(layers: readonly unknown[]): number {
+  let pathPoints = 0;
+  for (const l of layers as Array<Record<string, unknown>>) {
+    const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
+    if (!sp || sp.kind !== 'polygon') continue;
+    if (Array.isArray(sp.parts) && sp.parts.length > MAX_PATH_PARTS) continue;
+    const pieces = Array.isArray(sp.parts) ? (sp.parts as unknown[]) : typeof sp.path === 'string' ? [sp]
+      // A points polygon with path paint draws as a path, so it spends the budget too (X711).
+      : isPointsPath(sp as unknown as SpriteSpec) && validPointPairs(sp.points) ? [{ ...sp, path: pointsPathD(sp.points as Array<[number, number]>), fillRule: undefined }] : [];
+    const n = typeof l.count === 'number' && l.count > 0 ? l.count : 1;
+    for (const pc of pieces) {
+      if (!isObj(pc) || typeof pc.path !== 'string' || pc.path.length === 0 || pc.path.length > MAX_PATH_CHARS) continue;
+      const fl = flattenPath(pc.path, (pc.fillRule as PathFillRule | undefined) ?? 'auto');
+      pathPoints += ((pc.fill === false ? 0 : fl.points.length) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
+      if (pathPoints > MAX_SCENE_PATH_POINTS) return pathPoints;
+    }
+  }
+  return pathPoints;
+}
+
+const MAX_PATH_CHARS = 65536;
+const UNSAFE_GROUP_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
 function specPathsValid(spec: SaverSpec, paths: Iterable<string>): boolean {
   const layers = new Set<number>();
   let background = false;
@@ -515,6 +545,7 @@ function specPathsValid(spec: SaverSpec, paths: Iterable<string>): boolean {
   const err = (): void => { ok = false; };
   const warn: WarnFn = () => undefined;
   if (!Array.isArray(spec.layers)) return false;
+  let touchesPolygon = false;
   for (const i of layers) {
     const layer = spec.layers[i];
     if (layer === undefined) return false;
@@ -523,6 +554,7 @@ function specPathsValid(spec: SaverSpec, paths: Iterable<string>): boolean {
     // viewport fractions, so `units: 'px'` rejects a textBlock layer (see
     // validateSpecCore).
     if (spec.units === 'px' && isObj(layer) && isObj(layer.sprite) && layer.sprite.kind === 'textBlock') ok = false;
+    if (isObj(layer) && isObj(layer.sprite) && layer.sprite.kind === 'polygon') touchesPolygon = true;
   }
   if (background && spec.background !== undefined) validateBackground(spec.background, err, warn);
   if (finish && spec.finish !== undefined) validateFinish(spec.finish, 'finish', err, warn);
@@ -531,6 +563,7 @@ function specPathsValid(spec: SaverSpec, paths: Iterable<string>): boolean {
   if (layers.size > 0) {
     const total = spec.layers.reduce((n, l) => n + (isObj(l) && isNum(l.count) ? l.count : 0), 0);
     if (total > LIMITS.maxTotal) ok = false;
+    if (ok && touchesPolygon && scenePathPoints(spec.layers) > MAX_SCENE_PATH_POINTS) ok = false;
   }
   return ok;
 }
@@ -583,26 +616,12 @@ function validateSpecCore(spec: unknown, checkApplied = true): ValidationResult 
 
   if (!Array.isArray(spec.layers) || spec.layers.length === 0) {
     err('layers', 'must be a non-empty array');
+  } else if (spec.layers.length > LIMITS.maxLayers) {
+    err('layers', `at most ${LIMITS.maxLayers} layers`);
   } else {
-    if (spec.layers.length > LIMITS.maxLayers) err('layers', `at most ${LIMITS.maxLayers} layers`);
-    {
-      let pathPoints = 0;
-      for (const l of spec.layers as Array<Record<string, unknown>>) {
-        const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
-        if (!sp || sp.kind !== 'polygon') continue;
-        const pieces = Array.isArray(sp.parts) ? (sp.parts as unknown[]) : typeof sp.path === 'string' ? [sp]
-          // A points polygon with path paint draws as a path, so it spends the budget too (X711).
-          : isPointsPath(sp as unknown as SpriteSpec) && validPointPairs(sp.points) ? [{ ...sp, path: pointsPathD(sp.points as Array<[number, number]>), fillRule: undefined }] : [];
-        const n = typeof l.count === 'number' && l.count > 0 ? l.count : 1;
-        for (const pc of pieces) {
-          if (!isObj(pc) || typeof pc.path !== 'string') continue;
-          const fl = flattenPath(pc.path, (pc.fillRule as PathFillRule | undefined) ?? 'auto');
-          pathPoints += ((pc.fill === false ? 0 : fl.points.length) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
-        }
-      }
-      if (pathPoints > MAX_SCENE_PATH_POINTS) {
-        err('layers', `path outlines total ${pathPoints} points (flattened points × count); the scene budget is ${MAX_SCENE_PATH_POINTS}`);
-      }
+    const pathPoints = scenePathPoints(spec.layers);
+    if (pathPoints > MAX_SCENE_PATH_POINTS) {
+      err('layers', `path outlines total ${pathPoints} points (flattened points × count); the scene budget is ${MAX_SCENE_PATH_POINTS}`);
     }
     let total = 0;
     spec.layers.forEach((layer, i) => {
@@ -647,7 +666,7 @@ function validateGroups(groups: unknown, err: (p: string, m: string) => void, wa
   if (names.length > LIMITS.maxGroups) err('groups', `at most ${LIMITS.maxGroups} groups`);
   for (const name of names) {
     const p = `groups.${name}`;
-    if (!GROUP_NAME.test(name)) err(p, 'group names are 1–32 letters, digits, - or _, starting with a letter');
+    if (!GROUP_NAME.test(name) || UNSAFE_GROUP_NAMES.has(name)) err(p, 'group names are 1–32 letters, digits, - or _, starting with a letter (and not reserved JS property names)');
     const g = groups[name];
     if (!isObj(g)) { err(p, 'must be an object {transform?, opacity?}'); continue; }
     for (const k of unknownKeys(g, KNOWN_GROUP)) warn(`${p}.${k}`, 'unknown-property', `unknown group property '${k}' — will be ignored${fieldHint(k, KNOWN_GROUP)}`);
@@ -775,9 +794,14 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
         err('timeline.keys', `keys on '${path}' at ${distinct[i - 1]} and ${distinct[i]} ms are closer than ${minGap} ms (flash safety)`);
       }
     }
-    if (tl.loop === true && isNum(tl.duration) && distinct.length > 1) {
-      const wrapGap = tl.duration - distinct[distinct.length - 1]! + distinct[0]!;
-      if (wrapGap < minGap) err('timeline.keys', `keys on '${path}' at ${distinct[distinct.length - 1]} ms and ${distinct[0]} ms (next lap) are closer than ${minGap} ms across the loop wrap (flash safety)`);
+    if (tl.loop === true && isNum(tl.duration)) {
+      if (distinct.length > 1) {
+        const wrapGap = tl.duration - distinct[distinct.length - 1]! + distinct[0]!;
+        if (wrapGap < minGap) err('timeline.keys', `keys on '${path}' at ${distinct[distinct.length - 1]} ms and ${distinct[0]} ms (next lap) are closer than ${minGap} ms across the loop wrap (flash safety)`);
+      } else if (distinct.length === 1) {
+        const minLap = list.length > 1 ? minGap * 2 : minGap;
+        if (tl.duration < minLap) err('timeline.duration', `loop duration ${tl.duration} ms for '${path}' is shorter than ${minLap} ms (flash safety)`);
+      }
     }
   }
   // Each key was checked applied alone; keys that are each valid can still

@@ -69,6 +69,40 @@ export function spriteLuma(layer: LayerSpec, e: Entity): number {
   return 0.75; // emoji: mid-bright approximation
 }
 
+/** 0..1 sRGB colour of an entity (parallel to `spriteLuma`, for per-channel linear luminance). */
+export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
+  const s = layer.sprite;
+  if (s.kind === 'polygon' && isPathPolygon(s)) {
+    const base = s.colors?.[e.colorIndex] ?? s.color;
+    let sr = 0, sg = 0, sb = 0, wsum = 0;
+    for (const part of pathParts(s)) {
+      const pc = hexRgb(part.color ?? base);
+      let c: Rgb;
+      if (!part.fill) c = part.stroke ? hexRgb(part.stroke.color) : pc;
+      else if (part.gradient) {
+        let gr = 0, gg = 0, gb = 0;
+        for (const st of part.gradient.stops) {
+          const sc = hexRgb(st.color);
+          const o = st.opacity ?? 1;
+          gr += sc.r * o + pc.r * (1 - o);
+          gg += sc.g * o + pc.g * (1 - o);
+          gb += sc.b * o + pc.b * (1 - o);
+        }
+        const n = part.gradient.stops.length;
+        c = { r: gr / n, g: gg / n, b: gb / n };
+      } else c = pc;
+      const w = Math.max(1e-4, part.fill ? ruleArea(part.flat.points, part.rule === 'evenodd', 1, 1) : part.box.hw * part.box.hh * 0.1) * part.opacity;
+      sr += c.r * w; sg += c.g * w; sb += c.b * w; wsum += w;
+    }
+    if (wsum > 0) return { r: sr / wsum, g: sg / wsum, b: sb / wsum };
+  }
+  if (isShapedSprite(s)) {
+    return hexRgb(s.colors?.[e.colorIndex] ?? s.color);
+  }
+  if (s.kind === 'text' || s.kind === 'textBlock') return hexRgb(s.color ?? '#e6e8ef');
+  return { r: 0.75, g: 0.75, b: 0.75 };
+}
+
 /**
  * Every colour an entity visibly paints: a path drawing's parts at opacity
  * > 0 (fill, gradient stops, stroke), else the one `spriteHex`; null for

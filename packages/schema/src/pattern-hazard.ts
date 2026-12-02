@@ -75,7 +75,7 @@
  * `validateSpec` or `compileSaver`, which run on every viewer mount. One
  * check draws 1 to 3 rasters per sample time.
  */
-import { FLASH_DARK_MAX, FLASH_MAX_PER_SECOND, FLASH_SWING_THRESHOLD, srgbToLinear } from '@idle-screens/validator';
+import { FLASH_DARK_MAX, FLASH_MAX_PER_SECOND, FLASH_SWING_THRESHOLD } from '@idle-screens/validator';
 import { luminanceGrid } from './perceive';
 import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineTracks } from './timeline';
 import type { LayerSpec, SaverSpec } from './types';
@@ -216,9 +216,8 @@ function gridSize(viewport: { width: number; height: number }): { cols: number; 
 
 function raster(spec: SaverSpec, t: number, opts: Required<Pick<PatternHazardOptions, 'viewport'>> & { seed?: number }): Raster & { meanGround: number } {
   const { cols, rows } = gridSize(opts.viewport);
-  const g = luminanceGrid(spec, { viewport: opts.viewport, seed: opts.seed, t, cols, rows }, PATTERN_GRID_MAX_SIDE);
-  const lum = new Float64Array(g.cells.length);
-  for (let i = 0; i < lum.length; i++) lum[i] = srgbToLinear(g.cells[i]! * 255);
+  const g = luminanceGrid(spec, { viewport: opts.viewport, seed: opts.seed, t, cols, rows }, PATTERN_GRID_MAX_SIDE, true);
+  const lum = Float64Array.from(g.cells);
   const short = Math.min(opts.viewport.width, opts.viewport.height);
   const bg = g.backgroundCells ?? g.background;
   return {
