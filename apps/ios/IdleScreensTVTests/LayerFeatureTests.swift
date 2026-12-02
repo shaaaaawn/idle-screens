@@ -247,6 +247,26 @@ final class AlphaModelTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(SceneMotion.pulsedAlpha(of: e, layer: l, at: 0.75), 0)
     }
 
+    func testClockedLayerHoldsTheClockedFlashFloor() {
+        // validate.ts: on a clocked layer `period / rate >= 1000 ms`. Rate 4
+        // over a 500 ms period would cycle every 125 ms; the floor lifts the
+        // period to 4000 ms, one cycle per second on the wall clock.
+        let floor = SceneMotion.FlashLimits.minPulsePeriod
+        var e = base(alpha: 0.5)
+        XCTAssertEqual(SceneMotion.flashSafePeriod(500, floor: floor, of: e), 500, "unclocked: own floor")
+        e.clocked = true
+        XCTAssertEqual(SceneMotion.flashSafePeriod(500, floor: floor, of: e), 1000, "clocked at rate 1")
+        e.clockRate = 4
+        XCTAssertEqual(SceneMotion.flashSafePeriod(500, floor: floor, of: e), 4000)
+        let l = layer(pulse: SpecSubset.Pulse(amp: 0.4, period: 500), entity: e)
+        XCTAssertEqual(SceneMotion.pulsedAlpha(of: e, layer: l, at: 0.25), 0.9, accuracy: 1e-9,
+                       "a quarter of the 1000 ms wall cycle is the peak")
+        e.cyclePeriod = 500
+        e.cyclePhase = 0
+        XCTAssertEqual(SceneMotion.variantIndex(of: e, at: 0.9, variants: 4), 0,
+                       "a cycle holds the same floor (unfloored it would be on variant 3)")
+    }
+
     func testEmitSilenceSurvivesAPulsingLayer() {
         // The renderer asks for ONE alpha; an emitting entity must be absent
         // off-window even when the layer also pulses.

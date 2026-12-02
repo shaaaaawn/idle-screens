@@ -77,7 +77,8 @@ enum FieldSampler {
         if let drift = cfg.drift, drift.period > 0 {
             let period = Swift.max(10_000, drift.period)
             let phase = 2 * Double.pi * t / period
-            let r = Swift.min(2, Swift.max(0, drift.amount ?? defaultDriftAmount)) * driftGain
+            // LIMITS.maxFieldDriftAmount: 0..1 feature units.
+            let r = Swift.min(1, Swift.max(0, drift.amount ?? defaultDriftAmount)) * driftGain
             x += r * sin(phase)
             y += r * cos(phase)
         }

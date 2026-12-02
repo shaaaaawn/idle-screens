@@ -862,6 +862,8 @@ struct CompiledEntity: Equatable, Sendable {
     /// Layer clock: a shared pulse phase (radians) and a time multiplier.
     var pulsePhase: Double?
     var clockRate: Double = 1
+    /// The layer declares a `clock` (even at rate 1): its flash floors tighten.
+    var clocked = false
     /// Sparse-event window (see SpecSubset.Emit), or nil for always-present.
     var emit: EmitParams?
     /// True when this entity's orbit is centred on a parent layer's entity
@@ -1510,6 +1512,7 @@ extension SpecSubset.Layer {
             if motionType != "path" { e.path = nil }
             e.pulsePhase = pulsePhase
             e.clockRate = clock?.rate ?? 1
+            e.clocked = clock != nil
             e.extent = extent
             e.headingLeft = vx < 0
             e.ordered = ordered
