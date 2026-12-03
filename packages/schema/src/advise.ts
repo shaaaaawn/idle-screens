@@ -2,7 +2,7 @@ import { createRng } from '@idle-screens/core';
 import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
-import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
+import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
 import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
@@ -1188,8 +1188,87 @@ function brightestAdditivePlate(
         }
       }
     }
+    // The layer's `links` are paint of their own: lines in `links.color`, or
+    // in each line's start entity's colour (`compile.ts` `drawLinks`). Like a
+    // sprite, a line lights the plate only when it is at least a glyph tall.
+    const links = layer.links;
+    if (!links || entities.length < 2) continue;
+    const unitScale = spec.units === 'px' ? 1 : Math.min(w, h);
+    const lw = (links.width ?? (unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport)) * unitScale;
+    if (lw < box.fs) continue;
+    const sprite = layer.sprite;
+    const lineInk = (e: Entity): string => links.color ?? (isShapedSprite(sprite) ? entityColor(sprite, e.colorIndex) : UNPAINTED_COLOR);
+    const lineAlpha = (e: Entity): number => {
+      const a = links.alpha ?? Math.min(1, e.alpha + e.pulseAmp);
+      return layer.opacity === undefined && layer.group === undefined ? a : a * paintOpacity(spec, layer);
+    };
+    // Reach: static lines between static entities are judged where they lie;
+    // anything that moves may sweep a line across the box.
+    // A static line also keeps its own `falloff` fade (`drawLinks`); a moving
+    // one can close to any length, so it is judged unfaded.
+    const still = !moved && entities.every((e) => e.motion === 'static');
+    let starts: Array<{ e: Entity; fade: number }>;
+    if (still) {
+      const positions = entities.map((e) => positionAt(e, 0, w, h));
+      const maxDistPx = linkMaxDistPx(links, unitScale);
+      const edges = linkEdges(links, positions, maxDistPx, false, w, h);
+      starts = edges
+        .filter(({ i, j }) => segmentReachesBox(positions[i]!, positions[j]!, lw / 2, box))
+        .map(({ i, dist }) => ({ e: entities[i]!, fade: links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1 }));
+    } else starts = entities.map((e) => ({ e, fade: 1 }));
+    for (const { e, fade } of starts) {
+      const a = lineAlpha(e) * fade;
+      if (a <= 0) continue;
+      const plate = additivePlate(ground, hexRgb(lineInk(e)), a, blend);
+      const lum = relativeLuminance(plate);
+      if (!best || lum > best.lum) best = { rgb: plate, label: `${layer.key ? `\`${layer.key}\`` : `layers[${lj}]`} links`, lum };
+    }
   }
   return best ? { rgb: best.rgb, label: best.label } : null;
+}
+
+/**
+ * Whether the line p→q as the canvas strokes it — `lineCap: 'butt'`, so the
+ * rectangle p→q widened by `r` on each side and not extended past either end —
+ * overlaps the box. Separating axes: the box's two and the line's two.
+ */
+function segmentReachesBox(p: { x: number; y: number }, q: { x: number; y: number }, r: number, box: TextBoxAt): boolean {
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return false; // a zero-length butt-capped line paints nothing
+  const nx = (-dy / len) * r;
+  const ny = (dx / len) * r;
+  const stroke = [
+    { x: p.x + nx, y: p.y + ny },
+    { x: q.x + nx, y: q.y + ny },
+    { x: q.x - nx, y: q.y - ny },
+    { x: p.x - nx, y: p.y - ny },
+  ];
+  const corners = [
+    { x: box.x0, y: box.y0 },
+    { x: box.x1, y: box.y0 },
+    { x: box.x1, y: box.y1 },
+    { x: box.x0, y: box.y1 },
+  ];
+  for (const [ax, ay] of [[1, 0], [0, 1], [dx, dy], [-dy, dx]] as const) {
+    let sMin = Infinity;
+    let sMax = -Infinity;
+    for (const c of stroke) {
+      const v = c.x * ax + c.y * ay;
+      sMin = Math.min(sMin, v);
+      sMax = Math.max(sMax, v);
+    }
+    let bMin = Infinity;
+    let bMax = -Infinity;
+    for (const c of corners) {
+      const v = c.x * ax + c.y * ay;
+      bMin = Math.min(bMin, v);
+      bMax = Math.max(bMax, v);
+    }
+    if (sMax <= bMin || bMax <= sMin) return false;
+  }
+  return true;
 }
 
 /**
