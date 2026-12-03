@@ -1204,17 +1204,20 @@ function brightestAdditivePlate(
     };
     // Reach: static lines between static entities are judged where they lie;
     // anything that moves may sweep a line across the box.
+    // A static line also keeps its own `falloff` fade (`drawLinks`); a moving
+    // one can close to any length, so it is judged unfaded.
     const still = !moved && entities.every((e) => e.motion === 'static');
-    let starts: Entity[];
+    let starts: Array<{ e: Entity; fade: number }>;
     if (still) {
       const positions = entities.map((e) => positionAt(e, 0, w, h));
-      const edges = linkEdges(links, positions, linkMaxDistPx(links, unitScale), false, w, h);
+      const maxDistPx = linkMaxDistPx(links, unitScale);
+      const edges = linkEdges(links, positions, maxDistPx, false, w, h);
       starts = edges
         .filter(({ i, j }) => segmentReachesBox(positions[i]!, positions[j]!, lw / 2, box))
-        .map(({ i }) => entities[i]!);
-    } else starts = entities;
-    for (const e of starts) {
-      const a = lineAlpha(e);
+        .map(({ i, dist }) => ({ e: entities[i]!, fade: links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1 }));
+    } else starts = entities.map((e) => ({ e, fade: 1 }));
+    for (const { e, fade } of starts) {
+      const a = lineAlpha(e) * fade;
       if (a <= 0) continue;
       const plate = additivePlate(ground, hexRgb(lineInk(e)), a, blend);
       const lum = relativeLuminance(plate);
@@ -1224,26 +1227,46 @@ function brightestAdditivePlate(
   return best ? { rgb: best.rgb, label: best.label } : null;
 }
 
-/** Whether the segment p→q, thickened by `r` on each side, touches the box. */
+/**
+ * Whether the line p→q as the canvas strokes it — `lineCap: 'butt'`, so the
+ * rectangle p→q widened by `r` on each side and not extended past either end —
+ * overlaps the box. Separating axes: the box's two and the line's two.
+ */
 function segmentReachesBox(p: { x: number; y: number }, q: { x: number; y: number }, r: number, box: TextBoxAt): boolean {
-  const x0 = box.x0 - r;
-  const x1 = box.x1 + r;
-  const y0 = box.y0 - r;
-  const y1 = box.y1 + r;
-  // Liang–Barsky clip of the segment against the expanded box.
-  let t0 = 0;
-  let t1 = 1;
   const dx = q.x - p.x;
   const dy = q.y - p.y;
-  for (const [den, num] of [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]] as const) {
-    if (den === 0) {
-      if (num < 0) return false;
-      continue;
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return false; // a zero-length butt-capped line paints nothing
+  const nx = (-dy / len) * r;
+  const ny = (dx / len) * r;
+  const stroke = [
+    { x: p.x + nx, y: p.y + ny },
+    { x: q.x + nx, y: q.y + ny },
+    { x: q.x - nx, y: q.y - ny },
+    { x: p.x - nx, y: p.y - ny },
+  ];
+  const corners = [
+    { x: box.x0, y: box.y0 },
+    { x: box.x1, y: box.y0 },
+    { x: box.x1, y: box.y1 },
+    { x: box.x0, y: box.y1 },
+  ];
+  for (const [ax, ay] of [[1, 0], [0, 1], [dx, dy], [-dy, dx]] as const) {
+    let sMin = Infinity;
+    let sMax = -Infinity;
+    for (const c of stroke) {
+      const v = c.x * ax + c.y * ay;
+      sMin = Math.min(sMin, v);
+      sMax = Math.max(sMax, v);
     }
-    const t = num / den;
-    if (den < 0) t0 = Math.max(t0, t);
-    else t1 = Math.min(t1, t);
-    if (t0 > t1) return false;
+    let bMin = Infinity;
+    let bMax = -Infinity;
+    for (const c of corners) {
+      const v = c.x * ax + c.y * ay;
+      bMin = Math.min(bMin, v);
+      bMax = Math.max(bMax, v);
+    }
+    if (sMax <= bMin || bMax <= sMin) return false;
   }
   return true;
 }

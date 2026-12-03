@@ -360,10 +360,10 @@ describe('text contrast over an additive drawing reads the paint it lays down', 
     // Two specks far smaller than a glyph, one above the caption and one below,
     // chained by a line that runs straight through it. The specks alone are
     // dust; only the line can light the plate.
-    const wired = (o: { x?: number; dotColor?: string; links?: Record<string, unknown> }): SaverSpec => ({
+    const wired = (o: { x?: number; gap?: number; dotColor?: string; links?: Record<string, unknown> }): SaverSpec => ({
       schemaVersion: 1, id: 'a', label: 'a', units: 'viewport', background: { type: 'solid', color: '#05050a' },
       layers: [
-        { key: 'net', count: 2, position: { x: o.x ?? 0.5, y: 0.3 }, layout: { type: 'list', gap: 0.4 }, alpha: [0.9, 0.9], blend: 'lighter', motion: { type: 'static' },
+        { key: 'net', count: 2, position: { x: o.x ?? 0.5, y: 0.3 }, layout: { type: 'list', gap: o.gap ?? 0.4 }, alpha: [0.9, 0.9], blend: 'lighter', motion: { type: 'static' },
           sprite: { kind: 'circle', radius: [0.002, 0.002], color: o.dotColor ?? '#101418' },
           links: { mode: 'chain', width: 0.06, ...o.links } },
         text,
@@ -384,6 +384,20 @@ describe('text contrast over an additive drawing reads the paint it lays down', 
     it('a line thinner than a glyph, or one that misses the caption, does not', () => {
       expect(legibility(wired({ links: { color: '#ffffff', width: 0.001 } }))).toEqual([]);
       expect(legibility(wired({ x: 0.1, links: { color: '#ffffff' } }))).toEqual([]);
+    });
+
+    it('a line is its butt-capped stroke: one that stops short of the caption does not reach it', () => {
+      // 1600×900: the line runs down from y = 270 px, 54 px wide. Ending at
+      // ~400 px it stops above the caption's top edge, though within half its
+      // width of it; ending at ~436 px it runs into the caption.
+      expect(legibility(wired({ gap: 0.145, links: { color: '#ffffff' } }))).toEqual([]);
+      expect(legibility(wired({ gap: 0.185, links: { color: '#ffffff' } })).length).toBe(1);
+    });
+
+    it('a static line keeps its falloff fade', () => {
+      // 360 px long against a 369 px maxDist: the canvas draws it at ~2 % alpha.
+      expect(legibility(wired({ links: { color: '#ffffff', falloff: true, maxDist: 0.41 } }))).toEqual([]);
+      expect(legibility(wired({ links: { color: '#ffffff', falloff: true, maxDist: 4 } })).length).toBe(1);
     });
   });
 });
