@@ -355,6 +355,37 @@ describe('text contrast over an additive drawing reads the paint it lays down', 
     const parts = poly({ radius: [0.4, 0.4], parts: [{ path: box, gradient: dim }, { path: dot, color: '#ffffff' }] });
     expect(legibility(scene(parts)).length).toBe(1);
   });
+
+  describe('additive links are paint of their own', () => {
+    // Two specks far smaller than a glyph, one above the caption and one below,
+    // chained by a line that runs straight through it. The specks alone are
+    // dust; only the line can light the plate.
+    const wired = (o: { x?: number; dotColor?: string; links?: Record<string, unknown> }): SaverSpec => ({
+      schemaVersion: 1, id: 'a', label: 'a', units: 'viewport', background: { type: 'solid', color: '#05050a' },
+      layers: [
+        { key: 'net', count: 2, position: { x: o.x ?? 0.5, y: 0.3 }, layout: { type: 'list', gap: 0.4 }, alpha: [0.9, 0.9], blend: 'lighter', motion: { type: 'static' },
+          sprite: { kind: 'circle', radius: [0.002, 0.002], color: o.dotColor ?? '#101418' },
+          links: { mode: 'chain', width: 0.06, ...o.links } },
+        text,
+      ],
+    } as unknown as SaverSpec);
+
+    it('a bright line through the caption washes it out', () => {
+      const warns = legibility(wired({ links: { color: '#ffffff' } }));
+      expect(warns.length).toBe(1);
+      expect(warns[0]!.message).toMatch(/`net` links/);
+    });
+
+    it('a line with no colour of its own lights it in its entity colour', () => {
+      expect(legibility(wired({ dotColor: '#ffffff' })).length).toBe(1);
+      expect(legibility(wired({ dotColor: '#101418' }))).toEqual([]);
+    });
+
+    it('a line thinner than a glyph, or one that misses the caption, does not', () => {
+      expect(legibility(wired({ links: { color: '#ffffff', width: 0.001 } }))).toEqual([]);
+      expect(legibility(wired({ x: 0.1, links: { color: '#ffffff' } }))).toEqual([]);
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------

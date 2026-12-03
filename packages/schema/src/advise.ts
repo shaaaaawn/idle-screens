@@ -2,7 +2,7 @@ import { createRng } from '@idle-screens/core';
 import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
-import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
+import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
 import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
@@ -1188,8 +1188,64 @@ function brightestAdditivePlate(
         }
       }
     }
+    // The layer's `links` are paint of their own: lines in `links.color`, or
+    // in each line's start entity's colour (`compile.ts` `drawLinks`). Like a
+    // sprite, a line lights the plate only when it is at least a glyph tall.
+    const links = layer.links;
+    if (!links || entities.length < 2) continue;
+    const unitScale = spec.units === 'px' ? 1 : Math.min(w, h);
+    const lw = (links.width ?? (unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport)) * unitScale;
+    if (lw < box.fs) continue;
+    const sprite = layer.sprite;
+    const lineInk = (e: Entity): string => links.color ?? (isShapedSprite(sprite) ? entityColor(sprite, e.colorIndex) : UNPAINTED_COLOR);
+    const lineAlpha = (e: Entity): number => {
+      const a = links.alpha ?? Math.min(1, e.alpha + e.pulseAmp);
+      return layer.opacity === undefined && layer.group === undefined ? a : a * paintOpacity(spec, layer);
+    };
+    // Reach: static lines between static entities are judged where they lie;
+    // anything that moves may sweep a line across the box.
+    const still = !moved && entities.every((e) => e.motion === 'static');
+    let starts: Entity[];
+    if (still) {
+      const positions = entities.map((e) => positionAt(e, 0, w, h));
+      const edges = linkEdges(links, positions, linkMaxDistPx(links, unitScale), false, w, h);
+      starts = edges
+        .filter(({ i, j }) => segmentReachesBox(positions[i]!, positions[j]!, lw / 2, box))
+        .map(({ i }) => entities[i]!);
+    } else starts = entities;
+    for (const e of starts) {
+      const a = lineAlpha(e);
+      if (a <= 0) continue;
+      const plate = additivePlate(ground, hexRgb(lineInk(e)), a, blend);
+      const lum = relativeLuminance(plate);
+      if (!best || lum > best.lum) best = { rgb: plate, label: `${layer.key ? `\`${layer.key}\`` : `layers[${lj}]`} links`, lum };
+    }
   }
   return best ? { rgb: best.rgb, label: best.label } : null;
+}
+
+/** Whether the segment p→q, thickened by `r` on each side, touches the box. */
+function segmentReachesBox(p: { x: number; y: number }, q: { x: number; y: number }, r: number, box: TextBoxAt): boolean {
+  const x0 = box.x0 - r;
+  const x1 = box.x1 + r;
+  const y0 = box.y0 - r;
+  const y1 = box.y1 + r;
+  // Liang–Barsky clip of the segment against the expanded box.
+  let t0 = 0;
+  let t1 = 1;
+  const dx = q.x - p.x;
+  const dy = q.y - p.y;
+  for (const [den, num] of [[-dx, p.x - x0], [dx, x1 - p.x], [-dy, p.y - y0], [dy, y1 - p.y]] as const) {
+    if (den === 0) {
+      if (num < 0) return false;
+      continue;
+    }
+    const t = num / den;
+    if (den < 0) t0 = Math.max(t0, t);
+    else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return true;
 }
 
 /**
