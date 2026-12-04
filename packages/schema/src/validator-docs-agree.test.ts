@@ -617,7 +617,10 @@ describe('S1.1 cold read: FORMAT.md\'s layer table states what the validator ref
 
   it('the blend row lists no refused value as its default, and says the default names are refused', () => {
     for (const named of ['normal', 'source-over']) expect(blendError(named), named).toBe(true);
-    expect(row('blend').split('|')[3]).not.toMatch(/source-over|normal\b(?! paint)/);
+    // Split on unescaped pipes: the Type cell's `\|` separators would otherwise shift the Default cell.
+    const defaultCell = row('blend').split(/(?<!\\)\|/)[3]?.trim();
+    expect(defaultCell).toBe('none (normal paint)');
+    expect(defaultCell).not.toMatch(/source-over|normal\b(?! paint)/);
     expect(row('blend')).toMatch(/`"normal"` and `"source-over"` are not values/);
   });
 
