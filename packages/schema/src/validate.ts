@@ -539,14 +539,16 @@ function countedPiece(pc: unknown): pc is Record<string, unknown> & { path: stri
  * Whether a layer still holds a drawing the path budget would count, without building or flattening anything: the
  * lower-bound probe runs after the budget is already exceeded, so it must stay as cheap as the early exit it reports
  * on. Parts are capped at MAX_PATH_PARTS and each test is a field read; a points polygon is judged by isPointsPath
- * alone (O(1)), never by walking or stringifying its points.
+ * and its length (O(1)), never by walking or stringifying its points.
  */
 function mayCountPaths(l: unknown): boolean {
   const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
   if (!sp || sp.kind !== 'polygon') return false;
   if (Array.isArray(sp.parts)) return sp.parts.length <= MAX_PATH_PARTS && sp.parts.some(countedPiece);
   if (typeof sp.path === 'string') return countedPiece(sp);
-  return isPointsPath(sp as unknown as SpriteSpec);
+  // Length is the one bound that costs nothing; malformed pairs are not checked, so such a layer can make the
+  // message say "at least" when it adds nothing — acceptable for a diagnostic that is still a true lower bound.
+  return isPointsPath(sp as unknown as SpriteSpec) && (sp.points as unknown[]).length <= MAX_PATH_POINTS;
 }
 
 /**
