@@ -149,6 +149,11 @@ describe('polygon.path', () => {
     const first = { ...over, layers: [over.layers[0]!, quad] };
     expect(validateSpec(first).valid).toBe(false);
     expect(msg(first)).toMatch(/total at least \d+ points \(counting stopped at layers\[0\]/);
+    // Only non-path layers after it: nothing countable was skipped, so the total is exact again.
+    const circle = { count: 3, sprite: { kind: 'circle', radius: [0.01, 0.02], color: '#fff' }, motion: { type: 'drift', speed: [0.01, 0.02] } };
+    const thenCircle = { ...over, layers: [over.layers[0]!, circle] };
+    expect(validateSpec(thenCircle).valid).toBe(false);
+    expect(msg(thenCircle)).toMatch(/path outlines total \d+ points/);
   });
 
   it('keeps every subpath as a line for strokes: open unless closed with Z', () => {

@@ -520,28 +520,39 @@ export function validateSpecPaths(spec: SaverSpec, paths: Iterable<string>, keye
   }
 }
 
+/** A polygon layer's path drawings (parts, a path, or points drawn as a path), or [] for anything the budget does not count. */
+function pathPieces(l: unknown): unknown[] {
+  const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
+  if (!sp || sp.kind !== 'polygon') return [];
+  if (Array.isArray(sp.parts) && sp.parts.length > MAX_PATH_PARTS) return [];
+  return Array.isArray(sp.parts) ? (sp.parts as unknown[]) : typeof sp.path === 'string' ? [sp]
+    // A points polygon with path paint draws as a path, so it spends the budget too (X711).
+    : isPointsPath(sp as unknown as SpriteSpec) && validPointPairs(sp.points) ? [{ ...sp, path: pointsPathD(sp.points as Array<[number, number]>), fillRule: undefined }] : [];
+}
+
+/** A drawing the budget counts: a non-empty path string within its own size limit. */
+function countedPiece(pc: unknown): pc is Record<string, unknown> & { path: string } {
+  return isObj(pc) && typeof pc.path === 'string' && pc.path.length > 0 && pc.path.length <= MAX_PATH_CHARS;
+}
+
 /**
  * Total flattened path vertices × layer count across layers, skipping oversized inputs that fail their own limit check.
- * Counting stops at the first layer that takes the sum past MAX_SCENE_PATH_POINTS (it bounds the work on a hostile
- * spec). When drawings were left uncounted, `points` is a lower bound and `stoppedAt` names the layer it stopped in (X1192).
+ * Counting stops at the first drawing that takes the sum past MAX_SCENE_PATH_POINTS (it bounds the work on a hostile
+ * spec). When countable drawings were left after it, `points` is a lower bound and `stoppedAt` names the layer it
+ * stopped in (X1192); when nothing countable was left, `points` is the exact total.
  */
 function scenePathPoints(layers: readonly unknown[]): { points: number; stoppedAt?: number } {
   let pathPoints = 0;
-  for (const [li, l] of (layers as Array<Record<string, unknown>>).entries()) {
-    const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
-    if (!sp || sp.kind !== 'polygon') continue;
-    if (Array.isArray(sp.parts) && sp.parts.length > MAX_PATH_PARTS) continue;
-    const pieces = Array.isArray(sp.parts) ? (sp.parts as unknown[]) : typeof sp.path === 'string' ? [sp]
-      // A points polygon with path paint draws as a path, so it spends the budget too (X711).
-      : isPointsPath(sp as unknown as SpriteSpec) && validPointPairs(sp.points) ? [{ ...sp, path: pointsPathD(sp.points as Array<[number, number]>), fillRule: undefined }] : [];
-    const n = typeof l.count === 'number' && l.count > 0 ? l.count : 1;
+  for (const [li, l] of layers.entries()) {
+    const pieces = pathPieces(l);
+    const n = isObj(l) && typeof l.count === 'number' && l.count > 0 ? l.count : 1;
     for (const [pi, pc] of pieces.entries()) {
-      if (!isObj(pc) || typeof pc.path !== 'string' || pc.path.length === 0 || pc.path.length > MAX_PATH_CHARS) continue;
+      if (!countedPiece(pc)) continue;
       const fl = flattenPath(pc.path, (pc.fillRule as PathFillRule | undefined) ?? 'auto');
       pathPoints += ((pc.fill === false ? 0 : fl.points.length) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
       if (pathPoints > MAX_SCENE_PATH_POINTS) {
-        const rest = pi < pieces.length - 1 || li < layers.length - 1;
-        return rest ? { points: pathPoints, stoppedAt: li } : { points: pathPoints };
+        const uncounted = pieces.slice(pi + 1).some(countedPiece) || layers.slice(li + 1).some((later) => pathPieces(later).some(countedPiece));
+        return uncounted ? { points: pathPoints, stoppedAt: li } : { points: pathPoints };
       }
     }
   }
@@ -651,7 +662,7 @@ function validateSpecCore(spec: unknown, checkApplied = true): ValidationResult 
     if (pathPoints > MAX_SCENE_PATH_POINTS) {
       const counted = stoppedAt === undefined
         ? `total ${pathPoints} points`
-        : `total at least ${pathPoints} points (counting stopped at layers[${stoppedAt}], where the sum first passed the budget; the rest of the scene adds more)`;
+        : `total at least ${pathPoints} points (counting stopped at layers[${stoppedAt}], where the sum first passed the budget; later path drawings were not counted)`;
       err('layers', `path outlines ${counted} (flattened points × count); the scene budget is ${MAX_SCENE_PATH_POINTS}`);
     }
     let total = 0;
