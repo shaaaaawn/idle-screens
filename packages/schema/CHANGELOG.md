@@ -1,5 +1,11 @@
 # @idle-screens/schema
 
+## 3.19.3
+
+### Patch Changes
+
+- 782a314: Messages and docs from MCP feedback F168, F166 and F171. The scene path-point error now says "at least N points (counting stopped at layers[i])" when it stopped counting early, instead of printing a partial sum as the total (accept/refuse unchanged). FORMAT.md says what the regular-pattern check costs per sample. The metaquarium guide says `crystalScale` scales signs and paths too, and that a `fogColor` glide barely shows with `water` on.
+
 ## 3.19.2
 
 ### Patch Changes
