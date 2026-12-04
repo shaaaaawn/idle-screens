@@ -65,6 +65,7 @@
 		304A09FE0F8F831D18CE423D /* ReportChannelFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = C57262A71C105D0768DF9A5E /* ReportChannelFlow.swift */; };
 		310C3F423842B69D02E78632 /* AgentHandoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B900EB3E13FF0746F5991280 /* AgentHandoffTests.swift */; };
 		31645B24AB20B96F9E27CD70 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 6CC17DC9377DEC321FC1FA48 /* PrivacyInfo.xcprivacy */; };
+		324C5102F81C2AEDD12620AA /* AppReviewReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60263E22DBC4604471719D8B /* AppReviewReadinessTests.swift */; };
 		34018E505AD097DAD48BB660 /* SpecSubset.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAF31BA50BFD69C16BEEF755 /* SpecSubset.swift */; };
 		341EB3C97F1FD18D95D3DC9A /* ScreenRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D364939AB0B6E9F8E87757A0 /* ScreenRemote.swift */; };
 		34AA9AA2359CED40F9AACFFB /* MCPConfirmPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D7781F3FCDADD069DE9838F /* MCPConfirmPrompt.swift */; };
@@ -277,6 +278,7 @@
 		E99AC3B406D45D209C250781 /* ChannelHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3551860E6D059B5B5C52CA1D /* ChannelHistoryTests.swift */; };
 		EB07DC0C53917FABE0D5B2A5 /* timeline-golden.json in Resources */ = {isa = PBXBuildFile; fileRef = A2ACB1A8FD579084E2DEB41D /* timeline-golden.json */; };
 		EB42D92297C875AE1D90D6FE /* PairScannerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5CA7F4750FA16A1F3B0A2CC2 /* PairScannerSheet.swift */; };
+		EB6285F159CA21053089DE41 /* TermsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABD138CEBA38DB139368752E /* TermsSheet.swift */; };
 		EC57A4AF9A3EDA4316984B2B /* NativeSupportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D134425DFD0C3466F794738 /* NativeSupportTests.swift */; };
 		EFBA0E53460E557E09B17401 /* ClassicSaverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7627C6D296C4CE46FAC3AD41 /* ClassicSaverView.swift */; };
 		F0837C400D9439951003DB90 /* ChannelFeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ECFB44253D0D0EC22D67E8B /* ChannelFeedTests.swift */; };
@@ -447,6 +449,7 @@
 		5DF2E551F84EA28ED9D1FFB4 /* TierAdaptationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TierAdaptationTests.swift; sourceTree = "<group>"; };
 		5F07833614E4B7906248FB88 /* ChannelFeedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelFeedView.swift; sourceTree = "<group>"; };
 		5FAF2CAEEF3EC53EBCE656C8 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
+		60263E22DBC4604471719D8B /* AppReviewReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppReviewReadinessTests.swift; sourceTree = "<group>"; };
 		63E00BD543E8978DD1EBB553 /* WebScenePool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebScenePool.swift; sourceTree = "<group>"; };
 		64B5A0CBD688755360E23C34 /* NativeSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSceneView.swift; sourceTree = "<group>"; };
 		64D757754C3AA6ACA6EACBF6 /* PairingSheetAnchorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingSheetAnchorTests.swift; sourceTree = "<group>"; };
@@ -520,6 +523,7 @@
 		A9290BC579DBCC0BF2ED620D /* PairClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairClient.swift; sourceTree = "<group>"; };
 		AB5BEAF6991CC2F83418229F /* TextParityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextParityTests.swift; sourceTree = "<group>"; };
 		ABBA678282B6CC26D78ED56B /* PairKeySealTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairKeySealTests.swift; sourceTree = "<group>"; };
+		ABD138CEBA38DB139368752E /* TermsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TermsSheet.swift; sourceTree = "<group>"; };
 		AC039696D750E04AA5F7FDC7 /* ChannelHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelHistory.swift; sourceTree = "<group>"; };
 		ADFAB638A3244FDF7750559F /* IdleScreensTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleScreensTVApp.swift; sourceTree = "<group>"; };
 		AEE339308C715411E1E72734 /* MorphTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MorphTests.swift; sourceTree = "<group>"; };
@@ -793,6 +797,7 @@
 		720F70AA42835AAAB3ADCB77 /* IdleScreensTVTests */ = {
 			isa = PBXGroup;
 			children = (
+				60263E22DBC4604471719D8B /* AppReviewReadinessTests.swift */,
 				3FA980F4BAD09229AE583D15 /* AppStateFlowTests.swift */,
 				E5C8CF7BAE45EAB80E2DAE2F /* AquariumFieldTests.swift */,
 				D02DC91137B76ABEB83A645A /* BedTests.swift */,
@@ -943,6 +948,7 @@
 				5082EFAAA40A3E22468326A8 /* KeysView.swift */,
 				27CA0BE7EB49A133F1700CEA /* SettingsRows.swift */,
 				6E51E7AD87C0BA811FC149BD /* SettingsView.swift */,
+				ABD138CEBA38DB139368752E /* TermsSheet.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -1361,6 +1367,7 @@
 				1D09AC570238966371459456 /* SteerLine.swift in Sources */,
 				6682AD68202125D2B4A5DE95 /* SwipeTiming.swift in Sources */,
 				4D38D1E0C009CE7A07C2326B /* TankLoadingView.swift in Sources */,
+				EB6285F159CA21053089DE41 /* TermsSheet.swift in Sources */,
 				D0C146161293CCBE489D72F6 /* TextBlockHelpers.swift in Sources */,
 				5925D0A938C67252D51E7242 /* TileStill.swift in Sources */,
 				E8A35E08A77232E6101B38C2 /* TokenHandoffSheet.swift in Sources */,
@@ -1450,6 +1457,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				324C5102F81C2AEDD12620AA /* AppReviewReadinessTests.swift in Sources */,
 				29A3B194D8B6CA518A271AA9 /* AppStateFlowTests.swift in Sources */,
 				7E0812589AAE254D67248DF4 /* AquariumFieldTests.swift in Sources */,
 				5690623B877C7BA4C2CA7707 /* BedTests.swift in Sources */,

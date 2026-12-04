@@ -11,6 +11,8 @@ struct ChannelGridView: View {
     /// The hero's focus alone, so launch can land on it (defaultFocus needs a
     /// focus state). A Bool for one view changes only when focus enters or
     /// leaves the hero — not on every swipe through the shelves.
+    /// The hero channel whose Report flow is open (hold Select on the hero).
+    @State private var heroReport: String?
     @FocusState private var heroFocused: Bool
 
     /// Cards per row on the home wall.
@@ -97,6 +99,21 @@ struct ChannelGridView: View {
                                     .buttonStyle(.card)
                                     .focused($heroFocused)
                                     .onChange(of: heroFocused) { if heroFocused { focus.id = hero.id } }
+                                    // Hold Select, as on every card below: the
+                                    // biggest thing on screen must be reportable too.
+                                    .contextMenu {
+                                        Button { heroReport = hero.id } label: {
+                                            Label("Report this channel…", systemImage: "flag")
+                                        }
+                                        Button(role: .destructive) { app.hideChannel(hero.id) } label: {
+                                            Label("Hide this channel", systemImage: "eye.slash")
+                                        }
+                                    }
+                                    .reportChannelFlow(isPresented: Binding(get: { heroReport == hero.id },
+                                                                            set: { if !$0 { heroReport = nil } }),
+                                                       channelLabel: hero.displayLabel,
+                                                       report: { try await app.reportChannel(hero.id, reason: $0) },
+                                                       hide: { app.hideChannel(hero.id) })
                                 }
 
                                 ForEach(layout.sections) { section in

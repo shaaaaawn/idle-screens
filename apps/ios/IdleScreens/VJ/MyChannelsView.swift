@@ -256,7 +256,9 @@ private struct NewChannelSheet: View {
     @State private var error: String?
     @State private var working = false
 
-    var body: some View {
+    var body: some View { form.termsGate() }
+
+    @ViewBuilder private var form: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {

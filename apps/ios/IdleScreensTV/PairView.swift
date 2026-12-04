@@ -31,9 +31,8 @@ struct PairView: View {
                 // Left: what this is, and the steps.
                 VStack(alignment: .leading, spacing: 36) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("PAIR YOUR IPHONE")
+                        Text("Pair your iPhone")
                             .font(.tvKicker)
-                            .kerning(2.2)
                             .foregroundStyle(Color.appAccent)
                         Text("Steer this TV\nfrom your phone")
                             .font(.tvScreenTitle)

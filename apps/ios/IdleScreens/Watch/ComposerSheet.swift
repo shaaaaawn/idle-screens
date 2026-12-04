@@ -47,7 +47,9 @@ struct ComposerSheet: View {
         }
     }
 
-    var body: some View {
+    var body: some View { composer.termsGate() }
+
+    @ViewBuilder private var composer: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {

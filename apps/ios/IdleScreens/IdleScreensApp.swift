@@ -11,6 +11,8 @@ struct IdleScreensApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                // Inside the environment modifier: the gate reads AppState.
+                .termsGate()
                 .environment(appState)
                 .onOpenURL { url in
                     // A widget tile for a channel only the app can send.

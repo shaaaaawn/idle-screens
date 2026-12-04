@@ -120,17 +120,9 @@ struct AgentsView: View {
                     Button {
                         if let link = agent.link(for: prompt) { openURL(link) }
                     } label: {
-                        Label {
-                            Text(agent.name)
-                        } icon: {
-                            // The product's own mark, as a template: it takes
-                            // the button's text colour in either style.
-                            Image(agent.markAsset)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 16, height: 16)
-                                .accessibilityHidden(true)
-                        }
+                        // The product's name only: its logo is another
+                        // company's trademark (App Review 5.2.1).
+                        Text(agent.name)
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -158,7 +150,9 @@ struct AgentsView: View {
         } header: {
             Text("Ask for a scene")
         } footer: {
-            Text("Opens as a ready-to-run prompt. It never carries a key — the agent asks when it needs one.")
+            // App Review 5.1.2(i): say what leaves the device, and for whom,
+            // before the person taps.
+            Text("Opens the app you pick with this text as a ready-to-run prompt, so it is sent to Anthropic (Claude) or OpenAI (ChatGPT) under their terms, along with the channel you chose, if any. It never carries a key — the agent asks when it needs one.")
         }
         .houseRow()
     }
@@ -229,9 +223,7 @@ private struct MCPHero: View {
             Menu {
                 Section("Add as a connector") {
                     ForEach(AgentHandoff.promptApps) { agent in
-                        Button { onConnect(agent) } label: {
-                            Label { Text(agent.name) } icon: { Image(agent.markAsset) }
-                        }
+                        Button(agent.name) { onConnect(agent) }
                     }
                 }
                 Button(action: onCodingAgent) {

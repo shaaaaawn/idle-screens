@@ -45,7 +45,7 @@ struct KeysView: View {
                 }
             } footer: {
                 if !backupEntries.isEmpty {
-                    Text("A backup restores your keys anywhere else — a computer, an Android phone, a browser.")
+                    Text("A backup restores your keys anywhere else — another device, a computer or a browser.")
                 }
             }
             .houseRow()

@@ -316,6 +316,9 @@ struct ChannelCategory: Decodable, Identifiable, Equatable {
 
 /// Read-only channel state from `GET /c/:channelId/state`.
 struct ChannelState: Equatable {
+    /// false: nothing was ever written under this id. A Durable Object answers
+    /// for any name, so without this a typo reads as a sleeping channel.
+    var exists: Bool? = nil
     var sleeping: Bool?
     var viewers: Int?
     var protected: Bool?
@@ -331,11 +334,12 @@ struct ChannelState: Equatable {
 
 extension ChannelState: Decodable {
     private enum CodingKeys: String, CodingKey {
-        case sleeping, viewers, protected, presets, epoch, scene, spec
+        case exists, sleeping, viewers, protected, presets, epoch, scene, spec
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        exists = try c.decodeIfPresent(Bool.self, forKey: .exists)
         sleeping = try c.decodeIfPresent(Bool.self, forKey: .sleeping)
         viewers = try c.decodeIfPresent(Int.self, forKey: .viewers)
         protected = try c.decodeIfPresent(Bool.self, forKey: .protected)

@@ -21,11 +21,46 @@ final class AppStateTests: XCTestCase {
     private func makeApp(handler: @escaping @Sendable (URLRequest) throws -> (Data, Int)) -> AppState {
         let transport = MockTransport()
         transport.handler = handler
-        return AppState(
+        let app = AppState(
             mcp: MCPClient(baseURL: baseURL, transport: transport),
             gallery: GalleryClient(baseURL: baseURL, transport: transport),
             store: CredentialStore(userDefaults: defaults)
         )
+        app.termsAccepted = true
+        return app
+    }
+
+    /// App Review 1.2: nothing is posted before the terms are agreed to, and
+    /// the refusal raises the sheet instead of failing silently.
+    func testPostingWaitsForTheTerms() async throws {
+        let app = makeApp { _ in
+            XCTFail("no request may leave before the terms are agreed to")
+            return (Data(), 500)
+        }
+        app.termsAccepted = false
+        defer { app.termsAccepted = true }
+        do {
+            _ = try await app.createChannel(label: "x", tags: [])
+            XCTFail("createChannel must refuse")
+        } catch {
+            XCTAssertEqual(error as? AppState.TermsError, .notAccepted)
+        }
+        XCTAssertTrue(app.termsPromptShown)
+        app.termsPromptShown = false
+        do {
+            try await app.sendOverlay("hello", to: "any")
+            XCTFail("sendOverlay must refuse")
+        } catch {
+            XCTAssertEqual(error as? AppState.TermsError, .notAccepted)
+        }
+        XCTAssertTrue(app.termsPromptShown)
+    }
+
+    func testChannelStateReadsExists() throws {
+        let missing = try JSONDecoder().decode(ChannelState.self, from: Data(#"{"exists":false,"sleeping":true}"#.utf8))
+        XCTAssertEqual(missing.exists, false)
+        let real = try JSONDecoder().decode(ChannelState.self, from: Data(#"{"sleeping":false}"#.utf8))
+        XCTAssertNil(real.exists, "older servers omit it; absent is not 'missing'")
     }
 
     func testCreateChannelStoresCredentialAndToken() async throws {

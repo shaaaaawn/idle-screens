@@ -13,7 +13,9 @@ struct ChannelDeckView: View {
 
     private var isSleeping: Bool { state?.sleeping == true }
 
-    var body: some View {
+    var body: some View { deck.termsGate() }
+
+    @ViewBuilder private var deck: some View {
         List {
             Section("now") {
                 LabeledContent("status", value: isSleeping ? "sleeping" : "live")

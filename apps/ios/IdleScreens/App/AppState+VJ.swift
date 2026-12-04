@@ -44,6 +44,7 @@ extension AppState {
     /// never be dead air the user is left to figure out.
     @discardableResult
     func createChannel(label: String, tags: [String]) async throws -> String {
+        try requireTerms()
         isWorking = true
         defer { isWorking = false }
         let created = try await mcp.createChannel(label: label, tags: tags)
@@ -89,6 +90,7 @@ extension AppState {
             : "\(source?.displayLabel ?? sourceChannelId) remix"
         // A viewer key on a private source authorizes the read; a public
         // source needs none, and `token(for:)` is nil when we hold nothing.
+        try requireTerms()
         let created = try await mcp.remixChannel(sourceChannelId: sourceChannelId, label: name,
                                                  token: token(for: sourceChannelId))
         let credential = ChannelCredential(
@@ -247,8 +249,22 @@ extension AppState {
         }
     }
 
+    /// Stop and show the terms if this device hasn't agreed to them yet.
+    func requireTerms() throws {
+        guard termsAccepted else {
+            termsPromptShown = true
+            throw TermsError.notAccepted
+        }
+    }
+
+    enum TermsError: LocalizedError {
+        case notAccepted
+        var errorDescription: String? { "Agree to the terms to post — then try again." }
+    }
+
     /// Flash ephemeral text over the channel — tag "vj", 4s on screen.
     func sendOverlay(_ text: String, to channelId: String) async throws {
+        try requireTerms()
         let token = try requireToken(for: channelId)
         try await mcp.showOverlay(channelId: channelId, token: token, text: text, tag: "vj", ttl: 4000)
     }

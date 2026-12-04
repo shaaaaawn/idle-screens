@@ -27,6 +27,15 @@ final class AppState {
     /// Channels this person hid (Report → Hide). Filtered out of `channels`
     /// wherever the wall is loaded, so no surface has to remember to.
     let hidden = HiddenChannels()
+
+    /// App Review 1.2: the terms are agreed to once, before the first thing
+    /// this device puts in front of other people (a channel, a remix, text
+    /// flashed over a channel). `termsPromptShown` raises the sheet.
+    static let termsAcceptedKey = "terms.accepted.v1"
+    var termsAccepted: Bool = UserDefaults.standard.bool(forKey: AppState.termsAcceptedKey) {
+        didSet { UserDefaults.standard.set(termsAccepted, forKey: Self.termsAcceptedKey) }
+    }
+    var termsPromptShown = false
     var isLoadingGallery = false
     var galleryError: String?
     /// A gallery fetch has come back (either way). Until then an empty list
