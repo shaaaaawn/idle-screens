@@ -154,6 +154,10 @@ describe('polygon.path', () => {
     const thenCircle = { ...over, layers: [over.layers[0]!, circle] };
     expect(validateSpec(thenCircle).valid).toBe(false);
     expect(msg(thenCircle)).toMatch(/path outlines total \d+ points/);
+    // A stroked points polygon after it is countable, so the total is a lower bound — judged without walking its points.
+    const pointsPoly = { count: 1, sprite: { kind: 'polygon', radius: [0.1, 0.1], color: '#fff', points: [[0, -1], [1, 1], [-1, 1]], stroke: { color: '#fff', width: 0.02 } }, motion: { type: 'drift', speed: [0.01, 0.02] } };
+    const thenPoints = { ...over, layers: [over.layers[0]!, pointsPoly] };
+    expect(msg(thenPoints)).toMatch(/total at least \d+ points \(counting stopped at layers\[0\]/);
   });
 
   it('keeps every subpath as a line for strokes: open unless closed with Z', () => {

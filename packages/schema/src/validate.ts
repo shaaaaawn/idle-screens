@@ -536,6 +536,20 @@ function countedPiece(pc: unknown): pc is Record<string, unknown> & { path: stri
 }
 
 /**
+ * Whether a layer still holds a drawing the path budget would count, without building or flattening anything: the
+ * lower-bound probe runs after the budget is already exceeded, so it must stay as cheap as the early exit it reports
+ * on. Parts are capped at MAX_PATH_PARTS and each test is a field read; a points polygon is judged by isPointsPath
+ * alone (O(1)), never by walking or stringifying its points.
+ */
+function mayCountPaths(l: unknown): boolean {
+  const sp = isObj(l) ? (l.sprite as Record<string, unknown> | undefined) : undefined;
+  if (!sp || sp.kind !== 'polygon') return false;
+  if (Array.isArray(sp.parts)) return sp.parts.length <= MAX_PATH_PARTS && sp.parts.some(countedPiece);
+  if (typeof sp.path === 'string') return countedPiece(sp);
+  return isPointsPath(sp as unknown as SpriteSpec);
+}
+
+/**
  * Total flattened path vertices × layer count across layers, skipping oversized inputs that fail their own limit check.
  * Counting stops at the first drawing that takes the sum past MAX_SCENE_PATH_POINTS (it bounds the work on a hostile
  * spec). When countable drawings were left after it, `points` is a lower bound and `stoppedAt` names the layer it
@@ -551,7 +565,7 @@ function scenePathPoints(layers: readonly unknown[]): { points: number; stoppedA
       const fl = flattenPath(pc.path, (pc.fillRule as PathFillRule | undefined) ?? 'auto');
       pathPoints += ((pc.fill === false ? 0 : fl.points.length) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
       if (pathPoints > MAX_SCENE_PATH_POINTS) {
-        const uncounted = pieces.slice(pi + 1).some(countedPiece) || layers.slice(li + 1).some((later) => pathPieces(later).some(countedPiece));
+        const uncounted = pieces.slice(pi + 1).some(countedPiece) || layers.slice(li + 1).some(mayCountPaths);
         return uncounted ? { points: pathPoints, stoppedAt: li } : { points: pathPoints };
       }
     }
