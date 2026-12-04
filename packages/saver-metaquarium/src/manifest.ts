@@ -516,7 +516,7 @@ export const METAQUARIUM_PARAMS = {
   /** `on` lets a named environment bring its own crystals when `propMix` is
    *  empty. Off by default: a room never changes on a wall by itself. */
   envProps: { type: 'enum', default: 'off', options: ['off', 'on'], ease: 'step' },
-  /** Cluster size multiplier. Rebuilds the layout, so it steps. */
+  /** Scale of the whole scenery: crystals, rocks, homes, flora, and the signs and paths standing among them. Rebuilds the layout, so it steps. */
   crystalScale: { type: 'number', default: 1, min: 0.4, max: 2.5, ease: 'step' },
   /** How individual each cluster is. 0 is the measured rosette, perfectly
    *  regular; toward 1 every cluster leans, goes bald on one side, grows

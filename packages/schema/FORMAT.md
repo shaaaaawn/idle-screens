@@ -116,7 +116,12 @@ without them carries none of these guarantees.
    stripes crossing a point make more than 3 light-dark cycles a second
    (speed ÷ pitch) over 25 % of the frame. The scene is drawn by the
    analytic perception raster at 216 cells on the short side and sampled at
-   t = 5 s and up to five points where timeline keys settle.
+   t = 5 s and up to five points where timeline keys settle. Each sample
+   draws the whole scene, so the check costs (distinct settle times) × (the
+   drawing's weight: parts, points, gradients), however few the keys; a
+   host that cannot finish it within its budget refuses the scene as
+   unverified. Sharing settle times across keys, or moving a repeating
+   motion to native motion (`rock`, `pulse`, `bob`), cuts the cost.
 
 **Not checked.** Nothing measures these; an author has to:
 

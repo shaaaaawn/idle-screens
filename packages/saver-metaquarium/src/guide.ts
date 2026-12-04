@@ -92,7 +92,7 @@ export const PARAM_DOCS: Readonly<Record<string, string>> = {
   fishAvoid: 'Fish make way for each other: a pair about to meet parts a second ahead, the smaller giving more, over or under before round. 1 (default) on, 0 pass-through. `inspect().crowding` counts pairs still touching.',
   eyeLife: 'Eyes blink, look, and emote (0 = painted on). Redraws each token\'s own pixel-grid eye; black and white only.',
   // water and room
-  fogColor: 'The water colour; also the background. Dark blues and purples make light sources read.',
+  fogColor: 'The water colour; also the background. Dark blues and purples make light sources read. With `water` on in a lit room the water tint dominates, so a fogColor glide barely shows; to dim the tank, lower rayStrength, caustics and waterClarity instead.',
   fogNear: 'Where fog starts.',
   fogFar: 'Where everything has dissolved into the water. Raise to 700–1000 for castles and horizons.',
   floorColor: 'Sea-floor colour.',
@@ -114,7 +114,7 @@ export const PARAM_DOCS: Readonly<Record<string, string>> = {
   // world
   propMix: 'Crystals: `crystal[:count][@habit][/palette][*size]`. Habits lotus spire druse scatter coral; palettes env rainbow blue hotpink purple seafoam yellow orange cyan white glass; `*6` is tower-sized.',
   envProps: '`on` lets the environment preset plant its own crystals when `propMix` is empty.',
-  crystalScale: 'Size of the whole mineral world (crystals, rocks, homes, flora).',
+  crystalScale: 'Size of the whole mineral world (crystals, rocks, homes, flora), and of the signs and paths that stand in it: shrinking it to clear a caption shrinks the caption too.',
   crystalWild: 'Organic individuality: lean, bald sides, branching. 0 is a catalogue crystal, 1 is coral.',
   crystalGlow: 'How much crystals glow and pool light on the floor.',
   crystalPulse: 'Slow breathing of that light (0.12 Hz, ≤15 % — flash-safe).',
