@@ -619,6 +619,16 @@ describe('validateSpec — Screen Test cold-read messages (F141, F142, F148)', (
       expect(msg(spec(circle, { pulse: { amp: [0.1, 0.2], period: 4000 } }), 'layers[0].pulse.amp')).toMatch(/ — got \[0\.1, 0\.2\]; `pulse\.amp` is one number$/);
     });
 
+    it('a missing required size says it is missing (S1.1: a path polygon with no radius, a textBlock with no maxWidth)', () => {
+      expect(msg(spec({ kind: 'polygon', color: '#ffffff', path: leaf }), 'layers[0].sprite.radius'))
+        .toBe("must be a [min,max] range of positive fractions of min(width, height) (circumradius) — missing: a polygon's `radius` is required");
+      expect(msg({ ...spec(circle), layers: [{ count: 1, position: { x: 0.1, y: 0.1 }, motion: { type: 'static' }, sprite: { kind: 'textBlock', text: 'Hello', fontSize: 0.04, color: '#ffffff' } }] }, 'layers[0].sprite.maxWidth'))
+        .toBe("must be a positive number up to 2 (viewport fraction) — missing: a textBlock's `maxWidth` is required");
+      expect(msg(spec({ kind: 'circle', color: '#ffffff' }), 'layers[0].sprite.radius')).toMatch(/ — missing: a circle's `radius` is required$/);
+      // An absent field whose message is not a shape message gets no hint.
+      expect(msg(spec(circle, {}, { label: undefined }), 'label')).toBe('must be a non-empty string');
+    });
+
     it('leaves pair-shaped and well-formed messages alone, and coerces nothing', () => {
       // `origin` takes a pair: no "one number" hint.
       expect(msg(spec({ kind: 'polygon', radius: [0.1, 0.1], color: '#ffffff', path: leaf, origin: [3, 3] }), 'layers[0].sprite.origin')).not.toMatch(/one number/);
