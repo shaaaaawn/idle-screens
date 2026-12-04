@@ -122,7 +122,7 @@ seed (nothing fetched); the world layers that stand on it are under
 |-------|------|---------|-------------|
 | propMix | string | `''` | Scenery, `kind[#id][:count][@habit][/palette][*size]` (`*6` = a tower-sized crystal, planted past the swim space). Kind `crystal` (generated, never fetched); habits `lotus · spire · druse · scatter · coral`; palettes `env · rainbow · glass ·` a named colour. Empty builds nothing |
 | envProps | enum | off | `on` lets a named environment bring its own crystals when `propMix` is empty |
-| crystalScale | number | 1 | Cluster size, 0.4–2.5 (rebuilds the layout) |
+| crystalScale | number | 1 | Scale of the whole scenery, signs and paths included, 0.4–2.5 (rebuilds the layout) |
 | crystalWild | number | 0.7 | How individual each cluster is: 0 is the regular measured rosette; toward 1 clusters lean, go bald on one side, grow lopsided and branch like coral |
 | crystalGlow | number | 0.8 | Halo, glow card and the floor pools, 0–1 |
 | crystalPulse | number | 0.3 | Slow breathing of the glow (0.12 Hz, ≤15 %) |

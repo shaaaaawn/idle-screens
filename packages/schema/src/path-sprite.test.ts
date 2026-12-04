@@ -135,6 +135,30 @@ describe('polygon.path', () => {
     many.layers[0]!.count = 10;
     expect(validateSpec(many).valid).toBe(true);
   });
+  it('says the scene path total is a lower bound when counting stopped early (X1192)', () => {
+    const ring = (n: number) => `M 0.9 0 ${Array.from({ length: n - 1 }, (_, k) => { const a = ((k + 1) / n) * Math.PI * 2; return `L ${(0.9 * Math.cos(a) * (k % 2 ? 0.5 : 1)).toFixed(4)} ${(0.9 * Math.sin(a) * (k % 2 ? 0.5 : 1)).toFixed(4)}`; }).join(' ')} Z`;
+    const over = spec(ring(400));
+    over.layers[0]!.count = Math.ceil(MAX_SCENE_PATH_POINTS / 400) + 1;
+    const quad = spec('M -0.5 -0.5 L 0.5 -0.5 L 0.6 0.4 L -0.4 0.5 Z').layers[0]!;
+    const msg = (s: { layers: unknown[] }) => validateSpec(s).errors.find((e) => /scene budget/.test(e.message))?.message ?? '';
+    // Over-budget layer last: everything was counted, so the total is exact.
+    const last = { ...over, layers: [quad, over.layers[0]!] };
+    expect(validateSpec(last).valid).toBe(false);
+    expect(msg(last)).toMatch(/path outlines total \d+ points/);
+    // Over-budget layer first: the quad after it was never counted, so say so. Accept/refuse is unchanged.
+    const first = { ...over, layers: [over.layers[0]!, quad] };
+    expect(validateSpec(first).valid).toBe(false);
+    expect(msg(first)).toMatch(/total at least \d+ points \(counting stopped at layers\[0\]/);
+    // Only non-path layers after it: nothing countable was skipped, so the total is exact again.
+    const circle = { count: 3, sprite: { kind: 'circle', radius: [0.01, 0.02], color: '#fff' }, motion: { type: 'drift', speed: [0.01, 0.02] } };
+    const thenCircle = { ...over, layers: [over.layers[0]!, circle] };
+    expect(validateSpec(thenCircle).valid).toBe(false);
+    expect(msg(thenCircle)).toMatch(/path outlines total \d+ points/);
+    // A stroked points polygon after it is countable, so the total is a lower bound — judged without walking its points.
+    const pointsPoly = { count: 1, sprite: { kind: 'polygon', radius: [0.1, 0.1], color: '#fff', points: [[0, -1], [1, 1], [-1, 1]], stroke: { color: '#fff', width: 0.02 } }, motion: { type: 'drift', speed: [0.01, 0.02] } };
+    const thenPoints = { ...over, layers: [over.layers[0]!, pointsPoly] };
+    expect(msg(thenPoints)).toMatch(/total at least \d+ points \(counting stopped at layers\[0\]/);
+  });
 
   it('keeps every subpath as a line for strokes: open unless closed with Z', () => {
     const f = flattenPath('M -0.5 0 L 0.5 0 M -0.5 0.5 L 0 0.8 L 0.5 0.5 Z');
