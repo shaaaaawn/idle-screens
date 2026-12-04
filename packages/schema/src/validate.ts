@@ -365,7 +365,9 @@ const RANGE_WANTED = /^must be a \[min,max\] range/;
 function shapeHint(spec: unknown, path: string, message: string): string {
   if (message.includes(' — got ')) return '';
   const v = valueAtPath(spec, path);
-  if (v === undefined) return '';
+  // A shape message on an absent field means the field is required: "must be a [min,max] range …" alone read as a
+  // wrong value, and S1.1's cold read left out a polygon's `radius` 84 times and a textBlock's `maxWidth` 72 times.
+  if (v === undefined) return RANGE_WANTED.test(message) || scalarWanted(message) ? ` — missing: ${fieldNoun(spec, path)} is required` : '';
   if (RANGE_WANTED.test(message)) {
     if (isNum(v)) {
       const fits = message.includes('within 0..1') ? v >= 0 && v <= 1 : message.includes('>= 0') ? v >= 0 : !message.includes('positive') || v > 0;
@@ -379,16 +381,18 @@ function shapeHint(spec: unknown, path: string, message: string): string {
     }
     return ` — got ${echo(v)}`;
   }
-  if (Array.isArray(v) && scalarWanted(message)) {
-    const segs = path.match(/[^.[\]]+/g) ?? [];
-    const key = segs[segs.length - 1] ?? path;
-    const parentKey = segs[segs.length - 2];
-    const parent = valueAtPath(spec, path.slice(0, path.lastIndexOf('.')));
-    const kind = isObj(parent) && isStr(parent.kind) ? parent.kind : undefined;
-    const noun = kind ? `${/^[aeiou]/i.test(kind) ? 'an' : 'a'} ${kind}'s \`${key}\`` : parentKey && !/^\d+$/.test(parentKey) && parentKey !== 'sprite' ? `\`${parentKey}.${key}\`` : `\`${key}\``;
-    return ` — got ${echo(v)}; ${noun} is one number`;
-  }
+  if (Array.isArray(v) && scalarWanted(message)) return ` — got ${echo(v)}; ${fieldNoun(spec, path)} is one number`;
   return '';
+}
+
+/** How a hint names the field at `path`: "a streak's `width`" under a sprite kind, else "`pulse.amp`" or "`radius`". */
+function fieldNoun(spec: unknown, path: string): string {
+  const segs = path.match(/[^.[\]]+/g) ?? [];
+  const key = segs[segs.length - 1] ?? path;
+  const parentKey = segs[segs.length - 2];
+  const parent = valueAtPath(spec, path.slice(0, path.lastIndexOf('.')));
+  const kind = isObj(parent) && isStr(parent.kind) ? parent.kind : undefined;
+  return kind ? `${/^[aeiou]/i.test(kind) ? 'an' : 'a'} ${kind}'s \`${key}\`` : parentKey && !/^\d+$/.test(parentKey) && parentKey !== 'sprite' ? `\`${parentKey}.${key}\`` : `\`${key}\``;
 }
 
 /**

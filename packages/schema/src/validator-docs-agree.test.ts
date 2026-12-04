@@ -18,6 +18,7 @@ import { lerpSpec } from './steer';
 import { resolveTimelineAt } from './timeline';
 import { MOTION_FIELDS, validateSpec, validateSpecPaths } from './validate';
 import type { SaverSpec, TextNumber } from './types';
+import { LIMITS } from './types';
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 const checkJson = ajv.compile(jsonSchema);
@@ -601,5 +602,33 @@ describe('F162 (X939): a px size in a text font makes layer.size a no-op, and th
     const format = readFileSync(['packages/schema/FORMAT.md', 'FORMAT.md'].map((f) => resolve(process.cwd(), f)).find((f) => existsSync(f))!, 'utf8');
     expect(format).toMatch(/\| `size` \|[^\n]*`font` carries a px size it does not set the glyph size[^\n]*`no-effect`/);
     expect(format).toMatch(/layer's `size` then\s+does not set the glyph size/);
+  });
+});
+
+describe('S1.1 cold read: FORMAT.md\'s layer table states what the validator refuses', () => {
+  // Screen Test S1.1 (2026-12-04): the `blend` row named `source-over` as the default, so models wrote it and were
+  // refused (17 takes); the `clock` row gave `period / rate ≥ 1000` but not the rate cap, so a pendulum wave that kept
+  // the documented rule at rate 8 was refused (6 takes). Both rows now say what the validator does.
+  const format = readFileSync(['packages/schema/FORMAT.md', 'FORMAT.md'].map((f) => resolve(process.cwd(), f)).find((f) => existsSync(f))!, 'utf8');
+  const row = (field: string): string => format.split('\n').find((l) => l.startsWith(`| \`${field}\` |`)) ?? '';
+  const one = (layer: Record<string, unknown>): SaverSpec => scene([{ count: 1, position: { x: 0.5, y: 0.5 }, motion: { type: 'static' },
+    sprite: { kind: 'circle', radius: [0.05, 0.05], color: '#ffffff' }, ...layer }]);
+  const blendError = (blend: string): boolean => validateSpec(structuredClone(one({ blend }))).errors.some((e) => e.path === 'layers[0].blend');
+
+  it('the blend row lists no refused value as its default, and says the default names are refused', () => {
+    for (const named of ['normal', 'source-over']) expect(blendError(named), named).toBe(true);
+    // Split on unescaped pipes: the Type cell's `\|` separators would otherwise shift the Default cell.
+    const defaultCell = row('blend').split(/(?<!\\)\|/)[3]?.trim();
+    expect(defaultCell).toBe('none (normal paint)');
+    expect(defaultCell).not.toMatch(/source-over|normal\b(?! paint)/);
+    expect(row('blend')).toMatch(/`"normal"` and `"source-over"` are not values/);
+  });
+
+  it('the clock row states the validator\'s rate bounds', () => {
+    const rateError = (rate: number): boolean => validateSpec(structuredClone(one({ clock: { rate }, pulse: { amp: 0.2, period: 40000 } }))).errors.some((e) => e.path === 'layers[0].clock.rate');
+    expect(rateError(LIMITS.minClockRate)).toBe(false); expect(rateError(LIMITS.maxClockRate)).toBe(false);
+    expect(rateError(LIMITS.maxClockRate + 1)).toBe(true); expect(rateError(LIMITS.minClockRate / 2)).toBe(true);
+    expect(row('clock')).toContain(`\`rate\` ${LIMITS.minClockRate}..${LIMITS.maxClockRate}`);
+    expect(row('clock')).toMatch(/`rock` share one phase/);
   });
 });
