@@ -602,6 +602,9 @@ final class SlimWallAppStateTests: XCTestCase {
         let sent = Box()
         try serve(transport) { sent.set($0) }
         let app = makeApp(transport)
+        let termsBefore = app.termsAccepted
+        app.termsAccepted = true   // a mix posts: it waits on the terms
+        defer { app.termsAccepted = termsBefore }
         await app.loadGallery()
         XCTAssertNil(app.channels.first { $0.id == "swan-lake" }?.rawSpec, "never shown, so never fetched")
         _ = app.store.setToken("isk_0123456789abcdef0123456789abcdef", for: "mine")

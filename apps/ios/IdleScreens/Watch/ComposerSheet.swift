@@ -47,7 +47,9 @@ struct ComposerSheet: View {
         }
     }
 
-    var body: some View {
+    var body: some View { composer.termsGate() }
+
+    @ViewBuilder private var composer: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
@@ -283,11 +285,14 @@ struct ComposerSheet: View {
                     .background(Color.appSurface, in: RoundedRectangle(cornerRadius: 10))
                     .foregroundStyle(Color.textPrimary)
                 Button("Send") {
+                    // Cleared only once it sent: a terms prompt keeps the draft.
                     let text = overlayText
-                    overlayText = ""
                     busy = true
                     Task {
-                        await attempt(done: nil) { try await app.sendOverlay(text, to: channelId) }
+                        await attempt(done: nil) {
+                            try await app.sendOverlay(text, to: channelId)
+                            if overlayText == text { overlayText = "" }
+                        }
                         busy = false
                     }
                 }

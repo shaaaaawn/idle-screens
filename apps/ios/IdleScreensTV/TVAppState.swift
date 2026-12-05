@@ -59,6 +59,10 @@ final class TVAppState {
 
     enum ChannelSurface { case grid, search }
     var sleeping = false
+    /// The channel id names nothing on the server (a typo, a deleted
+    /// channel). The socket can't say so — its snapshot of a never-written id
+    /// looks like an empty sleeping channel — so `/state` is asked.
+    var channelMissing = false
     var viewers: Int?
     var overlayText: String?
     var currentSpecJSON: JSONValue?
@@ -177,9 +181,13 @@ final class TVAppState {
         self.machine = CapabilityDetector.machine
         self.detectedTier = CapabilityDetector.tier(forMachine: machine)
         self.renderClass = CapabilityDetector.renderClass(forMachine: machine)
+        // An older build let Settings pin Light or Minimal, which turned the
+        // player into stills or a text map; those are now fallbacks only, so
+        // a saved one reads as Automatic.
         self.tierOverride = UserDefaults.standard
             .string(forKey: Self.tierOverrideKey)
             .flatMap(CapabilityTier.init(rawValue:))
+            .flatMap { $0 == .t3 || $0 == .t2 ? $0 : nil }
         if let existing = UserDefaults.standard.string(forKey: Self.deviceIdKey) {
             self.deviceId = existing
         } else {
@@ -313,6 +321,7 @@ final class TVAppState {
         presentingSurface = surface
         selectedChannelId = channelId
         privateGate = nil
+        channelMissing = false
         sleeping = false
         sleepBeganAt = nil
         channelPause = ChannelPause()
@@ -535,6 +544,23 @@ final class TVAppState {
             case .pinned, .held:
                 break   // a phone's push pins and Play/Pause holds; stepping never lands here
             }
+        }
+    }
+
+    /// Ask `/state` whether an empty, asleep channel exists at all.
+    /// Bumped by every probe and every arriving scene, so a probe answer
+    /// that lands after the channel came alive (same id, now written) is
+    /// dropped instead of marking a live channel missing.
+    private var existsProbe = 0
+
+    private func checkChannelExists(_ channelId: String) {
+        existsProbe += 1
+        let probe = existsProbe
+        Task { [weak self] in
+            guard let self,
+                  let state = try? await self.gallery.fetchState(channelId: channelId),
+                  self.selectedChannelId == channelId, self.existsProbe == probe else { return }
+            self.channelMissing = state.exists == false
         }
     }
 
@@ -1043,6 +1069,13 @@ final class TVAppState {
         switch event {
         case .snapshot(let snapshot):
             sleeping = snapshot.sleeping ?? sleeping
+            // JSON `null` arrives as `.null`, not Swift nil.
+            if snapshot.sleeping == true,
+               snapshot.scene == nil || snapshot.scene == .null,
+               snapshot.spec == nil || snapshot.spec == .null,
+               let channelId = selectedChannelId {
+                checkChannelExists(channelId)
+            }
             // A screen that opens asleep mounts at the frozen clock: all its
             // time until the wake is time asleep.
             if !sleeping { sleepBeganAt = nil } else if sleepBeganAt == nil { sleepBeganAt = Date() }
@@ -1282,6 +1315,8 @@ final class TVAppState {
         // the newest live scene on hand, but don't yank the viewer out of the
         // scene they deliberately stepped back to.
         liveScene = (json, fallbackSeed)
+        existsProbe += 1
+        channelMissing = false
         guard timeline == .live else { return }
         render(json, fallbackSeed: fallbackSeed)
     }

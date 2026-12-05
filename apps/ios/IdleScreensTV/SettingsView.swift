@@ -27,7 +27,10 @@ struct SettingsView: View {
                 Section {
                     Picker("Quality", selection: $app.tierOverride) {
                         Text("Automatic").tag(CapabilityTier?.none)
-                        ForEach(CapabilityTier.allCases, id: \.self) { tier in
+                        // Only tiers that draw the scene itself. Light (streamed
+                        // stills) and Minimal (a text map) are fallbacks the
+                        // player drops to on its own, not looks to choose.
+                        ForEach(Self.pickableTiers, id: \.self) { tier in
                             Text(Self.tierLabel(tier)).tag(CapabilityTier?.some(tier))
                         }
                     }
@@ -85,6 +88,15 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    LabeledContent("Email", value: "support@idlescreens.com")
+                    LabeledContent("Web", value: "idlescreens.com/support")
+                } header: {
+                    Text("Help")
+                } footer: {
+                    Text("Questions, or a channel that shouldn't be here? Write to us. A person reads every report.")
+                }
+
                 Section("Diagnostics") {
                     LabeledContent("Hardware", value: app.machine)
                     LabeledContent("Rendering at", value: Self.tierLabel(app.effectiveTier))
@@ -106,6 +118,9 @@ struct SettingsView: View {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(short) (\(build))"
     }
+
+    /// What Settings › Quality offers besides Automatic.
+    static let pickableTiers: [CapabilityTier] = [.t3, .t2]
 
     /// Plain language, not tier codes: "T2 — GPU sprites 30fps" told the
     /// viewer nothing about what they would see.

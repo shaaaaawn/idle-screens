@@ -36,6 +36,8 @@ struct ScreenSaverView: View {
                 // A private channel this TV cannot open. Before this, a
                 // spinner that never ended.
                 PrivateGateView(gate: gate, channelId: app.selectedChannelId ?? "")
+            } else if app.channelMissing {
+                ChannelNotFoundView(channelId: app.selectedChannelId ?? "")
             } else if app.sleeping {
                 // Sleeping is intentional darkness — but say so quietly, or a
                 // sleeping channel is indistinguishable from a broken one.
@@ -487,6 +489,30 @@ struct ScreenSaverView: View {
 private struct CatcherButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
+    }
+}
+
+/// A channel id that names nothing: a typo in Settings, or a channel that was
+/// deleted after the link was made. Said plainly, not as "sleeping".
+private struct ChannelNotFoundView: View {
+    let channelId: String
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "questionmark.square.dashed")
+                .font(.system(size: 56))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("Channel not found")
+                .font(.tvScreenTitle)
+                .foregroundStyle(.white)
+            Text("There's no channel called “\(channelId)”. It may have been deleted. Press Back to pick another.")
+                .font(.tvBody)
+                .foregroundStyle(.white.opacity(0.65))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 900)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("channel-not-found")
     }
 }
 

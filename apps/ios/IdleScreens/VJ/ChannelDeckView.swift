@@ -13,7 +13,9 @@ struct ChannelDeckView: View {
 
     private var isSleeping: Bool { state?.sleeping == true }
 
-    var body: some View {
+    var body: some View { deck.termsGate() }
+
+    @ViewBuilder private var deck: some View {
         List {
             Section("now") {
                 LabeledContent("status", value: isSleeping ? "sleeping" : "live")
@@ -126,9 +128,20 @@ struct ChannelDeckView: View {
                 TextField("flash text to all viewers", text: $overlayText)
                     .autocorrectionDisabled()
                 Button {
+                    // The draft stays until the send lands: a terms prompt or
+                    // a failure must not cost the person their text.
                     let text = overlayText
-                    overlayText = ""
-                    run { try await app.sendOverlay(text, to: credential.channelId) }
+                    isSending = true
+                    Task {
+                        defer { isSending = false }
+                        do {
+                            try await app.sendOverlay(text, to: credential.channelId)
+                            if overlayText == text { overlayText = "" }
+                        } catch where error.isMCPCancellation {
+                        } catch {
+                            actionError = error.mcpDisplayText
+                        }
+                    }
                 } label: {
                     Label("Send overlay", systemImage: "text.bubble")
                 }

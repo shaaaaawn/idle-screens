@@ -6,26 +6,88 @@ final class AppStateTests: XCTestCase {
     private let baseURL = URL(string: "https://example.com")!
     private let suiteName = "IdleScreensTests"
     private var defaults: UserDefaults!
+    /// The terms flag lives in `UserDefaults.standard`; put it back as found.
+    private var termsBefore: Any?
 
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
+        termsBefore = UserDefaults.standard.object(forKey: AppState.termsAcceptedKey)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        UserDefaults.standard.set(termsBefore, forKey: AppState.termsAcceptedKey)
         super.tearDown()
     }
 
     private func makeApp(handler: @escaping @Sendable (URLRequest) throws -> (Data, Int)) -> AppState {
         let transport = MockTransport()
         transport.handler = handler
-        return AppState(
+        let app = AppState(
             mcp: MCPClient(baseURL: baseURL, transport: transport),
             gallery: GalleryClient(baseURL: baseURL, transport: transport),
             store: CredentialStore(userDefaults: defaults)
         )
+        app.termsAccepted = true
+        return app
+    }
+
+    /// App Review 1.2: nothing is posted before the terms are agreed to, and
+    /// the refusal raises the sheet instead of failing silently.
+    func testPostingWaitsForTheTerms() async throws {
+        let app = makeApp { _ in
+            XCTFail("no request may leave before the terms are agreed to")
+            return (Data(), 500)
+        }
+        app.termsAccepted = false
+        defer { app.termsAccepted = true }
+        do {
+            _ = try await app.createChannel(label: "x", tags: [])
+            XCTFail("createChannel must refuse")
+        } catch {
+            XCTAssertEqual(error as? AppState.TermsError, .notAccepted)
+        }
+        XCTAssertTrue(app.termsPromptShown)
+        app.termsPromptShown = false
+        let refusals: [(String, () async throws -> Void)] = [
+            ("sendOverlay", { try await app.sendOverlay("hello", to: "any") }),
+            ("remix", { _ = try await app.remix("any") }),
+            // Screens that call the client directly are held by the same gate.
+            ("publishScene", { try await app.mcp.publishScene(channelId: "c", token: "t", saverId: "warp", seed: 1) }),
+            ("publishSpec", { try await app.mcp.publishSpec(channelId: "c", token: "t", spec: .object([:]), seed: 1) }),
+            ("savePreset", { try await app.mcp.savePreset(channelId: "c", token: "t", name: "p") }),
+            ("recallScene", { try await app.mcp.recallScene(channelId: "c", token: "t", sceneId: 1) }),
+            ("wakeChannel", { try await app.mcp.wakeChannel(channelId: "c", token: "t") }),
+        ]
+        for (name, call) in refusals {
+            app.termsPromptShown = false
+            do {
+                try await call()
+                XCTFail("\(name) must refuse")
+            } catch {
+                XCTAssertEqual(error as? AppState.TermsError, .notAccepted, name)
+            }
+            XCTAssertTrue(app.termsPromptShown, name)
+        }
+    }
+
+    /// Taking something down never waits on the terms.
+    func testRemovalsSkipTheTermsGate() {
+        for tool in ["sleepChannel", "deleteChannel", "createToken", "revokeToken", "submitFeedback"] {
+            XCTAssertFalse(MCPClient.posts(tool), tool)
+        }
+        for tool in ["publishScene", "showOverlay", "savePreset", "recallScene", "wakeChannel", "someNewTool"] {
+            XCTAssertTrue(MCPClient.posts(tool), tool)
+        }
+    }
+
+    func testChannelStateReadsExists() throws {
+        let missing = try JSONDecoder().decode(ChannelState.self, from: Data(#"{"exists":false,"sleeping":true}"#.utf8))
+        XCTAssertEqual(missing.exists, false)
+        let real = try JSONDecoder().decode(ChannelState.self, from: Data(#"{"sleeping":false}"#.utf8))
+        XCTAssertNil(real.exists, "older servers omit it; absent is not 'missing'")
     }
 
     func testCreateChannelStoresCredentialAndToken() async throws {
