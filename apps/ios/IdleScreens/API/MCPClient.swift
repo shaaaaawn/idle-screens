@@ -176,10 +176,11 @@ actor MCPClient {
 
     static func isMutating(_ tool: String) -> Bool { !readOnlyTools.contains(tool) }
 
-    /// Writes that only take something down, or report it: they never put
-    /// anything in front of viewers, so they never wait on the terms.
+    /// Writes that take something down, report it, or manage keys (pairing a
+    /// screen mints one): they never put anything in front of viewers, so
+    /// they never wait on the terms.
     static let removalTools: Set<String> = [
-        "sleepChannel", "deleteChannel", "revokeToken", "rotateToken",
+        "sleepChannel", "deleteChannel", "createToken", "revokeToken", "rotateToken",
         "submitFeedback", "upvoteFeedback", "cancelSchedule", "cancelExport",
     ]
 

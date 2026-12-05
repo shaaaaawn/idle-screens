@@ -75,7 +75,7 @@ final class AppStateTests: XCTestCase {
 
     /// Taking something down never waits on the terms.
     func testRemovalsSkipTheTermsGate() {
-        for tool in ["sleepChannel", "deleteChannel", "revokeToken", "submitFeedback"] {
+        for tool in ["sleepChannel", "deleteChannel", "createToken", "revokeToken", "submitFeedback"] {
             XCTAssertFalse(MCPClient.posts(tool), tool)
         }
         for tool in ["publishScene", "showOverlay", "savePreset", "recallScene", "wakeChannel", "someNewTool"] {
