@@ -14,7 +14,9 @@
  *             author set, plus the room and the camera, which every scene has
  *   palette   the colours on screen: the author's, else the room's own
  *   timed     choreographed changes the track plays after mount
- *   problems  params set but doing nothing (validateMetaquariumParams)
+ *   problems  params set but doing nothing (validateMetaquariumParams), and
+ *             `clamped:` reports for numbers outside their range, in the
+ *             params and in keyed track values (metaquariumRangeProblems)
  *
  * Zero-dep and exported through `./manifest`, like the guide. It describes
  * only what the params say; behaviour a breed has on its own (a blowfish's

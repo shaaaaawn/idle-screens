@@ -1217,6 +1217,11 @@ describe('F160 residue: low-contrast-layer is judged at the layer\'s most visibl
     const pick = (spec: SaverSpec): string[] => codes(spec).filter((c) => c === 'sparse-scene' || c === 'text-legibility').sort();
     expect(pick(withCaption(false))).toContain('text-legibility');
     expect(pick(withCaption(true))).toEqual(pick(withCaption(false)));
+    // sparse-scene on its own: two specks and nothing else are sparse, keyed or not
+    // (the caption above covers enough of the frame to keep that scene out of it).
+    const specks = (keyed: boolean): SaverSpec => ({ ...withCaption(keyed), layers: [withCaption(keyed).layers[0]!] });
+    expect(codes(specks(false))).toContain('sparse-scene');
+    expect(codes(specks(true))).toContain('sparse-scene');
   });
 
   it('control: unkeyed background-coloured dots still warn', () => {
