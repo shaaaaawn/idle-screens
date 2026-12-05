@@ -134,3 +134,17 @@ describe('a choreography in the anatomy', () => {
     expect(JSON.stringify(a.sections)).toMatch(/a starfish choreography at 120 bpm/);
   });
 });
+
+describe('clamped keyed values (F171)', () => {
+  it('a keyed out-of-range number is reported with its time, not only a t = 0 one', () => {
+    const { params, timed } = metaquariumParamsFromTrack([
+      { t: 0, path: 'cameraAzimuth', value: 20 },
+      { t: 8000, path: 'cameraAzimuth', value: -14 },
+    ]);
+    expect(params).toEqual({ cameraAzimuth: 20 });
+    const a = describeMetaquarium(params, timed);
+    expect(a.problems).toEqual([{ path: 'cameraAzimuth', message: "clamped: -14 (keyed at 8s) is outside cameraAzimuth's range 0..360, so the tank uses 0" }]);
+    // In range at every time: nothing to say.
+    expect(describeMetaquarium(params, [{ atMs: 8000, path: 'cameraAzimuth', value: 90 }]).problems).toEqual([]);
+  });
+});

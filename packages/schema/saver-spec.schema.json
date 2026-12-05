@@ -1214,9 +1214,8 @@
             },
             "text": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 2000,
-              "description": "The text to render. Explicit \\n forces a line break."
+              "description": "The text to render. Explicit \\n forces a line break; lines wrap only at ASCII whitespace, so a no-break space (U+00A0) holds its words together. \"\" is legal and draws nothing."
             },
             "maxWidth": {
               "type": "number",

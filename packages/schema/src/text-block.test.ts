@@ -71,8 +71,9 @@ describe('textBlock validation', () => {
     expect(result.errors.length).toBe(0);
   });
 
-  it('rejects empty text', () => {
-    const result = validateSpec(textBlockSpec({ text: '' }));
+  it('accepts empty text (F148) and rejects a non-string', () => {
+    expect(validateSpec(textBlockSpec({ text: '' })).valid).toBe(true);
+    const result = validateSpec(textBlockSpec({ text: null }));
     expect(result.valid).toBe(false);
     expect(result.errors.some((e) => e.path.includes('text'))).toBe(true);
   });
@@ -634,5 +635,71 @@ describe('monospace metrics class (textBlock.font)', () => {
     };
     expect(cols(textBlockSpec({ text: 'iiii iiii', maxWidth: 1, font: 'monospace', fontSize: 0.08 })))
       .toBeGreaterThan(cols(textBlockSpec({ text: 'iiii iiii', maxWidth: 1, fontSize: 0.08 })));
+  });
+});
+
+// F148 (X732): an empty textBlock is legal and draws nothing, as `strings: [""]`
+// already was on a `text` sprite — the blank a keyed caption swaps to.
+describe('textBlock text: "" (F148)', () => {
+  const blankKeyed = (): SaverSpec => ({
+    ...textBlockSpec({ text: 'First line', role: 'read' }),
+    layers: [{ ...textBlockSpec().layers[0]!, key: 'cap', sprite: { kind: 'textBlock', text: 'First line', maxWidth: 0.5, fontSize: 0.04, color: '#e6e8ef', role: 'read' } }],
+    timeline: { keys: [{ t: 2000, path: 'cap.sprite.text', value: '' }, { t: 4000, path: 'cap.sprite.text', value: 'Second line' }] },
+  } as unknown as SaverSpec);
+
+  it('validates, as a sprite value and as a keyed timeline value', () => {
+    expect(validateSpec(textBlockSpec({ text: '' })).errors).toEqual([]);
+    expect(validateSpec(blankKeyed()).errors).toEqual([]);
+    expect(validateSpec(textBlockSpec({ text: 42 })).errors.map((e) => e.path)).toContain('layers[0].sprite.text');
+  });
+
+  it('breaks to one empty line and perceives as nothing, without throwing', () => {
+    expect(breakTextBlock('', 10)).toEqual([{ text: '', widthEm: 0 }]);
+    for (const extra of [{}, { role: 'read' }, { anchor: 'center' }, { reveal: { progress: 0.5, mode: 'word' } }, { number: { value: 3 } }]) {
+      const spec = textBlockSpec({ text: '', ...extra });
+      expect(validateSpec(spec).errors, JSON.stringify(extra)).toEqual([]);
+      const p = perceiveScene(spec);
+      // A counter paints its number whatever `text` says; anything else is blank.
+      if ('number' in extra) expect(p.coverage).toBeGreaterThan(0);
+      else expect(p.coverage, JSON.stringify(extra)).toBe(0);
+      const codes = adviseSpec(spec).map((w) => w.code);
+      // Nothing is drawn, so there is no text to be illegible or cropped.
+      expect(codes).not.toContain('text-legibility');
+      expect(codes).not.toContain('text-safe-area');
+      expect(codes).not.toContain('text-off-screen');
+    }
+  });
+
+  it('a blank keyed between two lines advises without throwing at every instant', () => {
+    for (const t of [undefined, 1000, 3000, 5000]) expect(() => adviseSpec(blankKeyed(), undefined, { t })).not.toThrow();
+  });
+});
+
+// F148 (X781): lines wrap at ASCII whitespace only. `\s` also matched U+00A0,
+// so a no-break space collapsed into an ordinary one and broke.
+describe('no-break space (F148)', () => {
+  it('holds its words together on one line and keeps the NBSP', () => {
+    const lines = breakTextBlock('a 10 km', 2.5);
+    expect(lines.map((l) => l.text)).toEqual(['a', '10 km']);
+  });
+
+  it('advances like a space', () => {
+    expect(textWidthEm('a b')).toBeCloseTo(textWidthEm('a b'), 10);
+  });
+
+  it('every ASCII whitespace still breaks; other Unicode spaces do not', () => {
+    expect(breakTextBlock('a\tb\rc\fd\ve', 0).map((l) => l.text)).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(breakTextBlock('漢　字', 0)).toHaveLength(1);
+  });
+
+  it('the caption word count reads an NBSP pair as one word', () => {
+    // Five words with no NBSP is a caption (safe-area judges it); joined by
+    // NBSPs into fewer wrap units it is not.
+    const spaced = textBlockSpec({ text: 'one two three four five', maxWidth: 1.5, fontSize: 0.03 });
+    spaced.layers[0]!.position = { x: 0.01, y: 0.01 };
+    const joined = textBlockSpec({ text: 'one two three four five', maxWidth: 1.5, fontSize: 0.03 });
+    joined.layers[0]!.position = { x: 0.01, y: 0.01 };
+    expect(adviseSpec(spaced).map((w) => w.code)).toContain('text-safe-area');
+    expect(adviseSpec(joined).map((w) => w.code)).not.toContain('text-safe-area');
   });
 });

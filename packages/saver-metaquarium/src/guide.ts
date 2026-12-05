@@ -17,6 +17,7 @@
  */
 
 import { parsePropMix } from './crystals';
+import { METAQUARIUM_PARAMS } from './manifest';
 import { parseFloraMix, parseFloraPalette } from './flora-mix';
 import { parseGeodeMineral, parseGeodeMix } from './geode-mix';
 import { expandFishMixSlots, parseFishMix } from './ipfs';
@@ -399,7 +400,41 @@ export function validateMetaquariumParams(params: Readonly<Record<string, unknow
     if (c.steps && !walks) out.push({ path: 'floorCover', also: ['paths'], message: 'stepping stones go down the paths: set paths > 0' });
     if (c.mosaic && !walks && !(homes > 0) && (params.fountain ?? 'none') === 'none') out.push({ path: 'floorCover', also: ['fountain', 'paths', 'geodeHomes'], message: 'a mosaic tiles the square: set a fountain, paths or geodeHomes' });
   }
+  out.push(...rangeProblems(params));
   out.push(...dependencyProblems(params));
+  return out;
+}
+
+/**
+ * Numbers outside their declared range: the tank clamps them (`coerceNum`) —
+ * it never wraps — so `cameraAzimuth: -14` draws 0 and said nothing (F171,
+ * X1085). Read the way `coerceNum` reads: a finite number or numeric string
+ * counts; anything else falls back to the default and is not this check's.
+ */
+function rangeProblems(params: Readonly<Record<string, unknown>>): ParamProblem[] {
+  return metaquariumRangeProblems(Object.entries(params).map(([path, value]) => ({ path, value })));
+}
+
+/**
+ * The clamp check over any list of values — a scene's params, or the keyed
+ * changes a track plays after mount (`metaquariumParamsFromTrack`'s `timed`,
+ * whose `atMs` the message names: the tank clamps those too).
+ */
+export function metaquariumRangeProblems(entries: ReadonlyArray<{ path: string; value: unknown; atMs?: number }>): ParamProblem[] {
+  const out: ParamProblem[] = [];
+  const space: Readonly<Record<string, { type: string; min?: number; max?: number }>> = METAQUARIUM_PARAMS;
+  for (const { path, value: v, atMs } of entries) {
+    const def = Object.hasOwn(space, path) ? space[path] : undefined;
+    if (!def || def.type !== 'number') continue;
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
+    if (!Number.isFinite(n)) continue;
+    const { min, max } = def;
+    const to = min !== undefined && n < min ? min : max !== undefined && n > max ? max : undefined;
+    if (to === undefined) continue;
+    const range = `${min ?? '−∞'}..${max ?? '∞'}`;
+    const when = atMs !== undefined && atMs > 0 ? ` (keyed at ${atMs / 1000}s)` : '';
+    out.push({ path, message: `clamped: ${n}${when} is outside ${path}'s range ${range}, so the tank uses ${to}` });
+  }
   return out;
 }
 

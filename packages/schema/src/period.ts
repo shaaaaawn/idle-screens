@@ -17,7 +17,7 @@
 import type { LayerSpec, SaverSpec, SpriteSpec } from './types';
 import { FIELD_BUCKET_MS } from './field';
 import { DEFAULT_POLYGON_SIDES, drawSpan, isPathPolygon, pathParts } from './shapes';
-import { spriteVariants } from './simulate';
+import { isCountScaled, spriteVariants } from './simulate';
 import { withoutTimeline } from './timeline';
 
 /** Periods that share no cycle shorter than this are reported as aperiodic. */
@@ -111,9 +111,11 @@ export function scenePeriod(spec: SaverSpec, skip?: ReadonlySet<PeriodKind>): Sc
     // `stagger` shifts entity i's enter by i × stagger, so even an instant
     // enter at 0 builds the layer up once when it draws more than one entity.
     // The drawn count is round(count × countScale), which depends on the
-    // viewport (a `count: 1` layer draws several at 4K, `count: 2` draws one
-    // small), and this period is viewport-independent, so any stagger counts.
-    const staggered = (life?.stagger ?? 0) > 0;
+    // viewport (a scattered `count: 1` layer draws several at 4K, `count: 2`
+    // draws one small), and this period is viewport-independent, so any
+    // stagger counts — unless the layer always draws exactly one entity (a
+    // `count: 1` layer that density scaling leaves alone, `isCountScaled`).
+    const staggered = (life?.stagger ?? 0) > 0 && (layer.count > 1 || isCountScaled(layer));
     if (life && (life.exit !== undefined || (life.enter !== undefined && ((life.enter ?? 0) > 0 || (life.fade ?? 1000) > 0 || staggered)))) reasons.push(`${at} life builds in or out once`);
     if (layer.pulse && layer.pulse.amp !== 0) add(`${at} pulse`, layer.pulse.period / rate, 'pulse');
     if (layer.grow) add(`${at} grow`, layer.grow.period / rate, 'grow');

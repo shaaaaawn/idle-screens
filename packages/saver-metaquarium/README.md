@@ -272,7 +272,7 @@ a.summary;  // '3 octopuses, a starfish, a crab and 4 baby fish in the reef; slo
 a.cast;     // [{ slots: [0, 2], count: 3, breed: 'octopus', label: 'octopuses', motion: 'floor', … }, …]
 a.sections; // [{ name: 'Room', items: ['Reef', 'dunes floor', 'water overhead'] }, { name: 'Camera', … }, …]
 a.palette;  // the author's colours, else the room's own
-a.problems; // params set but doing nothing (validateMetaquariumParams)
+a.problems; // params set but doing nothing, and `clamped:` out-of-range numbers (params and keyed values)
 ```
 
 It reports only what the params say, and only what the author set (plus the room and camera, which every scene has).

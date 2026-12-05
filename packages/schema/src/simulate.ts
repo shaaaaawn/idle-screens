@@ -192,6 +192,22 @@ function weightedIndex(u: number, weights: number[]): number {
   return weights.length - 1;
 }
 
+/**
+ * Whether density scaling (`countScale`) applies to this layer's count. A grid
+ * (an exact lattice), a fixed-phase path (choreography) and a positioned
+ * singleton keep their declared count on every screen. The singleton (F169,
+ * X1189): `position` puts every copy of a `count: 1` layer on the same point,
+ * so at 4K a scaled count stacked two identical entities — twice the additive
+ * glow the author previewed at 1080p — and the extra draws shifted the seeded
+ * stream of every later layer.
+ */
+export function isCountScaled(layer: LayerSpec): boolean {
+  if (layer.layout !== undefined) return false;
+  if (layer.motion.type === 'path' && layer.motion.phase !== undefined) return false;
+  if (layer.position !== undefined && layer.count === 1) return false;
+  return true;
+}
+
 /** Deterministically place a layer's entities using the seeded RNG (never Math.random).
  *  `scale` multiplies every dimensional draw (default 1). Used for viewport units.
  *  `countScale` multiplies entity count for density-aware scaling (default 1). */
@@ -209,8 +225,7 @@ export function buildEntities(layer: LayerSpec, rng: Rng, w: number, h: number, 
   // choreography (entity i at phase + i/count), and a scaled count would add
   // a phantom dancer on a 4K wall or drop one on a phone. Productions used
   // to buy this exemption by declaring a one-cell grid on every dancer.
-  const fixedPhase = layer.motion.type === 'path' && layer.motion.phase !== undefined;
-  const effectiveCount = countScale === 1 || layer.layout !== undefined || fixedPhase
+  const effectiveCount = countScale === 1 || !isCountScaled(layer)
     ? layer.count
     : Math.max(1, Math.min(
         Math.round(layer.count * countScale),
@@ -1111,7 +1126,8 @@ export function isFullWidth(cp: number): boolean {
  */
 function charWidthEm(ch: string, metrics: TextMetricsClass = 'proportional'): number {
   if (metrics === 'mono') return MONO_ADVANCE_EM;
-  if (ch === ' ' || ch === '\t') return 0.3;
+  // A no-break space is a space that does not wrap: same advance (F148).
+  if (ch === ' ' || ch === '\t' || ch === '\u00a0') return 0.3;
   if (CHAR_NARROW.has(ch)) return 0.35;
   if (CHAR_WIDE.has(ch)) return 0.72;
   return 0.55;
@@ -1154,8 +1170,22 @@ export interface TextBlockLine {
 }
 
 /**
+ * Where text wraps: runs of ASCII whitespace (space, tab, LF, CR, FF, VT)
+ * only. `\s` also matches U+00A0 and the other Unicode spaces, so a no-break
+ * space collapsed to an ordinary one and broke (F148, X781). Every splitter of
+ * displayed text (line breaking, word counts) uses this one pattern.
+ */
+export const TEXT_BREAK_RE = /[ \t\n\r\f\v]+/;
+
+/** The words of `text` as the wrapper sees them: split at `TEXT_BREAK_RE`, empties dropped. */
+export function textWords(text: string): string[] {
+  return text.split(TEXT_BREAK_RE).filter((w) => w.length > 0);
+}
+
+/**
  * Break `text` into lines that fit within `maxWidthEm` em-widths. Splits on
- * whitespace; a single word wider than the limit gets its own line unbroken.
+ * ASCII whitespace (`TEXT_BREAK_RE`; a no-break space holds its words
+ * together); a single word wider than the limit gets its own line unbroken.
  * Explicit `\n` always forces a break. Pure, deterministic, no canvas needed.
  */
 export function breakTextBlock(text: string, maxWidthEm: number, metrics: TextMetricsClass = 'proportional'): TextBlockLine[] {
@@ -1167,7 +1197,7 @@ export function breakTextBlock(text: string, maxWidthEm: number, metrics: TextMe
       lines.push({ text: '', widthEm: 0 });
       continue;
     }
-    const words = para.split(/\s+/).filter((w) => w.length > 0);
+    const words = textWords(para);
     if (words.length === 0) {
       lines.push({ text: '', widthEm: 0 });
       continue;

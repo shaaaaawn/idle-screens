@@ -3,7 +3,7 @@ import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
 import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
-import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, WARP_MAX_SCALE, type Entity } from './simulate';
+import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
 import { groupOf, mapBox, paintMap, paintOpacity, paintSize } from './paint';
@@ -132,6 +132,8 @@ export function adviseSpec(
   const { scale, countScale } = entityScales(spec, w, h);
   const rng = createRng(opts.seed ?? spec.seed ?? 42);
   const allEntities = spec.layers.map((l) => buildEntities(l, rng, w, h, scale, countScale));
+  // Entities per scene structure, for the F160 settle instants (built on demand).
+  const settleBuilt = new Map<string, Entity[][]>([[structuralSignature(spec), allEntities]]);
 
   // Do overlapping layers actually merge? Computed once from the entities we
   // already built; the advisory below fires only on the case where the author
@@ -255,36 +257,68 @@ export function adviseSpec(
     // above only measures radius × alpha, so a full-strength layer in a
     // background-matched colour passes every other check in this file.
     if (entities.length > 0 && layer.sprite.kind !== 'emoji') {
-      // Judge against the plate the layer actually sits on: a gradient is
-      // sampled across the layer's vertical extent (its region window, or its
-      // pinned position), not averaged over a sky the layer never touches. A
-      // layer is visible if it separates ANYWHERE in that extent (F19).
-      const [y0, y1] = layer.position ? [layer.position.y, layer.position.y] : (layer.region?.y ?? [0, 1]);
-      const plates = [y0, (y0 + y1) / 2, y1].map((y) => {
-        const rgb = backgroundRgbAt(spec, y * h, h, scale, undefined, undefined, opts.backgroundSeed ?? opts.seed, opts.t ?? COHESION_T);
-        return { rgb, luma: 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b };
-      });
-      // A palette layer is visible if ANY of its colours separates — flag only
-      // when every colour it can paint with disappears into the plate.
-      // A path drawing is judged by the colours its parts paint (X608); an
-      // entity whose every part is invisible paints nothing to judge.
-      const seps = entities.map((e) => {
-        const inks = spriteInks(layer, e);
-        if (inks === null || inks.length === 0) return Infinity;
-        return Math.max(...inks.map((hex) => {
-          const ink = { rgb: hexRgb(hex), luma: hexLuma(hex) };
-          const sep = Math.max(...plates.map((bg) => colourSeparation(layer, ink, bg)));
-          if (sep >= LOW_CONTRAST_FLOOR || layer.blend === 'lighter' || layer.blend === 'screen') return sep;
-          // Close to the page colour — but the page may not be what is behind
-          // it. A dark key plate on an opaque yellow panel is judged against the
-          // panel, which is what the eye (and perception's dominance) sees (X388).
-          const at = positionAt(e, 0, w, h);
-          const under = groundUnder(spec, allEntities, li, hidden, at, w, h);
-          const framed = holeFrame(spec, allEntities, li, hidden, at, w, h);
-          return Math.max(under ? colourSeparation(layer, ink, under) : sep, framed ? colourSeparation(layer, ink, framed) : sep);
-        }));
-      });
-      const best = Math.max(...seps);
+      // The best separation any of this layer's inks reaches in scene `at`
+      // (its layers, its built entities, its background at time `t`).
+      const bestSeparation = (at: SaverSpec, built: Entity[][], t: number, inkOverride?: string): number => {
+        const lay = at.layers[li]!;
+        // Judge against the plate the layer actually sits on: a gradient is
+        // sampled across the layer's vertical extent (its region window, or its
+        // pinned position), not averaged over a sky the layer never touches. A
+        // layer is visible if it separates ANYWHERE in that extent (F19).
+        const [y0, y1] = lay.position ? [lay.position.y, lay.position.y] : (lay.region?.y ?? [0, 1]);
+        const plates = [y0, (y0 + y1) / 2, y1].map((y) => {
+          const rgb = backgroundRgbAt(at, y * h, h, scale, undefined, undefined, opts.backgroundSeed ?? opts.seed, t);
+          return { rgb, luma: 0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b };
+        });
+        // A palette layer is visible if ANY of its colours separates — flag only
+        // when every colour it can paint with disappears into the plate.
+        // A path drawing is judged by the colours its parts paint (X608); an
+        // entity whose every part is invisible paints nothing to judge.
+        const seps = (built[li] ?? []).map((e) => {
+          const own = spriteInks(lay, e);
+          const inks = inkOverride !== undefined && own !== null && own.length === 1 ? [inkOverride] : own;
+          if (inks === null || inks.length === 0) return Infinity;
+          return Math.max(...inks.map((hex) => {
+            const ink = { rgb: hexRgb(hex), luma: hexLuma(hex) };
+            const sep = Math.max(...plates.map((bg) => colourSeparation(lay, ink, bg)));
+            if (sep >= LOW_CONTRAST_FLOOR || lay.blend === 'lighter' || lay.blend === 'screen') return sep;
+            // Close to the page colour — but the page may not be what is behind
+            // it. A dark key plate on an opaque yellow panel is judged against the
+            // panel, which is what the eye (and perception's dominance) sees (X388).
+            const pos = positionAt(e, 0, w, h);
+            const under = groundUnder(at, built, li, hidden, pos, w, h);
+            const framed = holeFrame(at, built, li, hidden, pos, w, h);
+            return Math.max(under ? colourSeparation(lay, ink, under) : sep, framed ? colourSeparation(lay, ink, framed) : sep);
+          }));
+        });
+        // No entity at all paints nothing: never visible.
+        return seps.length === 0 ? -Infinity : Math.max(...seps);
+      };
+      let best = bestSeparation(spec, allEntities, opts.t ?? COHESION_T);
+      // F160 (X969), as the caption checks above: no `t` was asked for and a
+      // key changes this layer's colour or opacity — it reads as background
+      // only if it does in every keyed colour and at every instant its own
+      // keys settle (the whole scene resolved there). Only ever silences.
+      if (best < LOW_CONTRAST_FLOOR) {
+        const p = peak();
+        if (p?.lifted.has(li)) {
+          const visible = (p.colours.get(li) ?? []).some((hex) => bestSeparation(spec, allEntities, COHESION_T, hex) >= LOW_CONTRAST_FLOOR)
+            || p.settleTimes(li).some((t) => {
+              const at = resolveTimelineAt(authored, t, true);
+              if (!at.layers[li]) return false;
+              const sc = entityScales(at, w, h);
+              const sig = structuralSignature(at);
+              let built = settleBuilt.get(sig);
+              if (!built) {
+                const rngAt = createRng(opts.seed ?? spec.seed ?? 42);
+                built = at.layers.map((l) => buildEntities(l, rngAt, w, h, sc.scale, sc.countScale));
+                settleBuilt.set(sig, built);
+              }
+              return bestSeparation(at, built, t) >= LOW_CONTRAST_FLOOR;
+            });
+          if (visible) best = Infinity;
+        }
+      }
       if (best < LOW_CONTRAST_FLOOR) {
         const additive = layer.blend === 'lighter' || layer.blend === 'screen';
         warnings.push({
@@ -774,8 +808,6 @@ export function adviseSpec(
   // for legibility, so the atmospheric text the examples paint at 2–3:1 stays
   // silent. (Safe area also judges long undeclared text, below.)
   const readFlagged = new Set<number>();
-  // Entities per scene structure, for the F160 settle instants (built on demand).
-  const settleBuilt = new Map<string, Entity[][]>([[structuralSignature(spec), allEntities]]);
   for (const b of textBoxes) {
     if (readFlagged.has(b.li)) continue;
     const layer = spec.layers[b.li]!;
@@ -906,8 +938,8 @@ export function adviseSpec(
     // A textBlock is judged by its rendered (wrapped, `\n`-split) lines, not its source string.
     const wordsPerLine = (str: string): number =>
       s.kind === 'textBlock'
-        ? Math.max(0, ...breakTextBlock(str, (s.maxWidth * scale) / (s.fontSize * scale), textMetricsClassFor(s.font)).map((l) => l.text.trim().split(/\s+/).filter(Boolean).length))
-        : str.trim().split(/\s+/).filter(Boolean).length;
+        ? Math.max(0, ...breakTextBlock(str, (s.maxWidth * scale) / (s.fontSize * scale), textMetricsClassFor(s.font)).map((l) => textWords(l.text).length))
+        : textWords(str).length;
     const long = textBoxes.filter((x) => x.li === b.li && wordsPerLine(x.str) >= CAPTION_MIN_WORDS);
     const warn = safeAreaWarning(b.li, b.label, 'caption', long, w, h, asFraction);
     if (warn) warnings.push(warn);
@@ -1623,7 +1655,7 @@ interface PeakVisibility {
   spec: SaverSpec;
   /** Layers whose visibility the peak changes. */
   lifted: Set<number>;
-  /** A text layer's keyed colours, the instant's own first. */
+  /** A layer's keyed `sprite.color` values, the instant's own first. */
   colours: Map<number, string[]>;
   /**
    * Scene times at which one of layer `li`'s own visibility keys (its paint
@@ -1701,10 +1733,13 @@ function peakVisibility(authored: SaverSpec, resolved: SaverSpec, until?: number
       } as LayerSpec;
       lifted.add(li);
     }
-    if (s.kind === 'text' || s.kind === 'textBlock') {
+    // A keyed colour, on any sprite that has one: text is judged for
+    // legibility in each, every other kind for `low-contrast-layer`.
+    if ('color' in s || s.kind === 'text' || s.kind === 'textBlock') {
       const vs = valuesOf(`layers.${li}.sprite.color`);
-      if (vs) {
-        const hexes = [...new Set([s.color ?? '#e6e8ef', ...vs.filter((v): v is string => typeof v === 'string')])];
+      const own = 'color' in s && typeof s.color === 'string' ? s.color : (s.kind === 'text' || s.kind === 'textBlock' ? '#e6e8ef' : undefined);
+      if (vs && own !== undefined) {
+        const hexes = [...new Set([own, ...vs.filter((v): v is string => typeof v === 'string')])];
         if (hexes.length > 1) {
           colours.set(li, hexes);
           lifted.add(li);

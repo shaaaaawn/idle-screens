@@ -1169,6 +1169,68 @@ describe('F160 (X969): with no `t`, keyed visibility is judged at its peak, not 
   });
 });
 
+describe('F160 residue: low-contrast-layer is judged at the layer\'s most visible colour without a `t`', () => {
+  // 40 light dots on navy whose colour is keyed to the navy itself at 3 s:
+  // at the default 5 s instant they read as background, but they are plainly
+  // visible for the first three seconds.
+  const dots = (keys: unknown[] = [{ t: 3000, path: 'dots.sprite.color', value: '#0b101f', dur: 1000 }], loop = false): SaverSpec => ({
+    schemaVersion: 1, id: 'f160-dots', label: 'F160 dots',
+    background: { type: 'solid', color: '#0a0f1e' },
+    layers: [{ key: 'dots', count: 40, sprite: { kind: 'circle', radius: [0.004, 0.01], color: '#f4f1e8' }, motion: { type: 'drift', speed: [0.01, 0.02] } }],
+    ...(keys.length ? { timeline: { ...(loop ? { loop: true, duration: 8000 } : {}), keys } } : {}),
+  } as unknown as SaverSpec);
+  const codes = (spec: SaverSpec, opts?: { t?: number }): string[] => adviseSpec(spec, { width: 1920, height: 1080 }, opts).map((w) => w.code);
+
+  it('does not warn with no t', () => {
+    expect(codes(dots())).not.toContain('low-contrast-layer');
+  });
+
+  it('an explicit t is still judged at exactly that instant', () => {
+    expect(codes(dots(), { t: 5000 })).toContain('low-contrast-layer');
+    expect(codes(dots(), { t: 1000 })).not.toContain('low-contrast-layer');
+  });
+
+  it('a looping timeline lifts the same way (the keyed colours are judged)', () => {
+    const keys = [{ t: 1000, path: 'dots.sprite.color', value: '#f4f1e8', dur: 500 }, { t: 3000, path: 'dots.sprite.color', value: '#0b101f', dur: 1000 }];
+    expect(codes(dots(keys, true))).not.toContain('low-contrast-layer');
+  });
+
+  it('control: a colour that matches the background at every key still warns', () => {
+    const spec = dots([{ t: 3000, path: 'dots.sprite.color', value: '#0c111f', dur: 1000 }]);
+    (spec.layers[0]!.sprite as { color: string }).color = '#0b101f';
+    expect(codes(spec)).toContain('low-contrast-layer');
+  });
+
+  it('a keyed circle colour leaves sparse-scene and text-legibility as they were', () => {
+    // peakVisibility now records a keyed colour on any sprite; the other peak
+    // consumers must not read that as a lift of their own layers.
+    const withCaption = (keyed: boolean): SaverSpec => ({
+      schemaVersion: 1, id: 'f160-mix', label: 'F160 mix',
+      background: { type: 'solid', color: '#0a0f1e' },
+      layers: [
+        { key: 'dots', count: 2, sprite: { kind: 'circle', radius: [0.0005, 0.0005], color: '#f4f1e8' }, motion: { type: 'static' } },
+        { key: 'cap', count: 1, position: { x: 0.3, y: 0.5 }, motion: { type: 'static' },
+          sprite: { kind: 'textBlock', text: 'Dim words', maxWidth: 0.5, fontSize: 0.04, color: '#141a2c', role: 'read' } },
+      ],
+      ...(keyed ? { timeline: { keys: [{ t: 3000, path: 'dots.sprite.color', value: '#0b101f', dur: 1000 }] } } : {}),
+    } as unknown as SaverSpec);
+    const pick = (spec: SaverSpec): string[] => codes(spec).filter((c) => c === 'sparse-scene' || c === 'text-legibility').sort();
+    expect(pick(withCaption(false))).toContain('text-legibility');
+    expect(pick(withCaption(true))).toEqual(pick(withCaption(false)));
+    // sparse-scene on its own: two specks and nothing else are sparse, keyed or not
+    // (the caption above covers enough of the frame to keep that scene out of it).
+    const specks = (keyed: boolean): SaverSpec => ({ ...withCaption(keyed), layers: [withCaption(keyed).layers[0]!] });
+    expect(codes(specks(false))).toContain('sparse-scene');
+    expect(codes(specks(true))).toContain('sparse-scene');
+  });
+
+  it('control: unkeyed background-coloured dots still warn', () => {
+    const spec = dots([]);
+    (spec.layers[0]!.sprite as { color: string }).color = '#0b101f';
+    expect(codes(spec)).toContain('low-contrast-layer');
+  });
+});
+
 describe('adviseSpec — text-safe-area on long undeclared text', () => {
   const line = (str: string, y: number, role?: 'atmosphere' | 'read'): SaverSpec => ({
     ...base,

@@ -1300,8 +1300,16 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
           err(`${path}.layout.jitter`, 'must be a number 0..1 or { x?, y? }');
         }
       }
-      if (layer.position !== undefined) {
-        warn(`${path}.layout`, 'layout-with-position', 'position overrides layout for the single entity — layout has no effect');
+      // With count > 1 a grid position is already an error above ("position
+      // requires count: 1"), and there the grid is what keeps the count fixed,
+      // so this advice is only for the singleton.
+      if (layer.position !== undefined && layer.count === 1) {
+        // Before F169 (X1189) a grid here did do something: it was the only way
+        // to stop density scaling stacking copies of a positioned singleton at
+        // 4K. A positioned `count: 1` layer is now exempt on its own, so the
+        // grid neither places nor counts it — say why, so a scene that used
+        // the old trick learns it can drop it.
+        warn(`${path}.layout`, 'layout-with-position', 'position places the single entity, and a positioned count: 1 layer draws exactly one entity on every screen without a layout — the grid changes nothing here; remove it');
       }
     }
   }
@@ -1565,8 +1573,10 @@ function validateSprite(sprite: unknown, path: string, err: (p: string, m: strin
     validatePalette(sprite, path, err);
   } else if (sprite.kind === 'textBlock') {
     knownSet = KNOWN_TEXT_BLOCK;
-    if (typeof sprite.text !== 'string' || sprite.text.length === 0) {
-      err(`${path}.text`, 'must be a non-empty string');
+    // `""` is legal and draws nothing (F148, X732) — the blank a keyed
+    // caption swaps to between lines, as `strings: [""]` is on a `text` sprite.
+    if (typeof sprite.text !== 'string') {
+      err(`${path}.text`, 'must be a string ("" draws nothing)');
     } else if (sprite.text.length > LIMITS.maxTextBlockLength) {
       err(`${path}.text`, `must be at most ${LIMITS.maxTextBlockLength} characters`);
     }

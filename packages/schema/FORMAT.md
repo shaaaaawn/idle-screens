@@ -368,7 +368,7 @@ on the sprite tier (the `basic` tier rule).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `count` | int 1..400 | — | entities in this layer. **At most 800 entities across all layers** (and ≤ 36 layers): the validator rejects a spec whose counts sum past 800, and density scaling never takes a screen past it |
+| `count` | int 1..400 | — | entities in this layer. **At most 800 entities across all layers** (and ≤ 36 layers): the validator rejects a spec whose counts sum past 800, and density scaling never takes a screen past it. **Density scaling:** on a viewport-unit scene the drawn count is `count × s` rounded, at least 1 and at most 400 (200 on a `links` layer), where `s = min(w, h) / referenceViewport` (about twice as many at 4K, half at 540p); when the screen is larger than the reference and the scaled counts would sum past 800, `s` is multiplied by `800 / that sum`, bringing the total to about 800 — except a `grid` / `list` / `table` layout, a `path` with a fixed `phase`, and a `count: 1` layer with a `position`, which draw exactly their declared count on every screen |
 | `sprite` | SpriteSpec | — | what each entity looks like |
 | `motion` | MotionSpec | — | how entities move |
 | `size` | `[min,max]` > 0 | sprite-dependent | font size for emoji/text; ignored for shaped sprites. On a `text` sprite whose `font` carries a px size it does not set the glyph size (that px size does; the validator warns `no-effect`) — it is left setting only a `bounce` / `rise` layer's edge margin. A **layer** field: it goes next to `count`, never inside `sprite` |
@@ -610,8 +610,13 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   — a painted line may slightly exceed `maxWidth` when the real font is wider
   than the table estimates, so `maxWidth` is a layout target, not a hard clip.
   Full-width glyphs (CJK ideographs, kana, Hangul, fullwidth forms) count a
-  whole em in every table; lines break only at whitespace, so an unspaced CJK
-  run stays on one line — break it with spaces or `\n`.
+  whole em in every table; lines break only at ASCII whitespace (space, tab,
+  newline, CR, FF, VT), so an unspaced CJK run stays on one line — break it
+  with spaces or `\n`. A no-break space (U+00A0) and the other Unicode spaces
+  (U+3000 included) are not break points: `"10\u00a0km"` never splits, and an
+  NBSP advances like a space. `text: ""` is legal and, without a `number` (which paints its formatted value instead of `text`), draws nothing — the blank
+  a keyed caption swaps to between lines, like `strings: [""]` on a `text`
+  sprite.
   Use with `count: 1`, `motion: { type: "static" }`, and `position`.
 
   `anchor` (one of nine compass points: `top-left`, `top`, `top-right`,
