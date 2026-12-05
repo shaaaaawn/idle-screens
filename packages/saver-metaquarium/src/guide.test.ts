@@ -52,6 +52,18 @@ describe('agent guide', () => {
     expect(validateMetaquariumParams({ vignette: '6s: a >gate', landmark: 'castle' })).toEqual([]);
   });
 
+  it('says when a number is clamped to its range — cameraAzimuth -14 drew 0 in silence (F171)', () => {
+    expect(validateMetaquariumParams({ cameraAzimuth: -14 })).toEqual([
+      { path: 'cameraAzimuth', message: "clamped: -14 is outside cameraAzimuth's range 0..360, so the tank uses 0" },
+    ]);
+    // Any ranged number, above as well as below; a numeric string reads as the tank reads it.
+    expect(validateMetaquariumParams({ cameraDistance: 900 })[0]?.message).toContain('the tank uses 400');
+    expect(validateMetaquariumParams({ cameraElevation: '-20' }).map((p) => p.path)).toEqual(['cameraElevation']);
+    // In range, the bounds themselves, and what the tank reads as its default say nothing.
+    expect(validateMetaquariumParams({ cameraAzimuth: 0, cameraDistance: 400, cameraElevation: 30 })).toEqual([]);
+    expect(validateMetaquariumParams({ cameraAzimuth: 'east', cameraDistance: Number.NaN })).toEqual([]);
+  });
+
   it('says when fishMix overrides fishCount and fishUrl — the silent 14 → 9 of the prod probe', () => {
     const out = validateMetaquariumParams({ fishMix: 'octopus:2,blowfish:3,dori:4', fishCount: 14 });
     expect(out).toEqual([{ path: 'fishCount', also: ['fishMix'], message: expect.stringContaining('9 fish') }]);

@@ -1241,8 +1241,11 @@ extension SpecSubset.Layer {
         let vw = Double(viewport.width), vh = Double(viewport.height)
         let unit = units == .px ? 1 : Swift.min(vw, vh)
         // Grid layers are exempt from count scaling (they would truncate),
-        // and so is a fixed-phase path: it is choreography (simulate.ts).
+        // and so is a fixed-phase path: it is choreography, and a positioned
+        // count-1 layer, whose copies would stack on one point (simulate.ts
+        // `isCountScaled`).
         let scaled = countScale == 1 || layout != nil || (motion.type == "path" && motion.phase != nil)
+            || (position != nil && count == 1)
             ? count
             : Swift.max(1, Swift.min(Int(FieldSampler.jsRound(Double(count) * countScale)), links != nil ? 200 : 400))
         let n = max(0, min(scaled, 400))

@@ -35,6 +35,14 @@ final class TextBlockHelpersTests: XCTestCase {
         XCTAssertEqual(lines[2].text, "b")
     }
 
+    func testNoBreakSpaceHoldsWordsTogether() {
+        // U+00A0 is not a wrap point (simulate.ts TEXT_BREAK_RE): the pair
+        // stays on one line, its NBSP intact, even when it overflows.
+        let lines = breakTextBlock(text: "a hello\u{00A0}world", maxWidthEm: 4)
+        XCTAssertEqual(lines.map(\.text), ["a", "hello\u{00A0}world"])
+        XCTAssertEqual(breakTextBlock(text: "x\ty", maxWidthEm: 100).map(\.text), ["x y"])
+    }
+
     func testLongWordUnbroken() {
         let lines = breakTextBlock(text: "supercalifragilistic", maxWidthEm: 2)
         XCTAssertEqual(lines.count, 1)

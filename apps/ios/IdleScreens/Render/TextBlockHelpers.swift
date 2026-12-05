@@ -11,7 +11,7 @@ private let narrowUnits: Set<UInt16> = Set("iIljtf1!|.,;:'\"()[]{}".utf16)
 private let wideUnits: Set<UInt16> = Set("mwMWGOQD@%".utf16)
 
 private func charWidthEmUnit(_ unit: UInt16) -> Double {
-    if unit == 0x20 || unit == 0x09 { return 0.3 }
+    if unit == 0x20 || unit == 0x09 || unit == 0xA0 { return 0.3 } // NBSP: a space that does not wrap
     if narrowUnits.contains(unit) { return 0.35 }
     if wideUnits.contains(unit) { return 0.72 }
     return 0.55
@@ -71,6 +71,15 @@ struct TextBlockLine: Equatable, Sendable {
     var widthEm: Double
 }
 
+/// A wrap point: space, tab, LF, CR, FF or VT — the ASCII whitespace the web
+/// engine breaks on. `Character.isWhitespace` would also break at NBSP.
+func isTextBreakSpace(_ c: Character) -> Bool {
+    guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value else {
+        return c == "\r\n"
+    }
+    return v == 0x20 || v == 0x09 || v == 0x0A || v == 0x0D || v == 0x0C || v == 0x0B
+}
+
 func breakTextBlock(text: String, maxWidthEm: Double, mono: Bool = false) -> [TextBlockLine] {
     let paragraphs = text.components(separatedBy: "\n")
     var lines: [TextBlockLine] = []
@@ -80,7 +89,9 @@ func breakTextBlock(text: String, maxWidthEm: Double, mono: Bool = false) -> [Te
             lines.append(TextBlockLine(text: "", widthEm: 0))
             continue
         }
-        let words = para.split(whereSeparator: \.isWhitespace).map(String.init)
+        // ASCII whitespace only (simulate.ts `TEXT_BREAK_RE`): U+00A0 and the
+        // other Unicode spaces hold their words together.
+        let words = para.split(whereSeparator: isTextBreakSpace).map(String.init)
         if words.isEmpty {
             lines.append(TextBlockLine(text: "", widthEm: 0))
             continue
