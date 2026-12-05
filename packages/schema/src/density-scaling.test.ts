@@ -70,4 +70,11 @@ describe('F169: a positioned count-1 layer is never density-scaled', () => {
     const w = r.warnings?.find((x) => x.code === 'layout-with-position');
     expect(w?.message).toContain('draws exactly one entity on every screen without a layout');
   });
+
+  it('count > 1 on a grid with a position gets the position error, never advice to drop the grid', () => {
+    const spec = scene([{ ...moon, count: 3, layout: { type: 'grid' } }]);
+    const r = validateSpec(spec);
+    expect(r.errors.map((e) => e.path)).toContain('layers[0].position');
+    expect(r.warnings?.some((x) => x.code === 'layout-with-position')).toBe(false);
+  });
 });

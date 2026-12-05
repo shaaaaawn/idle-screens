@@ -72,12 +72,29 @@ struct TextBlockLine: Equatable, Sendable {
 }
 
 /// A wrap point: space, tab, LF, CR, FF or VT — the ASCII whitespace the web
-/// engine breaks on. `Character.isWhitespace` would also break at NBSP.
-func isTextBreakSpace(_ c: Character) -> Bool {
-    guard c.unicodeScalars.count == 1, let v = c.unicodeScalars.first?.value else {
-        return c == "\r\n"
-    }
+/// engine breaks on (simulate.ts `TEXT_BREAK_RE`). `Character.isWhitespace`
+/// would also break at NBSP.
+func isTextBreakScalar(_ u: Unicode.Scalar) -> Bool {
+    let v = u.value
     return v == 0x20 || v == 0x09 || v == 0x0A || v == 0x0D || v == 0x0C || v == 0x0B
+}
+
+/// The words of `text`, split per Unicode scalar as JS `split` does per code
+/// unit. Splitting by Character would miss a space a combining mark has
+/// merged into one grapheme ("a \u{20}\u{301}b"): JS breaks there and leaves
+/// the mark on the next word, and so does this.
+func textWords(_ text: String) -> [String] {
+    var words: [String] = []
+    var cur = String.UnicodeScalarView()
+    for u in text.unicodeScalars {
+        if isTextBreakScalar(u) {
+            if !cur.isEmpty { words.append(String(cur)); cur = String.UnicodeScalarView() }
+        } else {
+            cur.append(u)
+        }
+    }
+    if !cur.isEmpty { words.append(String(cur)) }
+    return words
 }
 
 func breakTextBlock(text: String, maxWidthEm: Double, mono: Bool = false) -> [TextBlockLine] {
@@ -91,7 +108,7 @@ func breakTextBlock(text: String, maxWidthEm: Double, mono: Bool = false) -> [Te
         }
         // ASCII whitespace only (simulate.ts `TEXT_BREAK_RE`): U+00A0 and the
         // other Unicode spaces hold their words together.
-        let words = para.split(whereSeparator: isTextBreakSpace).map(String.init)
+        let words = textWords(para)
         if words.isEmpty {
             lines.append(TextBlockLine(text: "", widthEm: 0))
             continue

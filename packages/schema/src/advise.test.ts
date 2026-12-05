@@ -1201,6 +1201,24 @@ describe('F160 residue: low-contrast-layer is judged at the layer\'s most visibl
     expect(codes(spec)).toContain('low-contrast-layer');
   });
 
+  it('a keyed circle colour leaves sparse-scene and text-legibility as they were', () => {
+    // peakVisibility now records a keyed colour on any sprite; the other peak
+    // consumers must not read that as a lift of their own layers.
+    const withCaption = (keyed: boolean): SaverSpec => ({
+      schemaVersion: 1, id: 'f160-mix', label: 'F160 mix',
+      background: { type: 'solid', color: '#0a0f1e' },
+      layers: [
+        { key: 'dots', count: 2, sprite: { kind: 'circle', radius: [0.0005, 0.0005], color: '#f4f1e8' }, motion: { type: 'static' } },
+        { key: 'cap', count: 1, position: { x: 0.3, y: 0.5 }, motion: { type: 'static' },
+          sprite: { kind: 'textBlock', text: 'Dim words', maxWidth: 0.5, fontSize: 0.04, color: '#141a2c', role: 'read' } },
+      ],
+      ...(keyed ? { timeline: { keys: [{ t: 3000, path: 'dots.sprite.color', value: '#0b101f', dur: 1000 }] } } : {}),
+    } as unknown as SaverSpec);
+    const pick = (spec: SaverSpec): string[] => codes(spec).filter((c) => c === 'sparse-scene' || c === 'text-legibility').sort();
+    expect(pick(withCaption(false))).toContain('text-legibility');
+    expect(pick(withCaption(true))).toEqual(pick(withCaption(false)));
+  });
+
   it('control: unkeyed background-coloured dots still warn', () => {
     const spec = dots([]);
     (spec.layers[0]!.sprite as { color: string }).color = '#0b101f';

@@ -412,9 +412,18 @@ export function validateMetaquariumParams(params: Readonly<Record<string, unknow
  * counts; anything else falls back to the default and is not this check's.
  */
 function rangeProblems(params: Readonly<Record<string, unknown>>): ParamProblem[] {
+  return metaquariumRangeProblems(Object.entries(params).map(([path, value]) => ({ path, value })));
+}
+
+/**
+ * The clamp check over any list of values — a scene's params, or the keyed
+ * changes a track plays after mount (`metaquariumParamsFromTrack`'s `timed`,
+ * whose `atMs` the message names: the tank clamps those too).
+ */
+export function metaquariumRangeProblems(entries: ReadonlyArray<{ path: string; value: unknown; atMs?: number }>): ParamProblem[] {
   const out: ParamProblem[] = [];
   const space: Readonly<Record<string, { type: string; min?: number; max?: number }>> = METAQUARIUM_PARAMS;
-  for (const [path, v] of Object.entries(params)) {
+  for (const { path, value: v, atMs } of entries) {
     const def = Object.hasOwn(space, path) ? space[path] : undefined;
     if (!def || def.type !== 'number') continue;
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : Number.NaN;
@@ -423,7 +432,8 @@ function rangeProblems(params: Readonly<Record<string, unknown>>): ParamProblem[
     const to = min !== undefined && n < min ? min : max !== undefined && n > max ? max : undefined;
     if (to === undefined) continue;
     const range = `${min ?? '−∞'}..${max ?? '∞'}`;
-    out.push({ path, message: `clamped: ${n} is outside ${path}'s range ${range}, so the tank uses ${to}` });
+    const when = atMs !== undefined && atMs > 0 ? ` (keyed at ${atMs / 1000}s)` : '';
+    out.push({ path, message: `clamped: ${n}${when} is outside ${path}'s range ${range}, so the tank uses ${to}` });
   }
   return out;
 }

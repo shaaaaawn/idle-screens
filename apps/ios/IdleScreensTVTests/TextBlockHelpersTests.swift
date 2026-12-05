@@ -43,6 +43,12 @@ final class TextBlockHelpersTests: XCTestCase {
         XCTAssertEqual(breakTextBlock(text: "x\ty", maxWidthEm: 100).map(\.text), ["x y"])
     }
 
+    func testSpaceMergedWithCombiningMarkStillBreaks() {
+        // " \u{301}" is one Character but two scalars; the web splits at the
+        // space and keeps the mark on the next word.
+        XCTAssertEqual(textWords("a \u{20}\u{301}b"), ["a", "\u{301}b"])
+    }
+
     func testLongWordUnbroken() {
         let lines = breakTextBlock(text: "supercalifragilistic", maxWidthEm: 2)
         XCTAssertEqual(lines.count, 1)

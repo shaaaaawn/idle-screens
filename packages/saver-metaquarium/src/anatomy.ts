@@ -24,7 +24,7 @@
 import { parsePropMix } from './crystals';
 import { breedOf, isMintedId } from './farm';
 import { environmentOf } from './environments';
-import { validateMetaquariumParams, type ParamProblem } from './guide';
+import { metaquariumRangeProblems, validateMetaquariumParams, type ParamProblem } from './guide';
 import { expandFishMixSlots, parseFishMix } from './ipfs';
 import { parseSignMix } from './sign-mix';
 import { METAQUARIUM_PARAMS } from './manifest';
@@ -286,5 +286,5 @@ export function describeMetaquarium(params: Params, timed: MetaquariumAnatomy['t
   const cam = follow >= 0 ? `following ${slotName(follow)}` : num('autoRotate') > 0 ? 'slow orbit' : 'still camera';
   const summary = `${list} ${where}${extra ? `, ${extra}` : ''}; ${cam}.`;
 
-  return { summary, cast, castTotal, sections, palette, timed, problems: validateMetaquariumParams(params) };
+  return { summary, cast, castTotal, sections, palette, timed, problems: [...validateMetaquariumParams(params), ...metaquariumRangeProblems(timed)] };
 }

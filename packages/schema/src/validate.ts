@@ -1300,7 +1300,10 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
           err(`${path}.layout.jitter`, 'must be a number 0..1 or { x?, y? }');
         }
       }
-      if (layer.position !== undefined) {
+      // With count > 1 a grid position is already an error above ("position
+      // requires count: 1"), and there the grid is what keeps the count fixed,
+      // so this advice is only for the singleton.
+      if (layer.position !== undefined && layer.count === 1) {
         // Before F169 (X1189) a grid here did do something: it was the only way
         // to stop density scaling stacking copies of a positioned singleton at
         // 4K. A positioned `count: 1` layer is now exempt on its own, so the
