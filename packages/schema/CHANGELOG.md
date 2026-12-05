@@ -1,5 +1,17 @@
 # @idle-screens/schema
 
+## 3.20.0
+
+### Minor Changes
+
+- 154d0db: Fixes from MCP feedback F169, F148, F171 and the rest of F160. Two of them change what saved scenes draw.
+  
+  - **Render change (F169): a positioned `count: 1` layer is never density-scaled.** On a viewport-unit scene a layer draws `count × min(w, h) / referenceViewport` entities, so on a screen whose short side is 1620 px or more (a 4K TV) a layer with a fixed `position` and `count: 1` drew two copies on the same point: twice the additive glow, and extra seeded draws that moved every later layer. It now draws exactly one on every screen. Saved scenes change on those screens: a positioned singleton's glow halves to what the author previewed at 1080p, and the layers after it re-seed, so scattered layers below it land in different places than they did on that screen before. Preview, perception and the canvas share the rule (`isCountScaled`, newly exported), and the native Apple TV renderer follows it. The `layout-with-position` warning no longer claims a grid only "has no effect" in passing: it says a positioned `count: 1` layer already draws one entity everywhere, so the grid can go.
+  - **Render change (F148): text wraps at ASCII whitespace only** (space, tab, newline, CR, FF, VT). A no-break space (U+00A0) used to collapse into an ordinary space and break; it now holds its words together and advances like a space. U+3000 and the other Unicode spaces no longer break either. Stored text that uses them may rewrap. Caption word counts follow the same rule.
+  - **F148: `textBlock` accepts `text: ""`**, as a sprite value and as a keyed timeline value. It draws nothing (a `number` counter still paints its number), the same as `strings: [""]` on a `text` sprite. FORMAT.md and the JSON Schema say so.
+  - **F160: `low-contrast-layer` without a `t`.** Like `sparse-scene` and `text-legibility` since 3.18.5, a layer whose colour a timeline key changes is judged in each keyed colour and at the instants its keys settle before the advisory fires. Dots keyed to the background colour at 3 s no longer read as background at the default 5 s instant. With an explicit `t`, nothing changes.
+  - **F171: `validateMetaquariumParams` reports clamped numbers.** A number outside its declared range (`cameraAzimuth: -14`) still clamps (it never wraps), and now comes back as a `clamped:` problem naming the range and the value the tank uses.
+
 ## 3.19.3
 
 ### Patch Changes
