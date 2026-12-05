@@ -152,7 +152,7 @@ struct AgentsView: View {
         } footer: {
             // App Review 5.1.2(i): say what leaves the device, and for whom,
             // before the person taps.
-            Text("Opens the app you pick with this text as a ready-to-run prompt, so it is sent to Anthropic (Claude) or OpenAI (ChatGPT) under their terms, along with the channel you chose, if any. It never carries a key — the agent asks when it needs one.")
+            Text("The Claude and ChatGPT buttons open that app with this text as a ready-to-run prompt, so it is sent to Anthropic or OpenAI under their terms, along with the channel you chose, if any. “Send to…” hands the same text to whichever app you pick. It never carries a key — the agent asks when it needs one.")
         }
         .houseRow()
     }

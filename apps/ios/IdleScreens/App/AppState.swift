@@ -104,6 +104,13 @@ final class AppState {
         self.channels = details.apply(to: cached)
         self.categories = gallery.cachedCategories() ?? []
         details.onArrive = { [weak self] batch in self?.mergeDetails(batch) }
+        installTermsGate()
+    }
+
+    /// Every posting call waits on the terms, including the screens that
+    /// call `mcp` directly (presets, recall, wake): App Review 1.2.
+    private func installTermsGate() {
+        mcp.postingGate.rule = { [weak self] in try self?.requireTerms() }
     }
 
     /// Test-friendly initializer — inject clients backed by a mock transport.
@@ -117,6 +124,7 @@ final class AppState {
         self.pairedScreens = Self.loadPairedScreens()
         self.details = ChannelDetails(gallery: gallery)
         details.onArrive = { [weak self] batch in self?.mergeDetails(batch) }
+        installTermsGate()
     }
 }
 

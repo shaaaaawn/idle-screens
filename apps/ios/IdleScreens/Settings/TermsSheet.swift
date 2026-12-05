@@ -9,7 +9,7 @@ struct TermsSheet: View {
     @Environment(\.openURL) private var openURL
 
     private static let rules = [
-        "Everything on a channel is public: anyone can watch it.",
+        "A public channel can be watched by anyone; a private one by anyone holding its key.",
         "No sexual content, hate, harassment, violence or threats, and nothing that targets a real person.",
         "Only post what you have the right to share.",
         "Zero tolerance: objectionable channels and the keys behind them are removed. Reports are reviewed within 24 hours.",

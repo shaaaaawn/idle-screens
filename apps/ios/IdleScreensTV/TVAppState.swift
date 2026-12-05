@@ -548,11 +548,18 @@ final class TVAppState {
     }
 
     /// Ask `/state` whether an empty, asleep channel exists at all.
+    /// Bumped by every probe and every arriving scene, so a probe answer
+    /// that lands after the channel came alive (same id, now written) is
+    /// dropped instead of marking a live channel missing.
+    private var existsProbe = 0
+
     private func checkChannelExists(_ channelId: String) {
+        existsProbe += 1
+        let probe = existsProbe
         Task { [weak self] in
             guard let self,
                   let state = try? await self.gallery.fetchState(channelId: channelId),
-                  self.selectedChannelId == channelId else { return }
+                  self.selectedChannelId == channelId, self.existsProbe == probe else { return }
             self.channelMissing = state.exists == false
         }
     }
@@ -1308,6 +1315,8 @@ final class TVAppState {
         // the newest live scene on hand, but don't yank the viewer out of the
         // scene they deliberately stepped back to.
         liveScene = (json, fallbackSeed)
+        existsProbe += 1
+        channelMissing = false
         guard timeline == .live else { return }
         render(json, fallbackSeed: fallbackSeed)
     }

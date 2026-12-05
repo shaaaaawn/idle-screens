@@ -135,6 +135,15 @@ typealias MCPConfirmer = @Sendable (MCPConfirmationRequest) async -> Bool
 
 // MARK: - MCP client
 
+/// The hook `MCPClient` runs before a posting call. Empty (lets everything
+/// through) until an owner installs a check — the tvOS app installs none.
+@MainActor
+final class MCPPostingGate {
+    var rule: (@MainActor () throws -> Void)?
+    nonisolated init() {}
+    func check() throws { try rule?() }
+}
+
 /// Stateless JSON-RPC client for `POST /mcp` (`tools/call`).
 /// Tool results arrive as `result.content[0].text`, a stringified JSON payload.
 ///
@@ -166,6 +175,21 @@ actor MCPClient {
     ]
 
     static func isMutating(_ tool: String) -> Bool { !readOnlyTools.contains(tool) }
+
+    /// Writes that only take something down, or report it: they never put
+    /// anything in front of viewers, so they never wait on the terms.
+    static let removalTools: Set<String> = [
+        "sleepChannel", "deleteChannel", "revokeToken", "rotateToken",
+        "submitFeedback", "upvoteFeedback", "cancelSchedule", "cancelExport",
+    ]
+
+    /// Does this tool put content in front of viewers (App Review 1.2)? Every
+    /// write not known to be a removal does — the safe direction, as above.
+    static func posts(_ tool: String) -> Bool { isMutating(tool) && !removalTools.contains(tool) }
+
+    /// Checked before every posting call, whoever makes it: AppState installs
+    /// its terms check here, so no screen can post by calling `mcp` directly.
+    nonisolated let postingGate = MCPPostingGate()
 
     /// The arguments actually sent: for a write, `harness` (unless the caller
     /// set one) and a non-empty `intent` — the caller's, else a default that
@@ -214,6 +238,7 @@ actor MCPClient {
 
     @discardableResult
     private func call(_ name: String, arguments: [String: JSONValue], intent: String?, approved: Bool) async throws -> String {
+        if Self.posts(name) { try await postingGate.check() }
         let args = attributed(name, arguments, intent: intent)
         let first = try await send(name, args)
         guard first.isError else { return first.text }

@@ -8,11 +8,13 @@ struct ChannelGridView: View {
     /// @FocusState: SwiftUI re-evaluates a focus state's owner on every move,
     /// which re-ran this whole body — every shelf, every card — per swipe.
     @State private var focus = FocusReport()
+    /// The hero channel whose Report flow is open (hold Select on the hero).
+    /// The channel itself, not "whoever is the hero now": a refresh that
+    /// swaps the hero mid-report must not retarget the report or the hide.
+    @State private var heroReport: PublicChannel?
     /// The hero's focus alone, so launch can land on it (defaultFocus needs a
     /// focus state). A Bool for one view changes only when focus enters or
     /// leaves the hero — not on every swipe through the shelves.
-    /// The hero channel whose Report flow is open (hold Select on the hero).
-    @State private var heroReport: String?
     @FocusState private var heroFocused: Bool
 
     /// Cards per row on the home wall.
@@ -102,18 +104,22 @@ struct ChannelGridView: View {
                                     // Hold Select, as on every card below: the
                                     // biggest thing on screen must be reportable too.
                                     .contextMenu {
-                                        Button { heroReport = hero.id } label: {
+                                        Button { heroReport = hero } label: {
                                             Label("Report this channel…", systemImage: "flag")
                                         }
                                         Button(role: .destructive) { app.hideChannel(hero.id) } label: {
                                             Label("Hide this channel", systemImage: "eye.slash")
                                         }
                                     }
-                                    .reportChannelFlow(isPresented: Binding(get: { heroReport == hero.id },
+                                    .reportChannelFlow(isPresented: Binding(get: { heroReport != nil },
                                                                             set: { if !$0 { heroReport = nil } }),
-                                                       channelLabel: hero.displayLabel,
-                                                       report: { try await app.reportChannel(hero.id, reason: $0) },
-                                                       hide: { app.hideChannel(hero.id) })
+                                                       channelLabel: (heroReport ?? hero).displayLabel,
+                                                       report: { [target = heroReport ?? hero] in
+                                                           try await app.reportChannel(target.id, reason: $0)
+                                                       },
+                                                       hide: { [target = heroReport ?? hero] in
+                                                           app.hideChannel(target.id)
+                                                       })
                                 }
 
                                 ForEach(layout.sections) { section in

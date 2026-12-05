@@ -6,15 +6,19 @@ final class AppStateTests: XCTestCase {
     private let baseURL = URL(string: "https://example.com")!
     private let suiteName = "IdleScreensTests"
     private var defaults: UserDefaults!
+    /// The terms flag lives in `UserDefaults.standard`; put it back as found.
+    private var termsBefore: Any?
 
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
+        termsBefore = UserDefaults.standard.object(forKey: AppState.termsAcceptedKey)
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        UserDefaults.standard.set(termsBefore, forKey: AppState.termsAcceptedKey)
         super.tearDown()
     }
 
@@ -47,13 +51,36 @@ final class AppStateTests: XCTestCase {
         }
         XCTAssertTrue(app.termsPromptShown)
         app.termsPromptShown = false
-        do {
-            try await app.sendOverlay("hello", to: "any")
-            XCTFail("sendOverlay must refuse")
-        } catch {
-            XCTAssertEqual(error as? AppState.TermsError, .notAccepted)
+        let refusals: [(String, () async throws -> Void)] = [
+            ("sendOverlay", { try await app.sendOverlay("hello", to: "any") }),
+            ("remix", { _ = try await app.remix("any") }),
+            // Screens that call the client directly are held by the same gate.
+            ("publishScene", { try await app.mcp.publishScene(channelId: "c", token: "t", saverId: "warp", seed: 1) }),
+            ("publishSpec", { try await app.mcp.publishSpec(channelId: "c", token: "t", spec: .object([:]), seed: 1) }),
+            ("savePreset", { try await app.mcp.savePreset(channelId: "c", token: "t", name: "p") }),
+            ("recallScene", { try await app.mcp.recallScene(channelId: "c", token: "t", sceneId: 1) }),
+            ("wakeChannel", { try await app.mcp.wakeChannel(channelId: "c", token: "t") }),
+        ]
+        for (name, call) in refusals {
+            app.termsPromptShown = false
+            do {
+                try await call()
+                XCTFail("\(name) must refuse")
+            } catch {
+                XCTAssertEqual(error as? AppState.TermsError, .notAccepted, name)
+            }
+            XCTAssertTrue(app.termsPromptShown, name)
         }
-        XCTAssertTrue(app.termsPromptShown)
+    }
+
+    /// Taking something down never waits on the terms.
+    func testRemovalsSkipTheTermsGate() {
+        for tool in ["sleepChannel", "deleteChannel", "revokeToken", "submitFeedback"] {
+            XCTAssertFalse(MCPClient.posts(tool), tool)
+        }
+        for tool in ["publishScene", "showOverlay", "savePreset", "recallScene", "wakeChannel", "someNewTool"] {
+            XCTAssertTrue(MCPClient.posts(tool), tool)
+        }
     }
 
     func testChannelStateReadsExists() throws {
