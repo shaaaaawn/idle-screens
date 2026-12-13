@@ -164,6 +164,11 @@ export interface PatternHazardReport {
   rasters: number;
   /** With `fails`: why, worded for the author, with what would pass. */
   message?: string;
+  /**
+   * True when `beforeRaster` said no: the check stopped before it finished, so
+   * a `fails: false` report is NOT a pass. Absent when the check ran to the end.
+   */
+  stopped?: boolean;
 }
 
 export interface PatternHazardOptions {
@@ -172,7 +177,21 @@ export interface PatternHazardOptions {
   seed?: number;
   /** Sample times (ms) instead of t = 5 s plus the timeline's settle points. */
   times?: number[];
+  /**
+   * Asked before every raster the check draws, including the second and third
+   * a sample draws only when its first finds a pattern between the two area
+   * limits. Return false to stop: the report comes back with `stopped: true`
+   * and what was measured so far. A caller holding a CPU budget charges one
+   * raster per `true`, so it never reserves rasters a sample may not draw (F176).
+   */
+  beforeRaster?: () => boolean;
 }
+
+/**
+ * The version of `patternHazardReport`'s contract. 2: `beforeRaster` and
+ * `stopped`. Callers feature-detect on it, since an older engine ignores the hook.
+ */
+export const PATTERN_REPORT_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // Raster
@@ -661,7 +680,11 @@ export function patternHazardReport(spec: SaverSpec, opts: PatternHazardOptions 
   const anyMotion = bgMotion !== 'static' || motion.some((m, i) => m !== 'static' && !isText(spec.layers[i]!));
   const best: PatternHazardReport = { fails: false, kind: null, at: null, area: 0, movingArea: 0, flickerArea: 0, flickerHz: 0, pairs: 0, pitch: null, contrast: 0, rasters: 0 };
   let rasters = 0;
+  // Every raster goes through the caller's gate first (F176).
+  const allowed = (): boolean => !opts.beforeRaster || opts.beforeRaster();
+  const stop = (): PatternHazardReport => ({ ...best, fails: false, kind: null, rasters, stopped: true });
   for (const t of opts.times ?? patternSampleTimes(spec)) {
+    if (!allowed()) return stop();
     const full = raster(prepared(spec, t, () => true), t, ro);
     rasters++;
     const runs = scanRaster(full);
@@ -685,6 +708,7 @@ export function patternHazardReport(spec: SaverSpec, opts: PatternHazardOptions 
       const movers = motion.map((m) => m === 'moving');
       if (movers.some((m, i) => m && !isText(spec.layers[i]!)) || bgMotion === 'moving') {
         const flat = bgMotion === 'moving' ? undefined : full.meanGround;
+        if (!allowed()) return stop();
         const own = raster(prepared(spec, t, (_, i) => movers[i]!, flat), t, ro);
         rasters++;
         const ownRuns = scanRaster(own);
@@ -700,6 +724,7 @@ export function patternHazardReport(spec: SaverSpec, opts: PatternHazardOptions 
         }
       }
       if (anyMotion) {
+        if (!allowed()) return stop();
         const later = raster(prepared(spec, t + DELTA_MS, () => true), t + DELTA_MS, ro);
         rasters++;
         const f = flicker(full, later, runs, DELTA_MS);
