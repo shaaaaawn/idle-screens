@@ -1139,7 +1139,11 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   commands match, else a step); `sprite.color` / `sprite.parts.N.color`;
   `sprite.parts.N.opacity`; `…stroke.width`, `…stroke.color`,
   `…stroke.opacity`; `…gradient.stops.M.color` / `.opacity` / `.at`; and a
-  gradient's `from` / `to` / `center` / `radius` / `focus`. A key can only
+  gradient's `from` / `to` / `center` / `radius` / `focus`. Stops may be
+  **keyed together**: a `…stops.M.at` key is range-checked (0..1) alone, but
+  stop order is checked on the composed scene, at every key's start, end and
+  glide quarter-points — so sliding several stops forward as one is valid
+  as long as they stay in order there. A key can only
   address a field the spec **declares** — key `parts.N.opacity` or a
   stroke's `opacity` only after writing it on the part (`"opacity": 1`).
   A **gradient paints over the flat colour**: a `color` key on a part (or

@@ -953,3 +953,127 @@ describe('QA round 3', () => {
     expect(validateSpec(s).valid).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
+// F175 (X1297): gradient stops keyed together; F174 (X1298): per-key checks
+// without the composed-scene sampling (`timelineSamples: false`).
+// ---------------------------------------------------------------------------
+
+describe('F175: gradient stop `at` keys are ordered on the composed scene', () => {
+  const STOP = (n: number): string => `b.sprite.parts.0.gradient.stops.${n}.at`;
+  const bar = (keys: Timeline['keys'], loop = true): SaverSpec => scene({ timeline: loop ? { loop: true, duration: 10000, keys } : { keys } }, [dot({
+    key: 'b',
+    sprite: { kind: 'polygon', radius: [0.4, 0.4], parts: [{
+      path: 'M -1 -0.1 L 1 -0.1 L 1 0.1 L -1 0.1 Z',
+      gradient: { type: 'linear', from: [-1, 0], to: [1, 0], stops: [{ at: 0, color: '#0000ff' }, { at: 0.1, color: '#ff0000' }, { at: 0.2, color: '#ffff00' }] },
+    }] } as never,
+  })]);
+
+  it('accepts stops that move forward together and back (the X1297 repro)', () => {
+    const r = validateSpec(bar([
+      { t: 0, path: STOP(1), value: 0.5, dur: 5000 },
+      { t: 0, path: STOP(2), value: 0.8, dur: 5000 },
+      { t: 5000, path: STOP(1), value: 0.1, dur: 5000 },
+      { t: 5000, path: STOP(2), value: 0.2, dur: 5000 },
+    ]));
+    expect(r.errors).toEqual([]);
+    expect(r.valid).toBe(true);
+  });
+
+  it('the exact X1297 JSON validates', () => {
+    const spec = JSON.parse('{"schemaVersion":1,"id":"t","label":"t","layers":[{"key":"b","count":1,"position":{"x":0.5,"y":0.5},"motion":{"type":"static"},"sprite":{"kind":"polygon","radius":[0.4,0.4],"parts":[{"path":"M -1 -0.1 L 1 -0.1 L 1 0.1 L -1 0.1 Z","gradient":{"type":"linear","from":[-1,0],"to":[1,0],"stops":[{"at":0,"color":"#0000ff"},{"at":0.1,"color":"#ff0000"},{"at":0.2,"color":"#ffff00"}]}}]}}],"timeline":{"loop":true,"duration":10000,"keys":[{"t":0,"path":"b.sprite.parts.0.gradient.stops.1.at","value":0.5,"dur":5000},{"t":0,"path":"b.sprite.parts.0.gradient.stops.2.at","value":0.8,"dur":5000},{"t":5000,"path":"b.sprite.parts.0.gradient.stops.1.at","value":0.1,"dur":5000},{"t":5000,"path":"b.sprite.parts.0.gradient.stops.2.at","value":0.2,"dur":5000}]}}');
+    expect(validateSpec(spec).valid).toBe(true);
+  });
+
+  it('works for a path sprite\'s own gradient (no parts)', () => {
+    const s = scene({ timeline: { keys: [
+      { t: 0, path: 'p.sprite.gradient.stops.0.at', value: 0.6, dur: 4000, ease: 'linear' },
+      { t: 0, path: 'p.sprite.gradient.stops.1.at', value: 0.9, dur: 4000, ease: 'linear' },
+    ] } }, [dot({ key: 'p', sprite: { kind: 'polygon', radius: [0.3, 0.3], path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z',
+      gradient: { type: 'linear', from: [-1, 0], to: [1, 0], stops: [{ at: 0, color: '#000000' }, { at: 0.5, color: '#ffffff' }] } } as never })]);
+    expect(validateSpec(s).errors).toEqual([]);
+  });
+
+  it('still refuses a lone key that crosses its neighbour — on the composed scene', () => {
+    const r = validateSpec(bar([{ t: 0, path: STOP(1), value: 0.5, dur: 0 }], false));
+    expect(r.valid).toBe(false);
+    const e = r.errors.find((x) => x.path === 'timeline');
+    expect(e?.message).toMatch(/combine into an invalid scene .*stops\[2\]\.at: must be 0\.\.1, not decreasing/);
+  });
+
+  it('refuses stops that cross at a key boundary', () => {
+    const r = validateSpec(bar([
+      { t: 0, path: STOP(1), value: 0.5, dur: 0 },
+      { t: 1000, path: STOP(2), value: 0.8, dur: 0 },
+    ], false));
+    expect(r.valid).toBe(false);
+    expect(r.errors.find((x) => x.path === 'timeline')?.message).toMatch(/at t = 0 ms .*not decreasing/);
+  });
+
+  it('refuses stops that cross mid-glide (different durs)', () => {
+    // stop 1 reaches 0.3 at t = 1000 while stop 2 has only crept to 0.25.
+    const r = validateSpec(bar([
+      { t: 0, path: STOP(1), value: 0.5, dur: 2000, ease: 'linear' },
+      { t: 0, path: STOP(2), value: 0.6, dur: 8000, ease: 'linear' },
+    ], false));
+    expect(r.valid).toBe(false);
+    expect(r.errors.find((x) => x.path === 'timeline')?.message).toMatch(/not decreasing/);
+  });
+
+  it('refuses stops whose settled order ends crossed', () => {
+    const r = validateSpec(bar([
+      { t: 0, path: STOP(1), value: 0.9, dur: 3000, ease: 'linear' },
+      { t: 0, path: STOP(2), value: 0.5, dur: 3000, ease: 'linear' },
+    ], false));
+    expect(r.valid).toBe(false);
+  });
+
+  it('keeps the per-key 0..1 range check on a stop `at`', () => {
+    const r = validateSpec(bar([{ t: 0, path: STOP(2), value: 1.5, dur: 1000 }]));
+    expect(r.valid).toBe(false);
+    expect(r.errors.find((x) => x.path === 'timeline.keys[0].value')?.message).toMatch(/stops\[2\]\.at: must be 0\.\.1/);
+    expect(validateSpec(bar([{ t: 0, path: STOP(1), value: -0.1, dur: 1000 }])).errors.map((x) => x.path)).toContain('timeline.keys[0].value');
+  });
+});
+
+describe('F174: validateSpec(spec, { timelineSamples: false })', () => {
+  const moving = (x: number): SaverSpec => scene({ timeline: { keys: [{ t: 0, path: 'a.transform.x', value: x, dur: 2000 }] } },
+    [dot({ key: 'a', transform: { x: 0 } })]);
+  const pulsing = (): SaverSpec => scene({ timeline: { keys: [
+    { t: 0, path: 'a.clock.rate', value: 4, dur: 0 },
+    { t: 0, path: 'a.pulse.period', value: 500, dur: 0 },
+  ] } }, [dot({ key: 'a', count: 10, position: undefined, pulse: { amp: 0.5, period: 4000 }, clock: { rate: 0.5 }, opacity: 1 })]);
+
+  it('still refuses a key whose value is out of range (transform.x beyond ±2)', () => {
+    for (const opts of [undefined, { timelineSamples: false }]) {
+      const r = validateSpec(moving(2.6), opts);
+      expect(r.valid).toBe(false);
+      expect(r.errors.find((e) => e.path === 'timeline.keys[0].value')?.message).toMatch(/transform\.x: must be a number within ±2/);
+    }
+    expect(validateSpec(moving(1.5), { timelineSamples: false }).valid).toBe(true);
+  });
+
+  it('still refuses a key whose path does not resolve', () => {
+    const s = scene({ timeline: { keys: [{ t: 0, path: 'a.transform.y', value: 0.1 }] } }, [dot({ key: 'a', transform: { x: 0 } })]);
+    expect(validateSpec(s, { timelineSamples: false }).errors.map((e) => e.path)).toContain('timeline.keys[0].path');
+  });
+
+  it('skips only the composed-scene sampling', () => {
+    // Each key is valid alone; together they cross the flash floor, which
+    // only the sampling loop sees.
+    expect(validateSpec(pulsing()).errors.find((e) => e.path === 'timeline')?.message).toMatch(/combine into an invalid scene/);
+    expect(validateSpec(pulsing(), { timelineSamples: false }).valid).toBe(true);
+  });
+
+  it('passes a heavy timeline on its per-key checks alone', () => {
+    // 256 keys (the cap), each valid applied alone; two of them combine past
+    // the flash floor, which only the sampling would catch.
+    const glide = Array.from({ length: 254 }, (_, i) => ({ t: i * 250, path: 'a.transform.x', value: (i % 2) * 0.5, dur: 200 }));
+    const s = pulsing();
+    s.layers[0]!.transform = { x: 0 };
+    s.timeline!.keys.push(...glide);
+    expect(s.timeline!.keys).toHaveLength(256);
+    expect(validateSpec(structuredClone(s)).valid).toBe(false);
+    expect(validateSpec(s, { timelineSamples: false }).errors).toEqual([]);
+  });
+});
