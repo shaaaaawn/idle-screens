@@ -14,10 +14,10 @@ import { canWrapMorph } from './sequence';
 import { buildEntities } from './simulate';
 import { easeSmooth, lerpSpec, structuralSignature } from './steer';
 import { nextKeyAfter, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
-import { validateSequence, validateSpec, validateSpecPaths } from './validate';
+import { validateSequence, validateSpec, validateSpecPaths, type ValidateSpecOptions } from './validate';
 import { dominanceRanking, luminanceGrid, motionStats } from './perceive';
 import { adviseSequence } from './advise';
-import type { IdleSequence, LayerSpec, SaverSpec, Timeline } from './types';
+import type { IdleSequence, LayerSpec, SaverSpec, Timeline, TimelineKey } from './types';
 import jsonSchema from '../saver-spec.schema.json';
 
 // ---------------------------------------------------------------------------
@@ -1036,6 +1036,33 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
       expect(r.valid).toBe(false);
       expect(r.errors[0]).toMatchObject({ path: 'timeline' });
       expect(r.errors[0]!.message).toMatch(/combine into an invalid scene .*stops\[2\]\.at: must be 0\.\.1, not decreasing/);
+    }
+  });
+
+  it('refuses, rather than passes, a timeline with too many close glides to judge', () => {
+    // Stops 0.0003 apart on glides 1 ms out of step: ordered throughout, but the search can skip none of them.
+    const busy = (n: number, step: number): TimelineKey[] => Array.from({ length: n }, (_, i): TimelineKey[] => {
+      const up = i % 2 === 0;
+      return [
+        { t: i * 30000, path: STOP(1), value: up ? 0.8 : 0.1, dur: up ? 30000 : 30000 - step },
+        { t: i * 30000, path: STOP(2), value: up ? 0.8003 : 0.1003, dur: up ? 30000 - step : 30000 },
+      ];
+    }).flat();
+    const cross = (n: number): TimelineKey[] => [
+      { t: n * 30000, path: STOP(1), value: 0.8, dur: 4000, ease: 'out' },
+      { t: n * 30000, path: STOP(2), value: 0.8003, dur: 4000, ease: 'in' },
+    ];
+    const check = (keys: TimelineKey[], opts?: ValidateSpecOptions): string => {
+      const s = bar(keys, false);
+      (s.layers[0]!.sprite as unknown as { parts: Array<{ gradient: { stops: Array<{ at: number }> } }> }).parts[0]!.gradient.stops[2]!.at = 0.1003;
+      return validateSpec(s, opts).errors[0]?.message ?? 'valid';
+    };
+    for (const opts of [undefined, { timelineSamples: false }]) {
+      expect(check([...busy(120, 1), ...cross(120)], opts)).toMatch(/gradient\.stops: too many close glides to check .*same t, dur and ease/);
+      // Few enough to judge, or moving as one: the usual answers.
+      expect(check(busy(4, 1), opts)).toBe('valid');
+      expect(check([...busy(4, 1), ...cross(4)], opts)).toMatch(/not decreasing/);
+      expect(check(busy(120, 0), opts)).toBe('valid');
     }
   });
 

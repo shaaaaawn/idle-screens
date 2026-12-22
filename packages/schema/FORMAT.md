@@ -1147,7 +1147,8 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   **keyed together**: a `…stops.M.at` key is range-checked (0..1) alone, but
   stop order is checked on the composed scene, all the way through every
   glide — so sliding several stops forward as one is valid as long as they
-  never cross on the way. A key can only
+  never cross on the way. Give stops that move together the same `t`, `dur`
+  and `ease`. A key can only
   address a field the spec **declares** — key `parts.N.opacity` or a
   stroke's `opacity` only after writing it on the part (`"opacity": 1`).
   A **gradient paints over the flat colour**: a `color` key on a part (or
