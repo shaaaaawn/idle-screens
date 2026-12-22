@@ -183,9 +183,11 @@ To release work that already merged without a changeset, open a PR whose only
 change is the changeset. On the same `main` push, GitHub Pages deploys the
 playground independently. The Mac DMG is a separate manual `mac-v*` tag.
 
-After npm shows the new versions, consume them in idle-server: see
-`idle-mono/scripts/RELEASE.md` (the dispatch to idle-server's Consume workflow
-runs only when `IDLE_SERVER_DISPATCH_TOKEN` is set; otherwise run it by hand).
+idle-server consumes the release next: the Release run waits until npm lists the
+new versions (`.github/scripts/wait-for-npm.mjs`, 1–2 minutes, gives up after 8),
+then dispatches idle-server's Consume workflow. It does this only when
+`IDLE_SERVER_DISPATCH_TOKEN` is set. If the token is missing or the wait gave up,
+run Consume by hand: see `idle-mono/scripts/RELEASE.md`.
 
 Verify a release landed — the consumed changesets are gone and the source
 version matches what npm serves:
