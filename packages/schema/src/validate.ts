@@ -1,7 +1,7 @@
-import { LIMITS, SCHEMA_VERSION, type IdleSequence, type SaverSpec, type SpecError, type SpecWarning, type SpriteSpec, type ValidationResult } from './types';
+import { LIMITS, SCHEMA_VERSION, type IdleSequence, type SaverSpec, type SpecError, type SpecWarning, type SpriteSpec, type TimelineKey, type ValidationResult } from './types';
 import { applyDeltasShared, canonicalSpecPath, describeStructuralDifferences, morphNothingMorphable, readSpecPath, steerablePaths, structuralSignature, suggestSpecPath } from './steer';
 import { canWrapMorph, morphChainRoot } from './sequence';
-import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
+import { DEFAULT_KEY_DUR, evalTrack, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
 import { FONT_PX_RE, MAX_PATH_POINTS, MAX_SCENE_PATH_POINTS, PATH_TOKENS, flattenPath, isPointsPath, pointsPathD, polygonColorUse, type PathFillRule } from './shapes';
 import { scalarWanted } from './validate-hints';
 import { nearest } from './nearest';
@@ -465,9 +465,9 @@ export interface ValidateSpecOptions {
    * the per-key ones included (each key's path resolves and the spec
    * validates with its value applied), and skips only that sampling loop: the
    * part whose cost grows with a heavy timeline. A spec that passes with
-   * `false` may still be refused by the default: keys that combine badly, and
-   * gradient stops keyed out of order with each other, are only caught by the
-   * sampling.
+   * `false` may still be refused by the default: keys that combine badly are
+   * only caught by the sampling (gradient stops that cross are caught either
+   * way).
    */
   timelineSamples?: boolean;
 }
@@ -774,17 +774,82 @@ function validateTimeline(spec: SaverSpec, errOuter: (p: string, m: string) => v
   }
 }
 
+const STOP_ORDER = 'must be 0..1, not decreasing';
+/** The `at` of one stop of a path gradient (index-form path): the gradient's path, then the stop's index. */
+const PATH_STOP_AT = /^(layers\..+\.gradient)\.stops\.(\d+)\.at$/;
+/** Evaluations `crossedStops` may spend on one timeline (validation runs at every mount). Ordinary timelines use a few dozen. */
+const MAX_STOP_ORDER_EVALS = 20_000;
+
+/** Whether a path gradient's stops are also keyed as a whole (one stop, `stops`, the gradient, or the part, sprite or layer around it): they are then not the `…stops.N.at` numbers alone. */
+const keyedWhole = (paths: Iterable<string | null>, gradient: string): boolean =>
+  [...paths].some((p) => p !== null && (`${gradient}.stops.`.startsWith(`${p}.`) || (p.startsWith(`${gradient}.stops.`) && /\.\d+$/.test(p))));
+
 /**
- * Whether `e` is only a stop-ordering error that a key on a path gradient's
- * `…gradient.stops.N.at` caused: the key's value is in 0..1 (so the range
- * holds) and the error sits on a stop `at` of that same gradient. The base is
- * valid, so such a key can break nothing else there.
+ * The first moment (timeline-local ms) keyed stops of one path gradient are
+ * out of order, with the stop at fault, or null. Judged across the whole
+ * glide, not at sample points: a scene that crosses only between samples
+ * validates, then fails `validateSpecPaths` while it is crossed, so a live
+ * steer on that layer would be dropped (`overridesStayValid`).
+ *
+ * Between two key boundaries every stop moves one way (the eases are
+ * monotone), so a pair whose ranges do not overlap, or that shares one glide,
+ * cannot cross there; anything else is halved, down to about a frame.
  */
-function stopOrderOnly(cp: string, value: unknown, e: SpecError): boolean {
-  const m = /^(.*\.gradient)\.stops\.\d+\.at$/.exec(cp);
-  if (!m || !isNum(value) || value < 0 || value > 1) return false;
-  const gradient = m[1]!.replace(/\.(\d+)(?=\.|$)/g, '[$1]');
-  return /^(.*)\.stops\[\d+\]\.at$/.exec(e.path)?.[1] === gradient && e.message.startsWith('must be 0..1, not decreasing');
+function crossedStops(spec: SaverSpec): { t: number; path: string } | null {
+  const tl = spec.timeline!;
+  const lap = tl.loop && tl.duration ? tl.duration : 0;
+  const tracks = timelineTracks(spec);
+  const byGradient = new Map<string, Map<number, TimelineKey[]>>();
+  for (const [path, keys] of tracks) {
+    const m = PATH_STOP_AT.exec(path);
+    if (m) byGradient.set(m[1]!, (byGradient.get(m[1]!) ?? new Map<number, TimelineKey[]>()).set(Number(m[2]), keys));
+  }
+  let evals = 0;
+  let first: { t: number; path: string } | null = null;
+  for (const [gradient, keyed] of byGradient) {
+    if (keyedWhole(tracks.keys(), gradient)) continue; // each such key was checked alone, and the composed samples judge the rest
+    const stops = readSpecPath(spec, `${gradient}.stops`) as Array<{ at: number }>;
+    const at = (t: number): number[] => {
+      evals++;
+      return stops.map((st, i) => {
+        const keys = keyed.get(i);
+        return keys ? (evalTrack(keys, lap ? keys[keys.length - 1]!.value : st.at, t, 'at') as number) : st.at;
+      });
+    };
+    const crossed = (v: number[]): number => v.findIndex((x, i) => i > 0 && x < v[i - 1]!);
+    /** The glide a stop is on at `t`: two stops on the same one keep their order between ordered ends. */
+    const glide = (i: number, t: number): string => {
+      const k = keyed.get(i)?.filter((x) => x.t <= t).pop();
+      return k ? `${k.t}/${k.dur ?? DEFAULT_KEY_DUR}/${k.ease ?? 'smooth'}` : '';
+    };
+    const search = (t0: number, v0: number[], t1: number, v1: number[]): { t: number; stop: number } | null => {
+      const mid = (t0 + t1) / 2;
+      const clear = v0.every((_, i) => i === 0 || Math.max(v0[i - 1]!, v1[i - 1]!) <= Math.min(v0[i]!, v1[i]!) || glide(i, mid) === glide(i - 1, mid));
+      if (clear || t1 - t0 < 16 || evals > MAX_STOP_ORDER_EVALS) return null;
+      const vm = at(mid);
+      const stop = crossed(vm);
+      return search(t0, v0, mid, vm) ?? (stop > 0 ? { t: mid, stop } : search(mid, vm, t1, v1));
+    };
+    const bounds = new Set<number>([0]);
+    for (const keys of keyed.values()) for (const k of keys) for (const t of [k.t, k.t + (k.dur ?? DEFAULT_KEY_DUR)]) if (!lap || t < lap) bounds.add(t);
+    const ts = [...bounds].sort((x, y) => x - y);
+    if (lap) ts.push(lap);
+    for (let i = 0; i < ts.length && !(first && first.t <= ts[i]!); i++) {
+      if (lap && i === ts.length - 1) break; // the lap's end is its start
+      const v0 = at(ts[i]!);
+      const next = ts[i + 1];
+      let hit = crossed(v0) > 0 ? { t: ts[i]!, stop: crossed(v0) } : null;
+      if (!hit && next !== undefined) {
+        // Just short of the next boundary: a `dur: 0` key jumps exactly on it.
+        const v1 = at(next - 1e-3);
+        hit = search(ts[i]!, v0, next - 1e-3, v1) ?? (crossed(v1) > 0 ? { t: next, stop: crossed(v1) } : null);
+      }
+      if (!hit) continue;
+      first = { t: hit.t, path: `${gradient.replace(/\.(\d+)(?=\.|$)/g, '[$1]')}.stops[${hit.stop}].at` };
+      break;
+    }
+  }
+  return first;
 }
 
 function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) => void, warn: WarnFn, checkApplied: boolean, sampleComposed = true): void {
@@ -806,6 +871,16 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
   // The base's steerable paths, for "did you mean" on keys that do not resolve —
   // computed once, on the first such key: it costs a validation of the base.
   let basePaths: string[] | undefined;
+  // Gradients whose stops are keyed only as `…stops.N.at` numbers: `crossedStops` judges their order.
+  let keyPaths: Array<string | null> | undefined;
+  const stopsAlone = new Map<string, boolean>();
+  const orderJudgedLater = (cp: string): boolean => {
+    const gradient = PATH_STOP_AT.exec(cp)?.[1];
+    if (gradient === undefined) return false;
+    keyPaths ??= (tl.keys as unknown[]).map((k) => (isObj(k) && isStr(k.path) ? canonicalSpecPath(base, k.path) : null));
+    if (!stopsAlone.has(gradient)) stopsAlone.set(gradient, !keyedWhole(keyPaths, gradient));
+    return stopsAlone.get(gradient)!;
+  };
   const times = new Map<string, number[]>();
   const sameTimeLandings = new Map<string, Set<number>>();
   let latest = 0;
@@ -840,17 +915,17 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
     latest = Math.max(latest, t);
     if (checkApplied) {
       const applied = applyDeltasShared(base, [{ t: 0, path: cp, value: key.value }]);
+      // An in-range stop `at` can break nothing but its gradient's stop order,
+      // which is judged on the composed scene below (F175: stops keyed together
+      // can each be out of order alone). Skipping it here also spares a full
+      // validation of the scene per key.
+      const stopAt = isNum(key.value) && key.value >= 0 && key.value <= 1 && orderJudgedLater(cp);
       // The base is valid, so only the part the key changes can break; the full
       // validation runs just to name the failure (on a copy: validateSpec
       // normalises colours, and `applied` aliases the caller's spec).
-      const r = validateSpecPaths(applied, [cp]) ? { valid: true, errors: [] as SpecError[] } : validateSpec(structuredClone(applied));
-      // Stops keyed together (F175): each key alone can put its stop out of
-      // order against the base while the stops stay ordered at every key
-      // time. Order is judged on the composed scene below, so an in-range
-      // stop `at` drops only its own gradient's ordering errors here.
-      const errors = r.valid ? r.errors : r.errors.filter((e) => !stopOrderOnly(cp, key.value, e));
-      if (errors.length > 0) {
-        for (const e of errors) err(`${p}.value`, `applied at '${key.path}' → ${e.path || '<root>'}: ${e.message}`);
+      const r = stopAt || validateSpecPaths(applied, [cp]) ? { valid: true, errors: [] as SpecError[] } : validateSpec(structuredClone(applied));
+      if (!r.valid) {
+        for (const e of r.errors) err(`${p}.value`, `applied at '${key.path}' → ${e.path || '<root>'}: ${e.message}`);
         return;
       }
       // `origin` is an enum: a whole-`transform` key that changes it switches
@@ -928,7 +1003,14 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
   // combine into an invalid scene (a `clock.rate` and a `pulse.period` share
   // one flash-safety floor). Check the composed scene where it can change:
   // every key's start, end and glide quarter-points.
-  if (failed || !checkApplied || !sampleComposed) return;
+  if (failed || !checkApplied) return;
+  const composed = (t: number, e?: SpecError): void =>
+    err('timeline', `at t = ${Math.round(t)} ms the keys combine into an invalid scene — ${e ? `${e.path || '<root>'}: ${e.message}` : 'invalid'}`);
+  // Stop order is judged first, and with `timelineSamples: false` too: the
+  // per-key check above leaves it to this, and it reads numbers, not scenes.
+  const cross = crossedStops(spec);
+  if (cross) return composed(cross.t, { path: cross.path, message: STOP_ORDER });
+  if (!sampleComposed) return;
   // Every key boundary, plus up to 120 in-glide points: this runs at every
   // mount, so the glide sampling is budgeted — the settled states are not.
   const keyed = [...timelineTracks(spec).keys()];
@@ -940,9 +1022,7 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
     if (seen.has(state)) continue;
     seen.add(state);
     if (validateSpecPaths(r, keyed)) continue;
-    const e = validateSpec(structuredClone(r)).errors[0];
-    err('timeline', `at t = ${Math.round(t)} ms the keys combine into an invalid scene — ${e ? `${e.path || '<root>'}: ${e.message}` : 'invalid'}`);
-    return;
+    return composed(t, validateSpec(structuredClone(r)).errors[0]);
   }
 }
 
@@ -2029,7 +2109,7 @@ function validatePathGradient(g: unknown, path: string, err: (p: string, m: stri
   let last = -Infinity;
   g.stops.forEach((st: unknown, i: number) => {
     if (!isObj(st)) return err(`${path}.stops[${i}]`, 'must be { at, color, opacity? }');
-    if (!isNum(st.at) || st.at < 0 || st.at > 1 || st.at < last) err(`${path}.stops[${i}].at`, 'must be 0..1, not decreasing');
+    if (!isNum(st.at) || st.at < 0 || st.at > 1 || st.at < last) err(`${path}.stops[${i}].at`, STOP_ORDER);
     else last = st.at;
     color(st.color, `${path}.stops[${i}].color`, err);
     if (st.opacity !== undefined && (!isNum(st.opacity) || st.opacity < 0 || st.opacity > 1)) err(`${path}.stops[${i}].opacity`, 'must be 0..1');

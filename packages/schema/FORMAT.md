@@ -1119,7 +1119,11 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   boundaries on paint paths (opacity, alpha, colours, stops, gradients,
   strokes), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
-  `timelineFlashReport`). Keep big brightness changes at least ~170 ms
+  `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
+  `from` / `to`, `center`, `radius`, or a background's stops) also counts
+  every band it carries past a point: three white bars crossing the frame in
+  300 ms are three flashes in one glide. Slide striped gradients slowly, or
+  give them fewer bands. Keep big brightness changes at least ~170 ms
   apart across the whole frame, not just per path. The count is also taken
   per cell of the check's 16 × 9 grid, from the keys on the layers that can
   paint that cell: a staggered wave of small static dots is busy across the
@@ -1141,9 +1145,9 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   `…stroke.opacity`; `…gradient.stops.M.color` / `.opacity` / `.at`; and a
   gradient's `from` / `to` / `center` / `radius` / `focus`. Stops may be
   **keyed together**: a `…stops.M.at` key is range-checked (0..1) alone, but
-  stop order is checked on the composed scene, at every key's start, end and
-  glide quarter-points — so sliding several stops forward as one is valid
-  as long as they stay in order there. A key can only
+  stop order is checked on the composed scene, all the way through every
+  glide — so sliding several stops forward as one is valid as long as they
+  never cross on the way. A key can only
   address a field the spec **declares** — key `parts.N.opacity` or a
   stroke's `opacity` only after writing it on the part (`"opacity": 1`).
   A **gradient paints over the flat colour**: a `color` key on a part (or

@@ -1020,6 +1020,67 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
     expect(r.errors.find((x) => x.path === 'timeline')?.message).toMatch(/not decreasing/);
   });
 
+  // Accepted by the quarter-point samples alone, then `validateSpecPaths` failed while it was crossed.
+  const early = (): SaverSpec => {
+    const s = bar([
+      { t: 0, path: STOP(1), value: 0.4, dur: 20000, ease: 'linear' },
+      { t: 0, path: STOP(2), value: 0.6, dur: 20000 },
+    ], false);
+    (s.layers[0]!.sprite as unknown as { parts: Array<{ gradient: { stops: Array<{ at: number }> } }> }).parts[0]!.gradient.stops[2]!.at = 0.101;
+    return s;
+  };
+
+  it('refuses a crossing between the glide quarter-points, with samples off too', () => {
+    for (const opts of [undefined, { timelineSamples: false }]) {
+      const r = validateSpec(early(), opts);
+      expect(r.valid).toBe(false);
+      expect(r.errors[0]).toMatchObject({ path: 'timeline' });
+      expect(r.errors[0]!.message).toMatch(/combine into an invalid scene .*stops\[2\]\.at: must be 0\.\.1, not decreasing/);
+    }
+  });
+
+  it('every moment of an accepted timeline validates on its own, so a steer there is never dropped', () => {
+    const eases = ['linear', 'smooth', 'in', 'out', 'spring', 'step'] as const;
+    let accepted = 0;
+    for (const a of eases) for (const b of eases) for (const dur of [900, 4000]) for (const to of [0.45, 0.8]) {
+      const s = bar([
+        { t: 0, path: STOP(1), value: 0.4, dur: 4000, ease: a },
+        { t: 0, path: STOP(2), value: to, dur, ease: b },
+      ], false);
+      if (!validateSpec(structuredClone(s)).valid) continue;
+      accepted++;
+      for (let t = 0; t <= 4100; t += 41) expect(validateSpecPaths(resolveTimelineAt(s, t), ['layers.0.opacity'], true), `${a} ${b} ${dur} ${to} at ${t}`).toBe(true);
+    }
+    expect(accepted).toBeGreaterThan(20);
+  });
+
+  it('refuses a crossing when a neighbour is keyed as a whole stop, with samples off too', () => {
+    const s = bar([
+      { t: 0, path: STOP(2).replace(/\.at$/, ''), value: { at: 0.3, color: '#ffffff' }, dur: 1000 },
+      { t: 0, path: STOP(1), value: 0.9, dur: 1000 },
+    ], false);
+    for (const opts of [undefined, { timelineSamples: false }]) expect(validateSpec(structuredClone(s), opts).valid).toBe(false);
+  });
+
+  it('keeps hard-edged stops (one `at`) that glide together', () => {
+    const s = bar([1, 2].map((n) => ({ t: 0, path: STOP(n), value: 0.7, dur: 5000 })), false);
+    (s.layers[0]!.sprite as unknown as { parts: Array<{ gradient: { stops: Array<{ at: number }> } }> }).parts[0]!.gradient.stops[2]!.at = 0.1;
+    expect(validateSpec(s).errors).toEqual([]);
+  });
+
+  it('checks an in-range stop key without validating the whole scene for it', () => {
+    // A full validation reads every layer; count how often this one is read.
+    const reads = (path: string, value: number): number => {
+      const s = bar([{ t: 0, path, value, dur: 0 }], false);
+      let n = 0;
+      const other = dot({ key: 'other' });
+      s.layers.push(new Proxy(other as object, { get: (o, k) => { if (k === 'motion') n++; return Reflect.get(o, k) as unknown; } }) as never);
+      validateSpec(s, { timelineSamples: false });
+      return n;
+    };
+    expect(reads(STOP(1), 0.5)).toBe(reads(STOP(1), 0.15)); // out of order alone costs what in order does
+  });
+
   it('refuses stops whose settled order ends crossed', () => {
     const r = validateSpec(bar([
       { t: 0, path: STOP(1), value: 0.9, dur: 3000, ease: 'linear' },
