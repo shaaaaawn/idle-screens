@@ -353,6 +353,38 @@ describe('patternHazardReport: sampling and cost', () => {
     expect(patternHazardReport(rain)).toEqual(a);
   });
 
+  // F176: a caller holding a CPU budget is asked before each raster, so it
+  // charges what a sample actually draws, not the most it could.
+  it('asks beforeRaster once per raster drawn, and changes nothing when it always says yes', () => {
+    const rain = SCHEMA_EXAMPLES.find((e) => e.id === 'rain')!.spec;
+    let asked = 0;
+    const r = patternHazardReport(rain, { beforeRaster: () => { asked++; return true; } });
+    expect(asked).toBe(r.rasters);
+    expect(r).toEqual(patternHazardReport(rain));
+    expect(r.stopped).toBeUndefined();
+  });
+
+  it('stops when beforeRaster says no: stopped, never a pass', () => {
+    const rain = SCHEMA_EXAMPLES.find((e) => e.id === 'rain')!.spec;
+    const r = patternHazardReport(rain, { beforeRaster: () => false });
+    expect(r.stopped).toBe(true);
+    expect(r.rasters).toBe(0);
+    expect(r.fails).toBe(false);
+  });
+
+  it('asks again before the extra rasters of a pattern between the limits', () => {
+    const s = valid(grating(30, { radius: 0.37, layer: { spin: 10 } }));
+    let asked = 0;
+    const full = patternHazardReport(s, { beforeRaster: () => { asked++; return true; } });
+    expect(full.rasters).toBeGreaterThan(1);
+    expect(asked).toBe(full.rasters);
+    let left = 1;
+    const cut = patternHazardReport(s, { beforeRaster: () => left-- > 0 });
+    expect(cut.stopped).toBe(true);
+    expect(cut.rasters).toBe(1);
+    expect(cut.fails).toBe(false);
+  }, HEAVY);
+
   it('leaves the public luminanceGrid cap at 200 cells a side', () => {
     const g = luminanceGrid(bars(6, 0.1), { cols: 384, rows: 216 });
     expect(g.cols).toBe(200);
