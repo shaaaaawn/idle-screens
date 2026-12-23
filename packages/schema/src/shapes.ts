@@ -628,8 +628,8 @@ export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPa
     // Before tokenizing: a huge string would otherwise be split into tokens in full first.
     if (d.length > MAX_PATH_INPUT_CHARS) throw new Error(`path is longer than ${MAX_PATH_INPUT_CHARS} characters`);
     const parsed = parseAndFlatten(d);
-    const rings = parsed.rings.map(simplifyRing).filter((r) => r.length >= 3);
-    const lines = parsed.lines.map((l) => ({ points: l.closed ? simplifyRing(l.points) : simplifyLine(l.points), closed: l.closed }));
+    const rings = parsed.rings.map((r) => simplifyRing(r)).filter((r) => r.length >= 3);
+    const lines = parsed.lines.map((l) => ({ points: l.closed ? simplifyRing(l.points, true) : simplifyLine(l.points), closed: l.closed }));
     out = { points: rule === 'auto' ? joinRings(rings) : bridge(rings), subpaths: rings.length, lines };
   } catch (e) {
     // Errors are cached too: validation and every render ask again for the same string.
@@ -1040,11 +1040,32 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
   return { rings, lines };
 }
 
+/**
+ * The point between `a` and `b` that runs furthest past either end of their chord, or −1 when none does by more than
+ * the tolerance. Asked once every point is within tolerance of the chord's LINE: that distance reads 0 for a stroke
+ * that doubles back (`M -1 0 L 1 0 L 0 0`), so on its own it dropped the tip and drew the line short (F179). A second
+ * look, rather than one distance to the segment, so every split the line distance makes stays where it was and an
+ * outline without a turn-back flattens to exactly the points it always did.
+ */
+function turnBack(at: (k: number) => Pt, a: number, b: number): number {
+  const A = at(a), B = at(b);
+  const dx = B[0] - A[0], dy = B[1] - A[1], len2 = dx * dx + dy * dy;
+  let best = -1, bd = PATH_TOLERANCE;
+  for (let k = a + 1; k < b; k++) {
+    const P = at(k);
+    const along = (P[0] - A[0]) * dx + (P[1] - A[1]) * dy;
+    const d = along < 0 ? Math.hypot(P[0] - A[0], P[1] - A[1]) : along > len2 ? Math.hypot(P[0] - B[0], P[1] - B[1]) : 0;
+    if (d > bd) { bd = d; best = k; }
+  }
+  return best;
+}
+
 /** Douglas–Peucker on an open polyline at the flattening tolerance. */
 function simplifyLine(r: Pt[]): Pt[] {
   if (r.length <= 2) return r;
   const keep = new Uint8Array(r.length);
   keep[0] = 1; keep[r.length - 1] = 1;
+  const at = (k: number): Pt => r[k]!;
   const stack: Array<[number, number]> = [[0, r.length - 1]];
   while (stack.length) {
     const [a, b] = stack.pop()!;
@@ -1056,7 +1077,8 @@ function simplifyLine(r: Pt[]): Pt[] {
       const d = len > 1e-12 ? Math.abs(dx * (A[1] - P[1]) - dy * (A[0] - P[0])) / len : Math.hypot(P[0] - A[0], P[1] - A[1]);
       if (d > bd) { bd = d; best = k; }
     }
-    if (best >= 0 && bd > PATH_TOLERANCE) { keep[best] = 1; stack.push([a, best], [best, b]); }
+    if (!(bd > PATH_TOLERANCE)) best = turnBack(at, a, b);
+    if (best >= 0) { keep[best] = 1; stack.push([a, best], [best, b]); }
   }
   return r.filter((_, k) => keep[k] === 1);
 }
@@ -1065,8 +1087,10 @@ function simplifyLine(r: Pt[]): Pt[] {
  * Douglas–Peucker on a closed ring at the flattening tolerance: drops points
  * that sit on (or within PATH_TOLERANCE of) the line through their neighbours,
  * so a hand-sampled polyline costs only the points that change its outline.
+ * `stroked`: also keep a turn-back's tip (see turnBack). A fill leaves it out:
+ * a spur along one line encloses nothing to paint.
  */
-function simplifyRing(r: Pt[]): Pt[] {
+function simplifyRing(r: Pt[], stroked = false): Pt[] {
   if (r.length <= 4) return r;
   // Split the ring at vertex 0 and the vertex farthest from it; simplify both halves.
   let far = 0, fd = -1;
@@ -1088,7 +1112,8 @@ function simplifyRing(r: Pt[]): Pt[] {
       const d = len > 1e-12 ? Math.abs(dx * (A[1] - P[1]) - dy * (A[0] - P[0])) / len : Math.hypot(P[0] - A[0], P[1] - A[1]);
       if (d > bd) { bd = d; best = k; }
     }
-    if (best >= 0 && bd > PATH_TOLERANCE) {
+    if (!(bd > PATH_TOLERANCE)) best = stroked ? turnBack(at, a, b) : -1;
+    if (best >= 0) {
       keep[best % r.length] = 1;
       stack.push([a, best], [best, b]);
     }

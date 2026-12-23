@@ -39,8 +39,8 @@ enum PathGeometry {
         let out: Flattened
         do {
             let parsed = try parseAndFlatten(d)
-            let rings = parsed.rings.map(simplifyRing).filter { $0.count >= 3 }
-            let lines = parsed.lines.map { Line(points: $0.closed ? simplifyRing($0.points) : simplifyLine($0.points), closed: $0.closed) }
+            let rings = parsed.rings.map { simplifyRing($0) }.filter { $0.count >= 3 }
+            let lines = parsed.lines.map { Line(points: $0.closed ? simplifyRing($0.points, stroked: true) : simplifyLine($0.points), closed: $0.closed) }
             out = Flattened(points: rule == .auto ? joinRings(rings) : bridge(rings), subpaths: rings.count, lines: lines, error: nil)
         } catch {
             out = Flattened(points: [], subpaths: 0, lines: [], error: "\(error)")
@@ -272,6 +272,25 @@ enum PathGeometry {
 
     // MARK: - Simplify (Douglas–Peucker at the tolerance)
 
+    /// shapes.ts turnBack: the point between `a` and `b` furthest past either
+    /// end of their chord, or -1 when none is by more than the tolerance. The
+    /// distance to the chord's line reads 0 for a stroke that doubles back, so
+    /// on its own it dropped the tip and drew the line short (F179).
+    private static func turnBack(_ at: (Int) -> Pt, _ a: Int, _ b: Int) -> Int {
+        let A = at(a), B = at(b)
+        let dx = B.0 - A.0, dy = B.1 - A.1, len2 = dx * dx + dy * dy
+        var best = -1, bd = tolerance
+        if b > a + 1 {
+            for k in (a + 1)..<b {
+                let P = at(k)
+                let along = (P.0 - A.0) * dx + (P.1 - A.1) * dy
+                let d = along < 0 ? hypot(P.0 - A.0, P.1 - A.1) : along > len2 ? hypot(P.0 - B.0, P.1 - B.1) : 0
+                if d > bd { bd = d; best = k }
+            }
+        }
+        return best
+    }
+
     static func simplifyLine(_ r: [Pt]) -> [Pt] {
         if r.count <= 2 { return r }
         var keep = [Bool](repeating: false, count: r.count)
@@ -288,12 +307,15 @@ enum PathGeometry {
                     if d > bd { bd = d; best = k }
                 }
             }
-            if best >= 0 && bd > tolerance { keep[best] = true; stack.append((a, best)); stack.append((best, b)) }
+            if !(bd > tolerance) { best = turnBack({ r[$0] }, a, b) }
+            if best >= 0 { keep[best] = true; stack.append((a, best)); stack.append((best, b)) }
         }
         return r.enumerated().filter { keep[$0.offset] }.map(\.element)
     }
 
-    static func simplifyRing(_ r: [Pt]) -> [Pt] {
+    /// `stroked`: also keep a turn-back's tip. A fill leaves it out: a spur
+    /// along one line encloses nothing to paint.
+    static func simplifyRing(_ r: [Pt], stroked: Bool = false) -> [Pt] {
         if r.count <= 4 { return r }
         var far = 0, fd = -1.0
         for k in 1..<r.count {
@@ -315,7 +337,8 @@ enum PathGeometry {
                     if d > bd { bd = d; best = k }
                 }
             }
-            if best >= 0 && bd > tolerance { keep[best % r.count] = true; stack.append((a, best)); stack.append((best, b)) }
+            if !(bd > tolerance) { best = stroked ? turnBack(at, a, b) : -1 }
+            if best >= 0 { keep[best % r.count] = true; stack.append((a, best)); stack.append((best, b)) }
         }
         return r.enumerated().filter { keep[$0.offset] }.map(\.element)
     }
