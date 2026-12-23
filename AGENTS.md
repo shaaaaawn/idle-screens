@@ -187,7 +187,8 @@ idle-server consumes the release next: the Release run waits until npm lists the
 new versions (`.github/scripts/wait-for-npm.mjs`, 1–2 minutes, gives up after 8),
 then dispatches idle-server's Consume workflow. It does this only when
 `IDLE_SERVER_DISPATCH_TOKEN` is set. If the token is missing or the wait gave up,
-run Consume by hand: see `idle-mono/scripts/RELEASE.md`.
+run Consume by hand, but only once `npm view @idle-screens/schema version` prints
+the new version, or it ships the previous one: see `idle-mono/scripts/RELEASE.md`.
 
 Verify a release landed — the consumed changesets are gone and the source
 version matches what npm serves:

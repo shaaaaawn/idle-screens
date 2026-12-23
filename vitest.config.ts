@@ -11,6 +11,7 @@ export default defineConfig({
       'packages/**/src/**/*.test.ts',
       'apps/mac/web/src/**/*.test.ts',
       'apps/playground/src/**/*.test.ts',
+      '.github/scripts/*.test.mjs',
     ],
     environment: 'node',
     coverage: {
