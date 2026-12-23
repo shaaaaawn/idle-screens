@@ -230,9 +230,9 @@ function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
     const bandsOf = (v: unknown): unknown => {
       const g = v as Partial<Bands> | undefined;
       if (!g || !Array.isArray(g.stops)) return v;
-      const { from, to, center, radius } = g;
+      const { from, to, center, radius, focus } = g;
       const stops = (thin(g.stops) as Bands['stops']).map((st) => ({ at: st?.at }));
-      return gradient === 'background' ? { type: 'linear', from: [0, -1], to: [0, 1], stops } : { type: g.type, from, to, center, radius, stops };
+      return gradient === 'background' ? { type: 'linear', from: [0, -1], to: [0, 1], stops } : { type: g.type, from, to, center, radius, focus, stops };
     };
     const start = bandsOf(readSpecPath(base, gradient));
     // Each track as an edit of the gradient: at `rest` inside it, or (a whole-object key) the gradient taken out of the value.
@@ -284,9 +284,9 @@ function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
         if (!prev || !cur || prev.inner[0]!.length !== cur.inner[0]!.length) return;
         for (let q = 0; q < PROBES.length; q++) {
           const p = prev.inner[q]!, c = cur.inner[q]!;
-          for (let b = 0; b < p.length; b++) if (p[b]! > 0 !== c[b]! > 0) passes[q]!.push(t0 + ((t1 - t0) * p[b]!) / (p[b]! - c[b]!));
+          for (let b = 0; b < p.length; b++) if (p[b]! > 0 !== c[b]! > 0) passes[q]!.push(Number.isFinite(p[b]! - c[b]!) ? t0 + ((t1 - t0) * p[b]!) / (p[b]! - c[b]!) : t0);
           const d = cur.mean[q]! - prev.mean[q]!;
-          if (Math.abs(d) < 1e-9) continue;
+          if (!(Math.abs(d) >= 1e-9)) continue; // still, or unpainted both times
           if (heading[q]! * d < 0) passes[q]!.push(t0);
           heading[q] = d;
         }

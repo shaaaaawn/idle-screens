@@ -265,17 +265,37 @@ function textBlockRevealFraction(
  * coverage is exact horizontally and POLYGON_SCANLINES-sampled vertically, and
  * a self-intersecting outline fills both lobes, as `ctx.fill()` does.
  */
-/** Where unit-box point (u, v) falls along a path gradient, in stop units (0..1 between the gradient's ends, unclamped). */
+/**
+ * Where unit-box point (u, v) falls along a path gradient, in stop units (0..1
+ * between the gradient's ends, unclamped). A radial one runs from its `focus`
+ * (its centre, by default) to its circle, as the canvas draws it: the largest
+ * position whose circle passes through the point. -Infinity where none does: a
+ * focus on or outside the circle leaves everything beyond its cone unpainted.
+ */
 export function gradientPosition(gr: PathGradient, u: number, v: number): number {
-  if (gr.type !== 'linear') return Math.hypot(u - gr.center[0], v - gr.center[1]) / gr.radius;
-  const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
-  return ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / (dx * dx + dy * dy || 1);
+  if (gr.type === 'linear') {
+    const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
+    return ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / (dx * dx + dy * dy || 1);
+  }
+  const [fx, fy] = gr.focus ?? gr.center;
+  const ex = gr.center[0] - fx, ey = gr.center[1] - fy;
+  if (ex === 0 && ey === 0) return Math.hypot(u - fx, v - fy) / gr.radius;
+  // |p - t·e| = t·radius, with p from the focus and e the focus-to-centre step: a·t² + 2b·t - c = 0.
+  const px = u - fx, py = v - fy;
+  const a = gr.radius * gr.radius - ex * ex - ey * ey;
+  const b = px * ex + py * ey;
+  const c = px * px + py * py;
+  if (Math.abs(a) < 1e-9) return b > 0 ? c / (2 * b) : -Infinity;
+  const root = b * b + a * c;
+  const t = a > 0 ? (Math.sqrt(root) - b) / a : (b + Math.sqrt(root)) / -a;
+  return root >= 0 && t >= 0 ? t : -Infinity;
 }
 
 /** A path gradient at unit-box point (u, v): luma and opacity of the interpolated stop. */
 function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; rgb: Rgb; opacity: number } {
   let t = gradientPosition(gr, u, v);
   const st = gr.stops;
+  if (t === -Infinity) return { luma: 0, rgb: { r: 0, g: 0, b: 0 }, opacity: 0 };
   t = Math.max(st[0]!.at, Math.min(st[st.length - 1]!.at, t));
   let k = 0;
   while (k < st.length - 2 && t > st[k + 1]!.at) k++;
