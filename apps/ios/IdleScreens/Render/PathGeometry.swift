@@ -284,7 +284,9 @@ enum PathGeometry {
             if b > a + 1 {
                 for k in (a + 1)..<b {
                     let P = r[k]
-                    let d = len > 1e-12 ? abs(dx * (A.1 - P.1) - dy * (A.0 - P.0)) / len : hypot(P.0 - A.0, P.1 - A.1)
+                    // Distance to the chord segment, not its infinite line: keeps a hairpin's turn (F179).
+                    let u = len > 1e-12 ? max(0, min(1, ((P.0 - A.0) * dx + (P.1 - A.1) * dy) / (len * len))) : 0
+                    let d = hypot(P.0 - A.0 - u * dx, P.1 - A.1 - u * dy)
                     if d > bd { bd = d; best = k }
                 }
             }

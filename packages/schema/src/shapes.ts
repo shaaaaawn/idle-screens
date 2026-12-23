@@ -1053,7 +1053,10 @@ function simplifyLine(r: Pt[]): Pt[] {
     let best = -1, bd = 0;
     for (let k = a + 1; k < b; k++) {
       const P = r[k]!;
-      const d = len > 1e-12 ? Math.abs(dx * (A[1] - P[1]) - dy * (A[0] - P[0])) / len : Math.hypot(P[0] - A[0], P[1] - A[1]);
+      // Distance to the chord SEGMENT, not its infinite line: a hairpin's turn
+      // point lies on that line but past its end, and must be kept (F179).
+      const u = len > 1e-12 ? Math.max(0, Math.min(1, ((P[0] - A[0]) * dx + (P[1] - A[1]) * dy) / (len * len))) : 0;
+      const d = Math.hypot(P[0] - A[0] - u * dx, P[1] - A[1] - u * dy);
       if (d > bd) { bd = d; best = k; }
     }
     if (best >= 0 && bd > PATH_TOLERANCE) { keep[best] = 1; stack.push([a, best], [best, b]); }

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRng } from '@idle-screens/core';
 import { buildEntities } from './simulate';
-import { barBox, barFraction, featherRamp, pathLength, polygonArea, polygonFill, polygonPoints, strokeOutline, strokeSamples, strokeTaper } from './shapes';
+import { barBox, barFraction, featherRamp, pathLength, polygonArea, polygonFill, polygonPoints, strokeOutline, strokeSamples, strokeTaper, flattenPath } from './shapes';
 import { dominanceRanking, luminanceGrid, perceiveScene } from './perceive';
 import type { LayerSpec, SaverSpec } from './types';
 
@@ -204,5 +204,15 @@ describe('bar geometry', () => {
     const full = dominanceRanking(spec([100]))[0]!.factors.area;
     expect(full).toBeCloseTo(half * 2, 9);
     expect(luminanceGrid(spec([100])).coverage).toBeGreaterThan(luminanceGrid(spec([25])).coverage);
+  });
+});
+
+describe('a stroked line that doubles back (F179)', () => {
+  it('keeps the turn point, so the whole line is drawn', () => {
+    expect(flattenPath('M -1 0 L 1 0 L 0 0').lines[0]!.points).toEqual([[-1, 0], [1, 0], [0, 0]]);
+  });
+
+  it('still drops points that sit on the chord', () => {
+    expect(flattenPath('M -1 0 L 0 0 L 1 0').lines[0]!.points).toEqual([[-1, 0], [1, 0]]);
   });
 });
