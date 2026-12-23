@@ -242,7 +242,8 @@ export function adviseSpec(
 
     if (layer.sprite.kind === 'circle') {
       const maxR = entities.reduce((m, e) => Math.max(m, e.size / 2), 0);
-      const maxAlpha = entities.reduce((m, e) => Math.max(m, e.alpha), 0);
+      // The pulse peak, not the base: a layer at alpha 0 that pulses lit is seen (F172).
+      const maxAlpha = entities.reduce((m, e) => Math.max(m, Math.min(1, e.alpha + e.pulseAmp)), 0);
       if (maxR * maxAlpha < 0.05) {
         warnings.push({
           path: `layers[${li}]`,
@@ -336,7 +337,7 @@ export function adviseSpec(
   // Alpha-weighted pixel coverage: how much of the viewport is "visibly filled".
   // A closure over the built entities so the F160 peak (below) can re-measure
   // the same picture with only its paint opacities changed.
-  const coverageOf = (at: SaverSpec): { total: number; additive: number } => {
+  const coverageOf = (at: SaverSpec, pulsePeak = false): { total: number; additive: number } => {
     let totalCoverage = 0;
     let additiveInk = 0;
     for (let li = 0; li < at.layers.length; li++) {
@@ -396,7 +397,8 @@ export function adviseSpec(
           const g2 = (ga * ga + ga * gb + gb * gb) / 3;
           duty = (Math.min(layer.emit.life, layer.emit.every) / layer.emit.every) * 0.5 * g2;
         }
-        const ink = paintA === 1 ? (pixArea * e.alpha * duty) / (w * h) : (pixArea * e.alpha * duty * paintA) / (w * h);
+        const alpha = pulsePeak ? Math.min(1, e.alpha + e.pulseAmp) : e.alpha;
+        const ink = paintA === 1 ? (pixArea * alpha * duty) / (w * h) : (pixArea * alpha * duty * paintA) / (w * h);
         totalCoverage += ink;
         if (additive) additiveInk += ink;
       }
@@ -423,8 +425,10 @@ export function adviseSpec(
   // lazily, and only to silence. Additive saturation and the declared-sparse
   // mismatch stay at the instant: summing the peaks of acts never on screen
   // together would invent ink.
+  // F172: the same for a pulse — judged at its peak, and only to silence.
   const wouldBeSparse = totalCoverage < 0.0005 && spec.layers.length > 0
-    && !((): boolean => { const p = peak(); return !!p && coverageOf(p.spec).total >= 0.0005; })();
+    && coverageOf(spec, true).total < 0.0005
+    && !((): boolean => { const p = peak(); return !!p && coverageOf(p.spec, true).total >= 0.0005; })();
   if (wouldBeSparse && density !== 'sparse') {
     warnings.push({
       path: 'layers',
