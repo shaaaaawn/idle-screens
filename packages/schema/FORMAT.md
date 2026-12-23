@@ -530,6 +530,13 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     holds a whole illustration, and a counted layer reuses it: a balloon with
     gores, shading, ropes and basket × 7 drifting entities, all parts moving
     as one.
+    Under a layer `blend`, or an alpha below 1, overlapping parts build up on
+    each other: three stacked `screen` parts are three layers of light, and
+    soon white. A drawing that is heavy for its size on screen (at least 128
+    outline points, a stroked point counting as three, and about 1,500 for
+    each million pixels it covers) is composited once instead, as one picture,
+    while it holds still, and so looks darker. When a glow has to land
+    exactly, give it a layer of its own.
   - **When a polygon needs a `color`.** The sprite's `color` (or a `colors`
     palette) is the entity colour, and it is required exactly when something
     paints it:
@@ -569,9 +576,10 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   - **Budget.** A path flattens to at most 4096 points; a scene's path
     outlines total at most 16384 (flattened points, strokes included, ×
     `count`). Curves cost points; straight segments and gentle curves are
-    nearly free (flattening drops points within 0.0005 of the line). Every
-    number in a path must be finite and within ±1000000 — an arc with a
-    radius that large is a straight line already (write `L`).
+    nearly free (flattening drops points within 0.0005 of the line; a
+    stroke keeps the tip where it doubles back). Every number in a path must
+    be finite and within ±1000000 — an arc with a radius that large is a
+    straight line already (write `L`).
   - **Steering and morphs.** Part colours, gradient stops, stroke widths
     and opacities glide like any paint. Two paths with the **same commands**
     (same letters, same count of numbers — draw both from one template)
@@ -677,10 +685,10 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   `text-legibility` fires when the text colour's WCAG ratio falls below
   **4.5:1** against the background sampled at the box centre (gradient stops
   interpolated at rest, `band` honoured) — or, where an earlier static,
-  hard-edged, unblended layer covers the whole box (a backing chip), against
-  that layer composited over the page — **or** against the brightest
+  hard-edged layer, unblended or `multiply`, covers the whole box (a backing
+  chip), against that layer composited over the page — **or** against the brightest
   additive layer (`blend: lighter` / `screen`) whose entities can reach the
-  box and are at least a glyph tall, taken at its peak alpha (base + pulse)
+  box (for a path drawing that stays in place, whose fills and strokes reach it) and are at least a glyph tall, taken at its peak alpha (base + pulse)
   composited over that background — a glow parked under a caption is
   measured, dust is not; both ratios appear in the message when an additive layer is beneath — a plate-less read reports only the background ratio. `text-safe-area`
   fires when the box (a `list`'s whole extent) lies within **5 %** of any
@@ -1119,7 +1127,14 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   boundaries on paint paths (opacity, alpha, colours, stops, gradients,
   strokes), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
-  `timelineFlashReport`). Keep big brightness changes at least ~170 ms
+  `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
+  `from` / `to`, `center`, `radius`, `focus`, the whole `gradient`, or a
+  background's stops) also counts
+  the bands it carries past a point: three white bars crossing the frame in
+  300 ms are three flashes in one glide. (A background with more than 32 stops
+  is followed at 32 of them, spread evenly, plus the ones keyed by index.)
+  Slide striped gradients slowly, or give them fewer bands. Keep big
+  brightness changes at least ~170 ms
   apart across the whole frame, not just per path. The count is also taken
   per cell of the check's 16 × 9 grid, from the keys on the layers that can
   paint that cell: a staggered wave of small static dots is busy across the
@@ -1139,7 +1154,12 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   commands match, else a step); `sprite.color` / `sprite.parts.N.color`;
   `sprite.parts.N.opacity`; `…stroke.width`, `…stroke.color`,
   `…stroke.opacity`; `…gradient.stops.M.color` / `.opacity` / `.at`; and a
-  gradient's `from` / `to` / `center` / `radius` / `focus`. A key can only
+  gradient's `from` / `to` / `center` / `radius` / `focus`. Stops may be
+  **keyed together**: a `…stops.M.at` key is range-checked (0..1) alone, but
+  stop order is checked on the composed scene, all the way through every
+  glide — so sliding several stops forward as one is valid as long as they
+  never cross on the way. Give stops that move together the same `t`, `dur`
+  and `ease`. A key can only
   address a field the spec **declares** — key `parts.N.opacity` or a
   stroke's `opacity` only after writing it on the part (`"opacity": 1`).
   A **gradient paints over the flat colour**: a `color` key on a part (or
@@ -1338,8 +1358,9 @@ stands still.
   Three of the advisories are **spatial**, for static text:
   `text-off-screen` (a text/textBlock box crosses the viewport edge by more
   than 1%), `text-overlap` (two static text layers share more than 10% of
-  the smaller box; it carries both boxes as `boxes: [{x, y, w, h}]` in
-  viewport fractions so the fix needs no re-derivation) and
+  the smaller box, turned boxes compared as they are turned; it carries both,
+  as upright `boxes: [{x, y, w, h}]` in viewport fractions, so the fix needs no
+  re-derivation) and
   `layout-text-overlap` (two cells of one `list`/`table` layer do — its
   `gap` pitch is narrower than its labels; the message names the `gap` that
   clears them, and it carries the two boxes too). A pair `text-overlap` finds
