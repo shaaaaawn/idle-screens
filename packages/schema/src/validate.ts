@@ -795,7 +795,8 @@ const keyedWhole = (paths: Iterable<string | null>, gradient: string): boolean =
  *
  * Between two key boundaries every stop moves one way (the eases are
  * monotone), so a pair whose ranges do not overlap, or that shares one glide,
- * cannot cross there; anything else is halved, down to about a frame. Past
+ * cannot cross there; anything else is halved, down to about a frame, or to a
+ * sixteenth of a glide too short for that. Past
  * {@link MAX_STOP_ORDER_EVALS} the rest is `unjudged`, never a pass: nothing
  * else looks between the samples.
  */
@@ -827,17 +828,17 @@ function crossedStops(spec: SaverSpec): { t: number; path: string; unjudged?: tr
       const k = keyed.get(i)?.filter((x) => x.t <= t).pop();
       return k ? `${k.t}/${k.dur ?? DEFAULT_KEY_DUR}/${k.ease ?? 'smooth'}` : '';
     };
-    const search = (t0: number, v0: number[], t1: number, v1: number[]): { t: number; stop: number } | null => {
+    const search = (t0: number, v0: number[], t1: number, v1: number[], floor: number): { t: number; stop: number } | null => {
       const mid = (t0 + t1) / 2;
       const clear = v0.every((_, i) => i === 0 || Math.max(v0[i - 1]!, v1[i - 1]!) <= Math.min(v0[i]!, v1[i]!) || glide(i, mid) === glide(i - 1, mid));
-      if (clear || t1 - t0 < 16) return null;
+      if (clear || t1 - t0 < floor) return null;
       if (evals > MAX_STOP_ORDER_EVALS) {
         unjudged ??= { t: t0, path: `${bracketed(gradient)}.stops`, unjudged: true };
         return null;
       }
       const vm = at(mid);
       const stop = crossed(vm);
-      return search(t0, v0, mid, vm) ?? (stop > 0 ? { t: mid, stop } : search(mid, vm, t1, v1));
+      return search(t0, v0, mid, vm, floor) ?? (stop > 0 ? { t: mid, stop } : search(mid, vm, t1, v1, floor));
     };
     const bounds = new Set<number>([0]);
     for (const keys of keyed.values()) for (const k of keys) for (const t of [k.t, k.t + (k.dur ?? DEFAULT_KEY_DUR)]) if (!lap || t < lap) bounds.add(t);
@@ -851,7 +852,7 @@ function crossedStops(spec: SaverSpec): { t: number; path: string; unjudged?: tr
       if (!hit && next !== undefined) {
         // Just short of the next boundary: a `dur: 0` key jumps exactly on it.
         const v1 = at(next - 1e-3);
-        hit = search(ts[i]!, v0, next - 1e-3, v1) ?? (crossed(v1) > 0 ? { t: next, stop: crossed(v1) } : null);
+        hit = search(ts[i]!, v0, next - 1e-3, v1, Math.min(16, (next - ts[i]!) / 16)) ?? (crossed(v1) > 0 ? { t: next, stop: crossed(v1) } : null);
       }
       if (!hit) continue;
       first = { t: hit.t, path: `${bracketed(gradient)}.stops[${hit.stop}].at` };

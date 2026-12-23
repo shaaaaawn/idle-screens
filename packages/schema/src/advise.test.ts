@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { adviseSpec, adviseSequence } from './advise';
 import { describeScene } from './describe';
 import { EXAMPLE_SPECS, LOBBY_TALK_SPEC } from './examples/index';
-import type { IdleSequence, SaverSpec } from './types';
+import type { IdleSequence, SaverSpec, TimelineKey } from './types';
 
 const base: SaverSpec = {
   schemaVersion: 1,
@@ -340,6 +340,26 @@ describe('adviseSpec', () => {
     expect(saturates(wash(4, 'screen'))).toBe(true);
     expect(saturates(wash(2, 'screen'))).toBe(false); // 0.8 of a frame
     expect(saturates(wash(4, undefined))).toBe(false); // painted over, not added
+  });
+
+  it('counts a heavy drawing once only while the canvas draws it from its bitmap (F173)', () => {
+    const edge = (n: number): string => `M -1 -1 ${Array.from({ length: n }, (_, i) => `L ${(-1 + (2 * (i + 1)) / n).toFixed(4)} ${i % 2 ? -1 : -0.98}`).join(' ')} L 1 1 L -1 1 Z`; // ragged: points along a straight line are dropped
+    const washes = (points: number, keys?: TimelineKey[]): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ key: 'wash', count: 1, blend: 'screen', alpha: [0.4, 0.4], position: { x: 0.5, y: 0.5 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], span: 'screen', parts: Array.from({ length: 4 }, () => ({ path: edge(points), color: '#8060ff' })) }, motion: { type: 'static' } }],
+      ...(keys ? { timeline: { loop: true, duration: 20000, keys } } : {}),
+    });
+    const saturates = (s: SaverSpec, viewport?: { width: number; height: number }): boolean => adviseSpec(s, viewport).some((w) => w.code === 'additive-saturation');
+    expect(saturates(washes(900))).toBe(false); // about 3,600 points over a 1080p frame: one picture
+    expect(saturates(washes(100))).toBe(true); // about 400: too sparse for a bitmap that size
+    expect(saturates(washes(100), { width: 480, height: 270 })).toBe(true); // the wall's answer, at any preview size
+    // Mostly below the frame, it lights only what shows.
+    const low = washes(100);
+    low.layers[0]!.position = { x: 0.5, y: 1.4 };
+    expect(saturates(low)).toBe(false);
+    // Gliding, it is painted part by part however heavy it is.
+    expect(saturates(washes(900, [{ t: 0, path: 'wash.sprite.parts.0.color', value: '#6040ff', dur: 10000 }, { t: 10000, path: 'wash.sprite.parts.0.color', value: '#8060ff', dur: 10000 }]))).toBe(true);
   });
 
   it('warns when additive layers stack past the saturation ceiling (F35)', () => {

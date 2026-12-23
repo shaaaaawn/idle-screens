@@ -1350,14 +1350,36 @@ export function pathDrawCost(s: PolygonSprite): number {
 /** A path drawing of at least this cost is painted from one bitmap of itself once it holds still. */
 export const PATH_BLIT_MIN_POINTS = 128;
 
+/** Largest bitmap (device px) a moving or turning drawing is painted from: beyond it a resampled (and maybe rotated) copy costs more than the fills. */
+export const PATH_SPRITE_MAX_PIXELS = 512 * 512;
+/** Outline points per million device pixels a bitmap must carry to beat a direct fill: big simple shapes (a skyline wall) fill faster than they blit. */
+export const PATH_BLIT_MIN_DENSITY = 1500;
+
 /**
  * Whether the canvas composites a drawing's parts one at a time, so overlapping
  * parts of a `lighter` / `screen` / `multiply` (or translucent) drawing build
- * up on each other. A heavier drawing is composited once, as one picture, when
- * it is painted from its bitmap.
+ * up on each other. A drawing heavy for its size is composited once, as one
+ * picture, when it is painted from its bitmap.
+ *
+ * `sx`, `sy` are the device pixels one unit of the drawing's box covers per
+ * axis (`pathFrame`): a big sparse drawing is never worth a bitmap, nor is a
+ * big or stretched one that `moves` (travels, turns or changes size). Without
+ * them only the drawing's weight is judged.
+ *
+ * True is certain; false means "once its paint holds still": while a colour or
+ * shape glides, or past the bitmap memory cap, any drawing is painted part by part.
  */
-export function partsCompositeAlone(s: PolygonSprite): boolean {
-  return pathDrawCost(s) < PATH_BLIT_MIN_POINTS;
+export function partsCompositeAlone(s: PolygonSprite, sx?: number, sy = sx, moves = false): boolean {
+  const cost = pathDrawCost(s);
+  if (cost < PATH_BLIT_MIN_POINTS) return true;
+  if (sx === undefined || sy === undefined) return false;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const { box: b } of pathParts(s)) {
+    x0 = Math.min(x0, b.cx - b.hw); x1 = Math.max(x1, b.cx + b.hw);
+    y0 = Math.min(y0, b.cy - b.hh); y1 = Math.max(y1, b.cy + b.hh);
+  }
+  const px = (x1 - x0) * sx * (y1 - y0) * sy;
+  return moves ? px > PATH_SPRITE_MAX_PIXELS || sx !== sy : cost / (px / 1e6) < PATH_BLIT_MIN_DENSITY;
 }
 
 /**

@@ -162,17 +162,15 @@ type Bands = Pick<PathGradient, 'type'> & { stops: Array<{ at: number }> } & Rec
  * sequence) so any direction across the box meets them at distinct places.
  */
 const PROBES: ReadonlyArray<readonly [number, number]> = Array.from({ length: 48 }, (_, i) => [((i + 1) * 0.7548776662) % 1 * 2 - 1, ((i + 1) * 0.569840291) % 1 * 2 - 1]);
-/** Stops followed per gradient, and as many again of those keyed by index. A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
+/** Stops followed per gradient, besides those keyed by index (as many as the timeline has keys, at most). A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
 const MAX_BANDS = 32;
-
-/** Up to {@link MAX_BANDS} of `list`, evenly spread. */
-const spread = (list: number[]): number[] => list.filter((_, i) => i % Math.ceil(list.length / MAX_BANDS) === 0);
 
 /** The stop indices to follow in a gradient of `n` stops keyed at `rests` (`.stops.4.at`, …), or null for all of them. */
 function keptStops(n: number, rests: string[]): number[] | null {
   if (n <= MAX_BANDS) return null;
   const keyed = rests.map((r) => /^\.stops\.(\d+)/.exec(r)?.[1]).filter((x) => x !== undefined).map(Number);
-  return [...new Set([...spread(Array.from({ length: n }, (_, i) => i)), n - 1, ...spread([...new Set(keyed)])])].sort((x, y) => x - y);
+  const spread = Array.from({ length: n }, (_, i) => i).filter((i) => i % Math.ceil(n / MAX_BANDS) === 0);
+  return [...new Set([...spread, n - 1, ...keyed])].sort((x, y) => x - y);
 }
 
 /** A frame of a 60 Hz screen: how finely a sweep is resolved (every other frame steps over narrow bands' peaks). */

@@ -532,9 +532,11 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     as one.
     Under a layer `blend`, or an alpha below 1, overlapping parts build up on
     each other: three stacked `screen` parts are three layers of light, and
-    soon white. A heavy drawing (about 128 outline points, a stroked point
-    counting as three) can be composited once instead, as one picture, and so
-    look darker. When a glow has to land exactly, give it a layer of its own.
+    soon white. A drawing that is heavy for its size on screen (at least 128
+    outline points, a stroked point counting as three, and about 1,500 for
+    each million pixels it covers) is composited once instead, as one picture,
+    while it holds still, and so looks darker. When a glow has to land
+    exactly, give it a layer of its own.
   - **When a polygon needs a `color`.** The sprite's `color` (or a `colors`
     palette) is the entity colour, and it is required exactly when something
     paints it:
@@ -686,7 +688,7 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   hard-edged layer, unblended or `multiply`, covers the whole box (a backing
   chip), against that layer composited over the page — **or** against the brightest
   additive layer (`blend: lighter` / `screen`) whose entities can reach the
-  box (a path drawing that stays in place: whose fills and strokes can) and are at least a glyph tall, taken at its peak alpha (base + pulse)
+  box (for a path drawing that stays in place, whose fills and strokes reach it) and are at least a glyph tall, taken at its peak alpha (base + pulse)
   composited over that background — a glow parked under a caption is
   measured, dust is not; both ratios appear in the message when an additive layer is beneath — a plate-less read reports only the background ratio. `text-safe-area`
   fires when the box (a `list`'s whole extent) lies within **5 %** of any
@@ -1126,7 +1128,8 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   strokes), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
   `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
-  `from` / `to`, `center`, `radius`, `focus`, or a background's stops) also counts
+  `from` / `to`, `center`, `radius`, `focus`, the whole `gradient`, or a
+  background's stops) also counts
   the bands it carries past a point: three white bars crossing the frame in
   300 ms are three flashes in one glide. (A background with more than 32 stops
   is followed at 32 of them, spread evenly, plus the ones keyed by index.)

@@ -1022,10 +1022,10 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
   });
 
   // Accepted by the quarter-point samples alone, then `validateSpecPaths` failed while it was crossed.
-  const early = (): SaverSpec => {
+  const early = (dur = 20000): SaverSpec => {
     const s = bar([
-      { t: 0, path: STOP(1), value: 0.4, dur: 20000, ease: 'linear' },
-      { t: 0, path: STOP(2), value: 0.6, dur: 20000 },
+      { t: 0, path: STOP(1), value: 0.4, dur, ease: 'linear' },
+      { t: 0, path: STOP(2), value: 0.6, dur },
     ], false);
     (s.layers[0]!.sprite as unknown as { parts: Array<{ gradient: { stops: Array<{ at: number }> } }> }).parts[0]!.gradient.stops[2]!.at = 0.101;
     return s;
@@ -1038,6 +1038,10 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
       expect(r.errors[0]).toMatchObject({ path: 'timeline' });
       expect(r.errors[0]!.message).toMatch(/combine into an invalid scene .*stops\[2\]\.at: must be 0\.\.1, not decreasing/);
     }
+  });
+
+  it('refuses the same crossing on a glide shorter than a frame', () => {
+    for (const dur of [30, 15, 10, 2]) expect(validateSpec(early(dur), { timelineSamples: false }).valid, `dur ${dur}`).toBe(false);
   });
 
   it('refuses, rather than passes, a timeline with too many close glides to judge', () => {

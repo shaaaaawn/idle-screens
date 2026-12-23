@@ -500,14 +500,26 @@ describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', (
     const spec = (n: number): SaverSpec => ({ ...scene('#000000', [fullFrame('g', '#ffffff', 0)], keys), background: { type: 'gradient', stops: stops(n) } }) as unknown as SaverSpec;
     const cost = (n: number): number => {
       const s = spec(n);
-      const t = performance.now();
+      const t = process.cpuUsage(); // not the clock: a busy machine must not fail this
       const f = flashSamplingForecast(s);
       expect(f.samples).toBeGreaterThan(0); // the keyed stop's passes were counted
-      return performance.now() - t;
+      return process.cpuUsage(t).user / 1000;
     };
     const best = (n: number): number => Math.min(cost(n), cost(n), cost(n));
     // 500x the stops, copied and sorted at every step, would be far past this.
     expect(best(20_000)).toBeLessThan(20 * best(40) + 200);
+  });
+
+  it('follows every stop keyed by index, however many there are', () => {
+    // 40 of 200 stops nudged, one white one swept: whichever of the keyed ones it is, its passes count.
+    const sweep = (white: number): SaverSpec => ({
+      ...scene('#000000', [fullFrame('g', '#ffffff', 0)], [
+        ...Array.from({ length: 40 }, (_, k) => ({ t: 0, path: `background.stops.${k * 5 + 1}.at`, value: (k * 5 + 1) / 200, dur: 100 })),
+        ...Array.from({ length: 100 }, (_, k) => ({ t: k * 200, path: `background.stops.${white}.at`, value: k % 2 ? 0 : 1, dur: 200 })),
+      ]),
+      background: { type: 'gradient', stops: Array.from({ length: 200 }, (_, i) => ({ at: i / 200, color: i === white ? '#ffffff' : '#000000' })) },
+    }) as unknown as SaverSpec;
+    for (const white of [1, 6, 11, 16, 191, 196]) expect(flashSamplingForecast(sweep(white)).samples, `stop ${white}`).toBeGreaterThan(0);
   });
 
   it('draws nothing for a slow slide, or one soft highlight crossing in under a second', () => {

@@ -30,7 +30,7 @@ import { LIMITS } from './types';
 import { FIELD_RASTER_SHORT_SIDE, FIELD_RASTER_SHORT_SIDE_LOW, fieldRgbAt, fieldSampleTime } from './field';
 import { createFinishPass, createSceneCanvas, presentWithFinish, type FinishPass } from './finish';
 import { canMorph, canWrapMorph, morphChainRoot, normalizeSeed, resolveSegment, segmentRenderSeed, segmentStart, sequenceSwapCompatible, sequenceWantsFinish } from './sequence';
-import { FEATHER_MASK_SIZE, FONT_PX_RE, entityColor, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, partsCompositeAlone, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FEATHER_MASK_SIZE, FONT_PX_RE, PATH_BLIT_MIN_DENSITY, PATH_SPRITE_MAX_PIXELS, entityColor, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, partsCompositeAlone, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 
 const DEFAULT_STEER_DUR = 1000;
@@ -337,10 +337,6 @@ const PATH_BLIT_PER_SPRITE = 8;
 const PATH_SLOT_MAX = 96;
 /** Colour × size-step bitmaps one drawing may hold in the moving-sprite cache. */
 const PATH_SPRITE_PER_SPRITE = 96;
-/** Largest moving-sprite bitmap (device px): beyond it a resampled (and maybe rotated) copy costs more than the fills — big moving drawings draw directly. */
-const PATH_SPRITE_MAX_PIXELS = 512 * 512;
-/** Outline points per million device pixels a bitmap must carry to beat a direct fill: big simple shapes (a skyline wall) fill faster than they blit. */
-const PATH_BLIT_MIN_DENSITY = 1500;
 /** Device pixels all path bitmaps together may hold (~64 MB of RGBA). */
 const PATH_BLIT_MAX_PIXELS = 16_000_000;
 

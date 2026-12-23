@@ -327,6 +327,15 @@ describe('F165: advisories judge the ink a sprite paints, not its box', () => {
       expect([line(0.54), line(0.7, 'M 0 0 L 0 0')].map(blamed)).toEqual([null, null]);
     });
 
+    it('a line stretched up into the title warns: its width grows by the axis it is stretched along', () => {
+      // Half a width of 0.03, 0.12 below the title: it gets there at ×4, not at the ×2 the two axes average.
+      const thick = (scaleY: number): SaverSpec => scene([
+        drawing('line', { radius: [0.5, 0.5], path: 'M -1 0 L 1 0', fill: false, stroke: { width: 0.12, color: '#ffffff' } }, { position: { x: 0.5, y: 0.52 }, transform: { scaleY, origin: 'anchor' } }),
+        read('title', 0.4),
+      ]);
+      expect([thick(1), thick(4)].map(blamed)).toEqual([null, 'line']);
+    });
+
     it('a line, or a round dot, through the title still warns', () => {
       // The last is put there by its transform.
       expect([line(0.4), line(0.4, 'M 0 0 L 0 0'), line(0.6, undefined, { transform: { y: -0.2 } })].map(blamed)).toEqual(['line', 'line', 'line']);

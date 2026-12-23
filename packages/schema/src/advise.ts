@@ -2,11 +2,11 @@ import { createRng } from '@idle-screens/core';
 import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, multiplyPlate, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
-import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, lineInkArea, partInkArea, partsCompositeAlone, pathFrame, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonPoints, ruleArea, type ResolvedPart } from './shapes';
+import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, lineInkArea, partInkArea, partsCompositeAlone, pathFrame, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonPoints, ruleArea, type PolygonSprite, type ResolvedPart } from './shapes';
 import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
-import { groupOf, mapBox, paintMap, paintOpacity, paintSize, type Pt } from './paint';
+import { groupOf, mapBox, paintMap, paintOpacity, paintSize, paintStretch, type Box as ScreenBox, type Pt } from './paint';
 import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
 import { flashSampleTimes, lumaKeyTimes } from './flash-timeline';
 import { SEAMLESS_PERIOD_KINDS, periodWithoutTimeline } from './period';
@@ -352,14 +352,25 @@ export function adviseSpec(
 
   // A blended drawing's parts land one on another, each a layer of light of its
   // own (F173, X1292), so for the additive sum the frame caps every part and
-  // not the drawing: ten full-frame parts are ten frames of light.
-  const partsStack = (s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number): number => {
-    if (!(pixArea > 0) || s.kind !== 'polygon' || !isPathPolygon(s) || !partsCompositeAlone(s)) return 1;
+  // not the drawing: ten full-frame parts are ten frames of light. A heavy
+  // drawing lands once, as one picture, but only while it holds still, so one
+  // whose sprite a key changes counts as stacked. Its size is taken on a
+  // 1080-px screen, whatever viewport the caller samples at. A drawing that
+  // stays in place counts only what lands in the frame.
+  const spriteKeyed = (li: number): boolean =>
+    !!keyed?.[li] && [...timelineTracks(authored).keys()].some((p) => p === `layers.${li}.sprite` || p.startsWith(`layers.${li}.sprite.`));
+  const partsStack = (li: number, s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number, map: ((p: Pt) => Pt) | null): number => {
+    if (!(pixArea > 0) || s.kind !== 'polygon' || !isPathPolygon(s)) return 1;
     const r = e.size / 2;
     const fr = pathFrame(s, r, w, h);
+    const px = (LIMITS.referenceViewport / Math.min(w, h)) * Math.sqrt(areaScale);
+    const travels = e.motion !== 'static';
+    const moves = travels || e.spinSpeed !== 0 || !!e.rock || e.growAmp > 0 || (!!e.emit && e.emit.growFrom !== e.emit.growTo);
+    if (!partsCompositeAlone(s, fr.sx * px, fr.sy * px, moves) && !spriteKeyed(li)) return 1;
+    const place = placePath(s, e, w, h, map);
     const lit = pathParts(s).reduce((sum, part) => {
       const ink = partInkArea(part, fr.sx, fr.sy, r);
-      return sum + Math.min(w * h, (ink.fill + ink.stroke) * areaScale);
+      return sum + Math.min(w * h, (ink.fill + ink.stroke) * areaScale * (travels ? 1 : shareInFrame(partBoxAt(part, place), w, h)));
     }, 0);
     return lit / pixArea;
   };
@@ -430,7 +441,7 @@ export function adviseSpec(
         const alpha = pulsePeak ? Math.min(1, e.alpha + e.pulseAmp) : e.alpha;
         const ink = paintA === 1 ? (pixArea * alpha * duty) / (w * h) : (pixArea * alpha * duty * paintA) / (w * h);
         totalCoverage += ink;
-        if (additive) additiveInk += ink * lineShare(layer.sprite, e, pixArea, areaScale) * partsStack(layer.sprite, e, pixArea, areaScale);
+        if (additive) additiveInk += ink * lineShare(layer.sprite, e, pixArea, areaScale) * partsStack(li, layer.sprite, e, pixArea, areaScale, map);
       }
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {
@@ -1582,6 +1593,30 @@ function entityReachesBox(e: Entity, r: number, box: TextBoxAt, w: number, h: nu
   return boxesMeet(map ? mapBox(map, reach) : reach, box);
 }
 
+/** Where a path drawing's unit-box points land on screen, as the renderer paints them: the frame, then the turn, the place, the transform (`map`). */
+function placePath(s: PolygonSprite, e: Entity, w: number, h: number, map: ((p: Pt) => Pt) | null): (q: Pt) => Pt {
+  const fr = pathFrame(s, e.size / 2, w, h);
+  const c = positionAt(e, 0, w, h);
+  const cos = Math.cos(e.rotate ?? 0);
+  const sin = Math.sin(e.rotate ?? 0);
+  return (q) => {
+    const x = (q.x - fr.ox) * fr.sx;
+    const y = (q.y - fr.oy) * fr.sy;
+    const p = { x: c.x + x * cos - y * sin, y: c.y + x * sin + y * cos };
+    return map ? map(p) : p;
+  };
+}
+
+/** The screen box round one part of a placed drawing. */
+const partBoxAt = ({ box: { cx, cy, hw, hh } }: ResolvedPart, place: (q: Pt) => Pt): ScreenBox => mapBox(place, { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh });
+
+/** The share of a box that lies inside the frame, 0..1. */
+function shareInFrame(b: ScreenBox, w: number, h: number): number {
+  const area = (b.x1 - b.x0) * (b.y1 - b.y0);
+  const seen = Math.max(0, Math.min(w, b.x1) - Math.max(0, b.x0)) * Math.max(0, Math.min(h, b.y1) - Math.max(0, b.y0));
+  return area > 0 ? seen / area : 1;
+}
+
 /**
  * Which inks of a path drawing that stays in place land on `box`: a fill by its
  * own part's bounds, a stroke by the lines it draws, never by the unit box the
@@ -1599,33 +1634,22 @@ function inksOnBox(spec: SaverSpec, layer: LayerSpec, e: Entity, box: TextBoxAt,
   const r = e.size / 2;
   const fr = pathFrame(s, r, w, h);
   const c = positionAt(e, 0, w, h);
-  const cos = Math.cos(e.rotate ?? 0);
-  const sin = Math.sin(e.rotate ?? 0);
-  // Unit box to screen, as the renderer paints it: the frame, then the turn, the place, the transform.
-  const framed = (q: Pt): Pt => ({ x: (q.x - fr.ox) * fr.sx, y: (q.y - fr.oy) * fr.sy });
-  const place = (q: Pt): Pt => {
-    const { x, y } = framed(q);
-    const p = { x: c.x + x * cos - y * sin, y: c.y + x * sin + y * cos };
-    return map ? map(p) : p;
-  };
+  const place = placePath(s, e, w, h, map);
   return (part, ink) => {
     if (ink === 'fill' && part.flat.points.length < 3) return false;
     const half = ink === 'stroke' ? (part.stroke!.width * r) / 2 : 0;
     if (turns) {
       let far = 0;
       for (const { points } of part.flat.lines) for (const [x, y] of points) {
-        const p = framed({ x, y });
-        far = Math.max(far, Math.hypot(p.x, p.y));
+        far = Math.max(far, Math.hypot((x - fr.ox) * fr.sx, (y - fr.oy) * fr.sy));
       }
       const reach = boxAbout(c, far + half);
       return boxesMeet(map ? mapBox(map, reach) : reach, box);
     }
-    if (ink === 'fill') {
-      const { cx, cy, hw, hh } = part.box;
-      return boxesMeet(mapBox(place, { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh }), box);
-    }
+    if (ink === 'fill') return boxesMeet(partBoxAt(part, place), box);
     // The whole line, whatever span `draw` shows now: it may be drawn on later.
-    const lineHalf = half * paintSize(spec, layer);
+    // Its width grows by the most any axis is stretched, not the mean of the two.
+    const lineHalf = half * paintStretch(spec, layer);
     return part.flat.lines.some(({ points, closed }) => {
       const pts = points.map(([x, y]) => place({ x, y }));
       if (closed) pts.push(pts[0]!);
