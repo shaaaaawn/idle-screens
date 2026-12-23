@@ -2,7 +2,7 @@ import { createRng } from '@idle-screens/core';
 import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
-import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
+import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, partInkArea, partsCompositeAlone, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
 import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
@@ -333,6 +333,20 @@ export function adviseSpec(
 
   }
 
+  // A blended drawing's parts land one on another, each a layer of light of its
+  // own (F173, X1292), so for the additive sum the frame caps every part and
+  // not the drawing: ten full-frame parts are ten frames of light.
+  const partsStack = (s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number): number => {
+    if (!(pixArea > 0) || s.kind !== 'polygon' || !isPathPolygon(s) || !partsCompositeAlone(s)) return 1;
+    const r = e.size / 2;
+    const fr = pathFrame(s, r, w, h);
+    const lit = pathParts(s).reduce((sum, part) => {
+      const ink = partInkArea(part, fr.sx, fr.sy, r);
+      return sum + Math.min(w * h, (ink.fill + ink.stroke) * areaScale);
+    }, 0);
+    return lit / pixArea;
+  };
+
   // Alpha-weighted pixel coverage: how much of the viewport is "visibly filled".
   // A closure over the built entities so the F160 peak (below) can re-measure
   // the same picture with only its paint opacities changed.
@@ -398,7 +412,7 @@ export function adviseSpec(
         }
         const ink = paintA === 1 ? (pixArea * e.alpha * duty) / (w * h) : (pixArea * e.alpha * duty * paintA) / (w * h);
         totalCoverage += ink;
-        if (additive) additiveInk += ink;
+        if (additive) additiveInk += ink * partsStack(layer.sprite, e, pixArea, areaScale);
       }
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {

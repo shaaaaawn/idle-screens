@@ -530,6 +530,11 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     holds a whole illustration, and a counted layer reuses it: a balloon with
     gores, shading, ropes and basket × 7 drifting entities, all parts moving
     as one.
+    Under a layer `blend`, or an alpha below 1, overlapping parts build up on
+    each other: three stacked `screen` parts are three layers of light, and
+    soon white. A heavy drawing (about 128 outline points, a stroked point
+    counting as three) can be composited once instead, as one picture, and so
+    look darker. When a glow has to land exactly, give it a layer of its own.
   - **When a polygon needs a `color`.** The sprite's `color` (or a `colors`
     palette) is the entity colour, and it is required exactly when something
     paints it:

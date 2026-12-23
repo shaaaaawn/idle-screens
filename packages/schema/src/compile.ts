@@ -30,7 +30,7 @@ import { LIMITS } from './types';
 import { FIELD_RASTER_SHORT_SIDE, FIELD_RASTER_SHORT_SIDE_LOW, fieldRgbAt, fieldSampleTime } from './field';
 import { createFinishPass, createSceneCanvas, presentWithFinish, type FinishPass } from './finish';
 import { canMorph, canWrapMorph, morphChainRoot, normalizeSeed, resolveSegment, segmentRenderSeed, segmentStart, sequenceSwapCompatible, sequenceWantsFinish } from './sequence';
-import { FEATHER_MASK_SIZE, FONT_PX_RE, entityColor, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FEATHER_MASK_SIZE, FONT_PX_RE, entityColor, barBox, barFraction, featherRamp, isPathPolygon, isShapedSprite, partsCompositeAlone, pathDrawCost, pathFrame, pathPaintSig, pathParts, polygonFillRule, polygonPoints, ribbonSides, strokeDrawnAt, strokeDrawnSamples, strokeLines, strokeOutline, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 
 const DEFAULT_STEER_DUR = 1000;
@@ -329,8 +329,6 @@ function overridesStayValid(authored: SaverSpec, overrides: ReadonlyMap<string, 
 
 type PathFrameT = { sx: number; sy: number; ox: number; oy: number; uniform: boolean };
 
-/** Path polygons with at least this many outline points draw from a render-once bitmap. */
-const PATH_BLIT_MIN_POINTS = 128;
 /** A run of static path layers earns a full-frame plate only past this many outline points — below it, the plate copy costs more than the fills it saves. */
 const PLATE_MIN_POINTS = 2500;
 /** Distinct bitmaps one path sprite may hold before it is judged "changing" and flushed. */
@@ -1408,7 +1406,7 @@ class SpecInstance implements SaverInstance {
       const resolvedColor = entityColor(sprite, e.colorIndex);
       if (isPathPolygon(sprite)) {
         const fr = pathFrame(sprite, r, this.w, this.h);
-        if (pathDrawCost(sprite) >= PATH_BLIT_MIN_POINTS && !this.noPathCache && this.drawingSteady(built, sprite) && this.blitPath(sprite, p, r, rot, resolvedColor, fr)) return;
+        if (!partsCompositeAlone(sprite) && !this.noPathCache && this.drawingSteady(built, sprite) && this.blitPath(sprite, p, r, rot, resolvedColor, fr)) return;
         ctx.save();
         ctx.translate(p.x, p.y);
         if (rot) ctx.rotate(rot);

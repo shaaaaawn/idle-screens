@@ -1316,6 +1316,19 @@ export function pathDrawCost(s: PolygonSprite): number {
   return c;
 }
 
+/** A path drawing of at least this cost is painted from one bitmap of itself once it holds still. */
+export const PATH_BLIT_MIN_POINTS = 128;
+
+/**
+ * Whether the canvas composites a drawing's parts one at a time, so overlapping
+ * parts of a `lighter` / `screen` / `multiply` (or translucent) drawing build
+ * up on each other. A heavier drawing is composited once, as one picture, when
+ * it is painted from its bitmap.
+ */
+export function partsCompositeAlone(s: PolygonSprite): boolean {
+  return pathDrawCost(s) < PATH_BLIT_MIN_POINTS;
+}
+
 /**
  * A part's stroke as thin quads (one per segment, `width` unit-box units
  * wide), scaled by `radius` px and centred on (0,0): what perception

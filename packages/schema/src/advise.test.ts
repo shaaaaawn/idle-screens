@@ -329,6 +329,19 @@ describe('adviseSpec', () => {
     expect(adviseSpec(plain).map((w) => w.code)).toContain('streak-on-static');
   });
 
+  it('counts every part of a blended drawing as its own layer of light (F173)', () => {
+    // The parts of one drawing composite one at a time under the layer's blend, so four full-frame washes are four frames of light.
+    const wash = (n: number, blend: 'screen' | undefined): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ count: 1, blend, alpha: [0.4, 0.4], position: { x: 0.5, y: 0.5 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], span: 'screen', parts: Array.from({ length: n }, () => ({ path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z', color: '#8060ff' })) }, motion: { type: 'static' } }],
+    });
+    const saturates = (s: SaverSpec): boolean => adviseSpec(s).some((w) => w.code === 'additive-saturation');
+    expect(saturates(wash(4, 'screen'))).toBe(true);
+    expect(saturates(wash(2, 'screen'))).toBe(false); // 0.8 of a frame
+    expect(saturates(wash(4, undefined))).toBe(false); // painted over, not added
+  });
+
   it('warns when additive layers stack past the saturation ceiling (F35)', () => {
     // The stack the analytic model rated healthy: 250 large bright "lighter"
     // discs that clip to white on a real canvas.
