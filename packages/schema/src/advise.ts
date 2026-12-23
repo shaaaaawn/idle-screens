@@ -242,9 +242,15 @@ export function adviseSpec(
 
     if (layer.sprite.kind === 'circle') {
       const maxR = entities.reduce((m, e) => Math.max(m, e.size / 2), 0);
-      // The pulse peak, not the base: a layer at alpha 0 that pulses lit is seen (F172).
-      const maxAlpha = entities.reduce((m, e) => Math.max(m, Math.min(1, e.alpha + e.pulseAmp)), 0);
-      if (maxR * maxAlpha < 0.05) {
+      const maxAlpha = entities.reduce((m, e) => Math.max(m, e.alpha), 0);
+      // The pulse peak, not the base: a layer at alpha 0 that pulses lit is
+      // seen (F172), if the layer's own opacity lets the pulse through — now,
+      // or once a key raises it.
+      const pulseAlpha = entities.reduce((m, e) => Math.max(m, Math.min(1, e.alpha + e.pulseAmp)), 0);
+      const pulseShows = (at: SaverSpec): boolean => maxR * pulseAlpha * paintOpacity(at, at.layers[li]!) >= 0.05;
+      const unlit = maxR * maxAlpha < 0.05
+        && !(pulseAlpha > maxAlpha && (pulseShows(spec) || ((): boolean => { const p = peak(); return !!p && pulseShows(p.spec); })()));
+      if (unlit) {
         warnings.push({
           path: `layers[${li}]`,
           code: 'invisible-layer',

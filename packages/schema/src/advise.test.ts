@@ -1278,9 +1278,10 @@ describe('adviseSpec — text-safe-area on long undeclared text', () => {
 });
 
 describe('a pulsing layer is judged at its peak (F172)', () => {
-  const codes = (alpha: [number, number], amp?: number) => adviseSpec({
-    schemaVersion: 1, id: 'fireflies', label: 'fireflies',
+  const codes = (alpha: [number, number], amp?: number, opacity?: number, timeline?: SaverSpec['timeline']) => adviseSpec({
+    schemaVersion: 1, id: 'fireflies', label: 'fireflies', ...(timeline ? { timeline } : {}),
     layers: [{
+      ...(opacity === undefined ? {} : { opacity }),
       count: 16, sprite: { kind: 'circle', radius: [0.008, 0.01], color: '#ffd9a0', soft: true },
       alpha, blend: 'lighter', motion: { type: 'drift', speed: [0.01, 0.02] },
       ...(amp ? { pulse: { amp, period: 2300 } } : {}),
@@ -1294,5 +1295,10 @@ describe('a pulsing layer is judged at its peak (F172)', () => {
 
   it('still raises invisible-layer when nothing lights it', () => {
     expect(codes([0, 0])).toContain('invisible-layer');
+  });
+
+  it("a pulse the layer's own opacity hides lights nothing, until a key raises it", () => {
+    expect(codes([0, 0], 0.45, 0.005)).toContain('invisible-layer');
+    expect(codes([0, 0], 0.45, 0, { keys: [{ t: 9000, path: 'layers.0.opacity', value: 1, dur: 1000 }] })).not.toContain('invisible-layer');
   });
 });
