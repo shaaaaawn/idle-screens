@@ -265,16 +265,16 @@ function textBlockRevealFraction(
  * coverage is exact horizontally and POLYGON_SCANLINES-sampled vertically, and
  * a self-intersecting outline fills both lobes, as `ctx.fill()` does.
  */
+/** Where unit-box point (u, v) falls along a path gradient, in stop units (0..1 between the gradient's ends, unclamped). */
+export function gradientPosition(gr: PathGradient, u: number, v: number): number {
+  if (gr.type !== 'linear') return Math.hypot(u - gr.center[0], v - gr.center[1]) / gr.radius;
+  const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
+  return ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / (dx * dx + dy * dy || 1);
+}
+
 /** A path gradient at unit-box point (u, v): luma and opacity of the interpolated stop. */
 function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; rgb: Rgb; opacity: number } {
-  let t: number;
-  if (gr.type === 'linear') {
-    const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
-    const len2 = dx * dx + dy * dy || 1;
-    t = ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / len2;
-  } else {
-    t = Math.hypot(u - gr.center[0], v - gr.center[1]) / gr.radius;
-  }
+  let t = gradientPosition(gr, u, v);
   const st = gr.stops;
   t = Math.max(st[0]!.at, Math.min(st[st.length - 1]!.at, t));
   let k = 0;

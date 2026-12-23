@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { analyzeFlashes } from '@idle-screens/validator';
 import { flashSamplingForecast, lumaKeyTimes, MAX_TOTAL_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
 import { sweptBox, transformPoint, type TransformRange } from './paint';
 import { luminanceGrid } from './perceive';
@@ -436,6 +437,101 @@ describe('timelineFlashReport: a jump that lands on another key of the same path
     for (let i = 0; i < 20; i++) keys.push({ t: i * 200, path: 'top.opacity', value: i % 2 ? 0.95 : 1, dur: 200, ease: 'linear' });
     expect(lumaKeyTimes(scene('#000000', [fullFrame('top', '#ffffff')], keys)).times.length).toBe(21 + 20);
     expect(checked(scene('#000000', [fullFrame('top', '#ffffff')], keys)).fails).toBe(false);
+  });
+});
+
+describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', () => {
+  // White bars on black in the first 0.3 of a full-frame gradient, slid 0.7 along it and back.
+  const bars = (n: number): Array<{ at: number; color: string }> =>
+    Array.from({ length: n }, (_, i) => ({ at: Number(((0.3 * i) / (n - 1)).toFixed(4)), color: i % 2 ? '#ffffff' : '#000000' }));
+  const G = 'g.sprite.gradient';
+  const painted = (gradient: unknown, keys: unknown[], duration: number): SaverSpec =>
+    scene('#000000', [{ ...fullFrame('g', '#ffffff'), sprite: { kind: 'polygon', radius: [1, 1], color: '#ffffff', path: square, gradient } }], keys, duration);
+  const linear = (stops: unknown): unknown => ({ type: 'linear', from: [-1, 0], to: [1, 0], stops });
+  const both = (gap: number, keys: (out: boolean, t: number) => unknown[]): unknown[] => [...keys(true, 0), ...keys(false, gap)];
+  const slide = (n: number, gap: number, prefix = G, ease = 'linear'): unknown[] =>
+    both(gap, (out, t) => bars(n).map((st, i) => ({ t, path: `${prefix}.stops.${i}.at`, value: Number((st.at + (out ? 0.7 : 0)).toFixed(4)), dur: gap, ease })));
+  /** The WCAG analyzer over every 60 Hz frame of two seconds. */
+  const at60 = (spec: SaverSpec): boolean =>
+    analyzeFlashes(Array.from({ length: 121 }, (_, i) => ({ t: (i * 1000) / 60, lum: luminanceGrid(spec, { t: (i * 1000) / 60, cols: 16, rows: 9 }, 200, true).cells }))).general.fails;
+
+  const strobes: Array<[string, SaverSpec]> = [
+    ['three white bars, every stop slid together, 300 ms each way', painted(linear(bars(7)), slide(7, 300), 600)],
+    ['eight stops at the 200 ms key floor', painted(linear(bars(8)), slide(8, 200), 400)],
+    ['an `out` ease, whose bands bunch at the start', painted(linear(bars(7)), slide(7, 300, G, 'out'), 600)],
+    ['a `spring` ease', painted(linear(bars(7)), slide(7, 300, G, 'spring'), 600)],
+    ['`from` and `to`', painted(linear(bars(8)), both(400, (out, t) => [
+      { t, path: `${G}.from`, value: [out ? 0.4 : -1, 0], dur: 400, ease: 'linear' }, { t, path: `${G}.to`, value: [out ? 2 : 1, 0], dur: 400, ease: 'linear' }]), 800)],
+    ['a radial `radius`', painted({ type: 'radial', center: [0, 0], radius: 0.5, stops: bars(7) }, both(300, (out, t) => [{ t, path: `${G}.radius`, value: out ? 4 : 0.5, dur: 300, ease: 'linear' }]), 600)],
+    ['a radial `center`, by element', painted({ type: 'radial', center: [-1.5, 0], radius: 1, stops: bars(5) }, both(250, (out, t) => [{ t, path: `${G}.center.0`, value: out ? 1.5 : -1.5, dur: 250, ease: 'linear' }]), 500)],
+    ['the whole `gradient`', painted(linear(bars(7)), both(300, (out, t) => [{ t, path: G, value: linear(bars(7).map((st) => ({ ...st, at: Number((st.at + (out ? 0.7 : 0)).toFixed(4)) }))), dur: 300, ease: 'linear' }]), 600)],
+    ['a background gradient', { ...scene('#000000', [fullFrame('g', '#ffffff', 0)], slide(7, 300, 'background'), 600), background: { type: 'gradient', stops: bars(7) } } as unknown as SaverSpec],
+  ];
+  it.each(strobes)('refuses %s', (_, spec) => {
+    expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+    expect(at60(spec)).toBe(true);
+    const r = checked(spec);
+    expect(r).toMatchObject({ fails: true });
+    expect(r.incomplete).toBeUndefined(); // seen, not refused for density
+  });
+
+  it('sees bands that race past and back inside a long glide', () => {
+    // Fine rings whose centre crosses the frame: slow glides overall, but each ring passes a point twice within a few hundred ms.
+    const rings = (radius: number, n: number, step: number): unknown => ({ type: 'radial', center: [0, 0], radius, stops: Array.from({ length: n }, (_, i) => ({ at: Number((i * step).toFixed(4)), color: i % 2 ? '#ffffff' : '#000000' })) });
+    const across = (gradient: unknown, dur: number, ease: string): SaverSpec => {
+      const s = painted(gradient, [{ t: 0, path: `${G}.center`, value: [1.8, 0], dur, ease }, { t: dur, path: `${G}.center`, value: [-1.8, 0], dur, ease }], 0);
+      delete (s.timeline as { loop?: boolean }).loop;
+      delete (s.timeline as { duration?: number }).duration;
+      (s.layers[0]!.sprite as unknown as { radius: number[] }).radius = [1.8, 1.8];
+      return s;
+    };
+    for (const s of [across(rings(1.84, 8, 0.0132), 10000, 'spring'), across(rings(2.29, 8, 0.0102), 3000, 'smooth')]) {
+      expect(validateSpec(structuredClone(s)).errors).toEqual([]);
+      expect(timelineFlashReport(s)).toMatchObject({ fails: true });
+    }
+  });
+
+  it('follows a bounded number of a background\'s stops, the keyed ones among them', () => {
+    // One white stop among many black ones, swept down and back. An even spread alone would leave it out.
+    const stops = (n: number): Array<{ at: number; color: string }> => Array.from({ length: n }, (_, i) => ({ at: i / n, color: i === 10 ? '#ffffff' : '#000000' }));
+    const keys = Array.from({ length: 200 }, (_, k) => ({ t: k * 200, path: 'background.stops.10.at', value: k % 2 ? 0 : 1, dur: 200 }));
+    const spec = (n: number): SaverSpec => ({ ...scene('#000000', [fullFrame('g', '#ffffff', 0)], keys), background: { type: 'gradient', stops: stops(n) } }) as unknown as SaverSpec;
+    const cost = (n: number): number => {
+      const s = spec(n);
+      const t = performance.now();
+      const f = flashSamplingForecast(s);
+      expect(f.samples).toBeGreaterThan(0); // the keyed stop's passes were counted
+      return performance.now() - t;
+    };
+    const best = (n: number): number => Math.min(cost(n), cost(n), cost(n));
+    // 500x the stops, copied and sorted at every step, would be far past this.
+    expect(best(20_000)).toBeLessThan(20 * best(40) + 200);
+  });
+
+  it('draws nothing for a slow slide, or one soft highlight crossing in under a second', () => {
+    const slow = painted(linear(bars(8)), slide(8, 8000), 16000);
+    const sheen = painted(linear([{ at: 0, color: '#222222' }, { at: 0.1, color: '#ffffff' }, { at: 0.2, color: '#222222' }]),
+      [0, 1, 2].map((i) => ({ t: 1000, path: `${G}.stops.${i}.at`, value: 0.8 + i * 0.1, dur: 900 })), 8000);
+    for (const spec of [slow, sheen]) {
+      expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+      expect(at60(spec)).toBe(false);
+      expect(checked(spec)).toMatchObject({ fails: false, flashesPerSecond: 0 });
+      expect(grids).not.toHaveBeenCalled();
+    }
+  });
+
+  it('draws a fast sweep and passes it when too little of the frame flashes', () => {
+    const spec = painted(linear(bars(7)), slide(7, 300), 600);
+    const bar = structuredClone(spec);
+    (bar.layers[0]!.sprite as unknown as { path: string }).path = 'M -1 -0.08 L 1 -0.08 L 1 0.08 L -1 0.08 Z';
+    expect(checked(spec).fails).toBe(true);
+    expect(checked(bar).fails).toBe(false);
+  });
+
+  it('leaves a gradient whose colours alone are keyed to the key-boundary count', () => {
+    const spec = painted(linear(bars(8)), [0, 1, 2, 3].map((i) => ({ t: i * 1000, path: `${G}.stops.1.color`, value: i % 2 ? '#ffffff' : '#888888', dur: 500 })), 4000);
+    expect(checked(spec).fails).toBe(false);
+    expect(grids).not.toHaveBeenCalled();
   });
 });
 
