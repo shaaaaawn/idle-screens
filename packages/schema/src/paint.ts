@@ -159,6 +159,12 @@ export function paintSize(spec: SaverSpec, layer: LayerSpec): number {
   return transformSize(layer.transform) * transformSize(groupOf(spec, layer)?.transform);
 }
 
+/** The most one axis is stretched by a layer's own and its group's transforms: what a line's width can grow by. */
+export function paintStretch(spec: SaverSpec, layer: LayerSpec): number {
+  const most = (t: LayerTransform | undefined): number => Math.abs(t?.scale ?? 1) * Math.max(Math.abs(t?.scaleX ?? 1), Math.abs(t?.scaleY ?? 1));
+  return most(layer.transform) * most(groupOf(spec, layer)?.transform);
+}
+
 /**
  * The point map a layer is painted through — its own transform about its
  * origin, then its group's about the viewport centre — or null when neither

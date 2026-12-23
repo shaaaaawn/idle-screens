@@ -22,6 +22,16 @@ const cases = [
   ['evenodd-rosette', [0, 1, 2, 3, 4, 5].map((i) => c(0.3, 0.3 * Math.cos((i * Math.PI) / 3), 0.3 * Math.sin((i * Math.PI) / 3))).join(' '), 'evenodd'],
   ['nonzero-as-drawn', 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z M -0.5 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 Z', 'nonzero'],
   ['open-lines', 'M -0.8 0 C -0.4 -0.6 0.4 0.6 0.8 0 M -0.5 0.5 L 0.5 0.5', 'auto'],
+  // Numbers that once trapped Int() in the Swift port (audit 2026-11-18 #6).
+  ['trap-arc-radius-inf', 'M0 0 A1e400 1 0 0 1 0.5 0 L0.5 0.5 L0 0.5 Z', 'auto'],
+  ['trap-arc-radius-overflow', 'M0 0 A1e200 1e200 0 0 1 0.5 0 L0.5 0.5 L0 0.5 Z', 'auto'],
+  ['trap-arc-rotation-inf', 'M0 0 A1 1 1e400 0 1 0.5 0 L0.5 0.5 L0 0.5 Z', 'auto'],
+  ['trap-arc-endpoint-inf', 'M0 0 A1 1 0 0 1 1e400 0 L0.5 0.5 L0 0.5 Z', 'auto'],
+  ['trap-cubic-inf-then-S', 'M0 0 C1e400 0 0.2 -0.3 1e400 0 S0.5 0.5 0.5 0.5 L0 0.5 Z', 'auto'],
+  ['trap-quad-inf', 'M0 0 Q1e400 0 1e400 0 L0.5 0.5 L0 0.5 Z', 'auto'],
+  // Strokes that double back on themselves keep their tip; the fill outline drops it (F179).
+  ['hairpin-open', 'M -1 0 L 1 0 L 0 0 M 0 0.5 L -0.8 0.5 L -0.4 0.5 L 0.6 0.5 L 0.2 0.5', 'auto'],
+  ['hairpin-closed', 'M -0.5 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 L -0.5 -0.9 Z', 'auto'],
 ];
 const out = cases.map(([name, d, rule]) => {
   const f = flattenPath(d, rule);

@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { adviseSpec, adviseSequence } from './advise';
 import { describeScene } from './describe';
 import { EXAMPLE_SPECS, LOBBY_TALK_SPEC } from './examples/index';
-import type { IdleSequence, SaverSpec } from './types';
+import type { IdleSequence, SaverSpec, TimelineKey } from './types';
 
 const base: SaverSpec = {
   schemaVersion: 1,
@@ -327,6 +327,43 @@ describe('adviseSpec', () => {
     expect(adviseSpec(rotor).map((w) => w.code)).not.toContain('streak-on-static');
     const plain: SaverSpec = { ...rotor, layers: [{ ...rotor.layers[0]!, spin: undefined }] };
     expect(adviseSpec(plain).map((w) => w.code)).toContain('streak-on-static');
+  });
+
+  it('counts every part of a blended drawing as its own layer of light (F173)', () => {
+    // The parts of one drawing composite one at a time under the layer's blend, so four full-frame washes are four frames of light.
+    const wash = (n: number, blend: 'screen' | undefined): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ count: 1, blend, alpha: [0.4, 0.4], position: { x: 0.5, y: 0.5 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], span: 'screen', parts: Array.from({ length: n }, () => ({ path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z', color: '#8060ff' })) }, motion: { type: 'static' } }],
+    });
+    const saturates = (s: SaverSpec): boolean => adviseSpec(s).some((w) => w.code === 'additive-saturation');
+    expect(saturates(wash(4, 'screen'))).toBe(true);
+    expect(saturates(wash(2, 'screen'))).toBe(false); // 0.8 of a frame
+    expect(saturates(wash(4, undefined))).toBe(false); // painted over, not added
+  });
+
+  it('counts a heavy drawing once only while the canvas draws it from its bitmap (F173)', () => {
+    const edge = (n: number): string => `M -1 -1 ${Array.from({ length: n }, (_, i) => `L ${(-1 + (2 * (i + 1)) / n).toFixed(4)} ${i % 2 ? -1 : -0.98}`).join(' ')} L 1 1 L -1 1 Z`; // ragged: points along a straight line are dropped
+    const washes = (points: number, keys?: TimelineKey[]): SaverSpec => ({
+      ...base,
+      units: 'viewport',
+      layers: [{ key: 'wash', count: 1, blend: 'screen', alpha: [0.4, 0.4], position: { x: 0.5, y: 0.5 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], span: 'screen', parts: Array.from({ length: 4 }, () => ({ path: edge(points), color: '#8060ff' })) }, motion: { type: 'static' } }],
+      ...(keys ? { timeline: { loop: true, duration: 20000, keys } } : {}),
+    });
+    const saturates = (s: SaverSpec, viewport?: { width: number; height: number }): boolean => adviseSpec(s, viewport).some((w) => w.code === 'additive-saturation');
+    expect(saturates(washes(900))).toBe(false); // about 3,600 points over a 1080p frame: one picture
+    expect(saturates(washes(100))).toBe(true); // about 400: too sparse for a bitmap that size
+    expect(saturates(washes(100), { width: 480, height: 270 })).toBe(true); // the wall's answer, at any preview size
+    // Mostly below the frame, it lights only what shows.
+    const low = washes(100);
+    low.layers[0]!.position = { x: 0.5, y: 1.4 };
+    expect(saturates(low)).toBe(false);
+    // Wide lines whose centre is just below the frame still light its foot with half their width.
+    const lines = washes(100);
+    lines.layers[0] = { ...lines.layers[0]!, alpha: [1, 1], position: { x: 0.5, y: 1.05 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], parts: Array.from({ length: 12 }, () => ({ path: 'M -1 0 L 1 0', fill: false, stroke: { color: '#8060ff', width: 1 } })) } };
+    expect(saturates(lines)).toBe(true);
+    // Gliding, it is painted part by part however heavy it is.
+    expect(saturates(washes(900, [{ t: 0, path: 'wash.sprite.parts.0.color', value: '#6040ff', dur: 10000 }, { t: 10000, path: 'wash.sprite.parts.0.color', value: '#8060ff', dur: 10000 }]))).toBe(true);
   });
 
   it('warns when additive layers stack past the saturation ceiling (F35)', () => {
@@ -1261,5 +1298,31 @@ describe('adviseSpec — text-safe-area on long undeclared text', () => {
     const w = safe(line(long, 0.98, 'read'));
     expect(w).toHaveLength(1);
     expect(w[0]!.message).toContain("declared role: 'read'");
+  });
+});
+
+describe('a pulsing layer is judged at its peak (F172)', () => {
+  const codes = (alpha: [number, number], amp?: number, opacity?: number, timeline?: SaverSpec['timeline']) => adviseSpec({
+    schemaVersion: 1, id: 'fireflies', label: 'fireflies', ...(timeline ? { timeline } : {}),
+    layers: [{
+      ...(opacity === undefined ? {} : { opacity }),
+      count: 16, sprite: { kind: 'circle', radius: [0.008, 0.01], color: '#ffd9a0', soft: true },
+      alpha, blend: 'lighter', motion: { type: 'drift', speed: [0.01, 0.02] },
+      ...(amp ? { pulse: { amp, period: 2300 } } : {}),
+    }],
+  }, { width: 960, height: 540 }).map((w) => w.code);
+
+  it('raises neither advisory when the pulse lights it', () => {
+    expect(codes([0, 0], 0.45)).not.toContain('invisible-layer');
+    expect(codes([0, 0], 0.45)).not.toContain('sparse-scene');
+  });
+
+  it('still raises invisible-layer when nothing lights it', () => {
+    expect(codes([0, 0])).toContain('invisible-layer');
+  });
+
+  it("a pulse the layer's own opacity hides lights nothing, until a key raises it", () => {
+    expect(codes([0, 0], 0.45, 0.005)).toContain('invisible-layer');
+    expect(codes([0, 0], 0.45, 0, { keys: [{ t: 9000, path: 'layers.0.opacity', value: 1, dur: 1000 }] })).not.toContain('invisible-layer');
   });
 });

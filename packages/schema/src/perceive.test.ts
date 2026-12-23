@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diffScenes, dominanceRanking, luminanceGrid, motionStats, perceiveScene, perceiveSequenceFrame, renderBrailleMap, renderDensityMap, textSprites } from './perceive';
+import { diffScenes, dominanceRanking, gradientPosition, luminanceGrid, motionStats, perceiveScene, perceiveSequenceFrame, renderBrailleMap, renderDensityMap, textSprites } from './perceive';
 import type { IdleSequence } from './types';
 import { adviseSpec } from './advise';
 import { EXAMPLE_SPECS, POLYGONS_SPEC, WARP_TUNNEL_SPEC } from './examples/index';
@@ -251,6 +251,34 @@ describe('polygon outline rasterization', () => {
     const fill = (3 * Math.sqrt(3)) / (2 * Math.PI); // regular hexagon / circumscribed disc
     expect(disc.coverage).toBeGreaterThan(0);
     for (let i = 0; i < disc.cells.length; i++) expect(hex.cells[i]).toBeCloseTo(disc.cells[i]! * fill, 9);
+  });
+});
+
+describe('radial gradient focus', () => {
+  const at: Array<[number, number]> = [[0.505, 0.005], [-0.605, 0.305], [-0.305, -0.405], [0.805, 0.655]];
+  // Read off Chrome's canvas: createRadialGradient(focus, 0, center, radius), black to white. null: left unpainted.
+  it.each([
+    ['inside the circle', 1, [-0.3, -0.4], [0.631, 0.671, 0.016, 1]],
+    ['on the circle', 0.5, [0.5, 0], [null, 1, 1, null]],
+    ['outside it', 0.5, [0.9, 0.2], [0.988, 1, 1, null]],
+  ] as Array<[string, number, [number, number], Array<number | null>]>)('a focus %s puts each point where the canvas does', (_, radius, focus, canvas) => {
+    at.forEach(([u, v], i) => {
+      const t = gradientPosition({ type: 'radial', center: [0, 0], radius, focus, stops: [] }, u, v);
+      if (canvas[i] === null) expect(t).toBe(-Infinity);
+      else expect(Math.abs(Math.min(1, t) - canvas[i]!)).toBeLessThan(0.005);
+    });
+  });
+
+  it('is perceived where it lights the drawing, and paints nothing past its cone', () => {
+    const lit = (radius: number, focus: [number, number]): SaverSpec => ({
+      schemaVersion: 1, id: 'f', label: 'F', background: { type: 'solid', color: '#000000' },
+      layers: [{ count: 1, position: { x: 0.5, y: 0.5 }, motion: { type: 'static' }, sprite: { kind: 'polygon', radius: [0.5, 0.5], color: '#ffffff', path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z',
+        gradient: { type: 'radial', center: [0, 0], radius, focus, stops: [{ at: 0, color: '#ffffff' }, { at: 1, color: '#808080' }] } } }],
+    }) as unknown as SaverSpec;
+    const cell = (s: SaverSpec, x: number): number => luminanceGrid(s, { t: 0, cols: 16, rows: 9 }).cells[4 * 16 + x]!; // the square spans columns 4 to 11
+    expect(cell(lit(1, [-0.6, 0]), 5)).toBeGreaterThan(cell(lit(1, [-0.6, 0]), 8) + 0.1);
+    expect(cell(lit(0.4, [0.6, 0]), 11)).toBe(0); // behind the focus
+    expect(cell(lit(0.4, [0.6, 0]), 7)).toBeGreaterThan(0.4);
   });
 });
 

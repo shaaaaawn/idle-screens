@@ -164,6 +164,37 @@ describe('polygon.path', () => {
     const f = flattenPath('M -0.5 0 L 0.5 0 M -0.5 0.5 L 0 0.8 L 0.5 0.5 Z');
     expect(f.lines.map((l) => [l.points.length, l.closed])).toEqual([[2, false], [3, true]]);
   });
+  // F179: Douglas-Peucker measured a point against the chord's infinite line, so a point past the chord's end
+  // that comes back along the same line counted as on it, and the stroke was drawn cut short.
+  it('keeps the tip of a stroke that doubles back on itself (F179)', () => {
+    const line = (d: string) => flattenPath(d).lines[0]!.points;
+    expect(line('M -1 0 L 1 0 L 0 0')).toEqual([[-1, 0], [1, 0], [0, 0]]);
+    // Behind the start as well as past the end, and more than one turn on the same line.
+    expect(line('M 0 0 L -1 0 L 0.5 0')).toEqual([[0, 0], [-1, 0], [0.5, 0]]);
+    expect(line('M 0 0 L 0.8 0 L -0.8 0 L 0.6 0 L 0.2 0')).toEqual([[0, 0], [0.8, 0], [-0.8, 0], [0.6, 0], [0.2, 0]]);
+    // Only the turns are kept: the points sampled along each leg still go.
+    expect(line('M -1 0 L -0.5 0 L 0 0 L 0.5 0 L 1 0 L 0.7 0 L 0.4 0 L 0 0')).toEqual([[-1, 0], [1, 0], [0, 0]]);
+  });
+  it('keeps the tip on a closed stroke, and leaves the fill outline as it was (F179)', () => {
+    const f = flattenPath('M -0.5 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 L -0.5 -0.9 Z');
+    expect(f.lines).toEqual([{ closed: true, points: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [-0.5, -0.9]] }]);
+    expect(f.points).toEqual([[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]); // a spur has no area to fill
+    // A `points` polygon with a stroke is the same closed path.
+    const s = { kind: 'polygon' as const, radius: [1, 1] as [number, number], points: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5], [-0.5, -0.9]] as Array<[number, number]>, fill: false, stroke: { color: '#fff', width: 0.02 } };
+    expect(pathParts(s)[0]!.flat.lines[0]!.points).toHaveLength(5);
+  });
+  it('simplifies a stroke that ends where it began (a zero-length chord)', () => {
+    const line = (d: string) => flattenPath(d).lines[0]!.points;
+    expect(line('M 0 0 L 0.5 0 L 1 0 L 0.5 0 L 0 0')).toEqual([[0, 0], [1, 0], [0, 0]]);
+    expect(line('M 0.2 0.2 L 0.2 0.2 L 0.2 0.2')).toEqual([[0.2, 0.2], [0.2, 0.2]]);
+  });
+  it('still drops near-collinear stroke points, and a wobble within the tolerance', () => {
+    const wavy = (n: number, amp: number) => `M -1 0 ${Array.from({ length: n }, (_, k) => `L ${(-1 + (2 * (k + 1)) / n).toFixed(5)} ${(k + 1 < n ? amp * (k % 2 ? 1 : -1) : 0).toFixed(5)}`).join(' ')}`;
+    expect(flattenPath(wavy(40, 0.0004)).lines[0]!.points).toEqual([[-1, 0], [1, 0]]);
+    expect(flattenPath(wavy(40, 0.01)).lines[0]!.points.length).toBeGreaterThan(20);
+    expect(flattenPath('M -1 0 L 0.5003 0 L 0.5 0').lines[0]!.points).toEqual([[-1, 0], [0.5, 0]]); // an overshoot inside the tolerance
+    expect(flattenPath('M -0.5 -0.5 L 0 -0.5 L 0.5 -0.5 L 0.5 0 L 0.5 0.5 L -0.5 0.5 Z').lines[0]!.points).toHaveLength(4);
+  });
   it('validates gradient, stroke and fill: false', () => {
     const sp = (extra: Record<string, unknown>, d = 'M -0.5 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 Z') => {
       const x = spec(d);

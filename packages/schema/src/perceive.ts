@@ -18,7 +18,7 @@ import { adviseSpec } from './advise';
 import { cohesionOf, type LayerCohesion } from './cohesion';
 import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, rgbLuma, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
 import { FIELD_RASTER_SHORT_SIDE, fieldRgbAt, fieldSampleTime, rgb255Luma } from './field';
-import { FONT_PX_RE, entityColor, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FONT_PX_RE, entityColor, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, lineInkArea, partInkArea, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 import {
   alphaAt,
@@ -265,17 +265,37 @@ function textBlockRevealFraction(
  * coverage is exact horizontally and POLYGON_SCANLINES-sampled vertically, and
  * a self-intersecting outline fills both lobes, as `ctx.fill()` does.
  */
-/** A path gradient at unit-box point (u, v): luma and opacity of the interpolated stop. */
-function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; rgb: Rgb; opacity: number } {
-  let t: number;
+/**
+ * Where unit-box point (u, v) falls along a path gradient, in stop units (0..1
+ * between the gradient's ends, unclamped). A radial one runs from its `focus`
+ * (its centre, by default) to its circle, as the canvas draws it: the largest
+ * position whose circle passes through the point. -Infinity where none does: a
+ * focus on or outside the circle leaves everything beyond its cone unpainted.
+ */
+export function gradientPosition(gr: PathGradient, u: number, v: number): number {
   if (gr.type === 'linear') {
     const dx = gr.to[0] - gr.from[0], dy = gr.to[1] - gr.from[1];
-    const len2 = dx * dx + dy * dy || 1;
-    t = ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / len2;
-  } else {
-    t = Math.hypot(u - gr.center[0], v - gr.center[1]) / gr.radius;
+    return ((u - gr.from[0]) * dx + (v - gr.from[1]) * dy) / (dx * dx + dy * dy || 1);
   }
+  const [fx, fy] = gr.focus ?? gr.center;
+  const ex = gr.center[0] - fx, ey = gr.center[1] - fy;
+  if (ex === 0 && ey === 0) return Math.hypot(u - fx, v - fy) / gr.radius;
+  // |p - t·e| = t·radius, with p from the focus and e the focus-to-centre step: a·t² + 2b·t - c = 0.
+  const px = u - fx, py = v - fy;
+  const a = gr.radius * gr.radius - ex * ex - ey * ey;
+  const b = px * ex + py * ey;
+  const c = px * px + py * py;
+  if (Math.abs(a) < 1e-9) return b > 0 ? c / (2 * b) : -Infinity;
+  const root = b * b + a * c;
+  const t = a > 0 ? (Math.sqrt(root) - b) / a : (b + Math.sqrt(root)) / -a;
+  return root >= 0 && t >= 0 ? t : -Infinity;
+}
+
+/** A path gradient at unit-box point (u, v): luma and opacity of the interpolated stop. */
+function gradientAt(gr: PathGradient, u: number, v: number): { luma: number; rgb: Rgb; opacity: number } {
+  let t = gradientPosition(gr, u, v);
   const st = gr.stops;
+  if (t === -Infinity) return { luma: 0, rgb: { r: 0, g: 0, b: 0 }, opacity: 0 };
   t = Math.max(st[0]!.at, Math.min(st[st.length - 1]!.at, t));
   let k = 0;
   while (k < st.length - 2 && t > st[k + 1]!.at) k++;
@@ -1585,8 +1605,7 @@ function boxInkArea(s: Extract<LayerSpec['sprite'], { kind: 'rect' | 'bar' }>, e
 function entityInkArea(spec: SaverSpec, s: LayerSpec['sprite'], e: Entity, sz: number, t: number, w: number, h: number, scale: number): number {
   // A soft circle is a radial gradient to its radius: SOFT_DISC_MEAN of the disc.
   if (s.kind === 'circle') return Math.PI * (sz / 2) * (sz / 2) * (s.soft ? SOFT_DISC_MEAN : 1);
-  if (s.kind === 'ring') return Math.PI * sz * ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
-  if (s.kind === 'streak') return sz * ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
+  if (s.kind === 'ring' || s.kind === 'streak' || s.kind === 'stroke') return lineInkArea(s, sz, scale);
   if (s.kind === 'rect' || s.kind === 'bar') return boxInkArea(s, e, sz);
   if (s.kind === 'polygon') {
     // A soft one paints its fill through a radial gradient (softPolygonFactor);
@@ -1601,7 +1620,6 @@ function entityInkArea(spec: SaverSpec, s: LayerSpec['sprite'], e: Entity, sz: n
     }
     return ink;
   }
-  if (s.kind === 'stroke') return pathLength(strokeDrawnSamples(s, sz / 2)) * strokeWidthPx(s, scale) * (s.taper ? 0.64 : 1); // ∫ sin(πu) du = 2/π
   if (s.kind === 'text') {
     const box = textBox(s, e, { x: 0, y: 0 }, fontScaleFor(spec, w, h), scale);
     return box.halfX * 2 * box.halfY * 2 * 0.55;

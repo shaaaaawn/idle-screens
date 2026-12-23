@@ -74,7 +74,7 @@ function ease(k: TimelineKey, x: number): number {
 }
 
 /** One path's value at timeline-local time `tt`, starting from `start`. */
-function evalTrack(keys: TimelineKey[], start: unknown, tt: number, leaf?: string): unknown {
+export function evalTrack(keys: TimelineKey[], start: unknown, tt: number, leaf?: string): unknown {
   let from = start;
   let key: TimelineKey | null = null;
   const at = (tau: number): unknown => {
