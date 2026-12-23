@@ -282,6 +282,119 @@ describe('F147 X810: morph-structural-mismatch names the field that differs', ()
   });
 });
 
+describe('F165: advisories judge the ink a sprite paints, not its box', () => {
+  const at = { type: 'static' } as const;
+  const paper = { background: { type: 'solid', color: '#f3ead6' } } as const;
+  /** The additive layer a text-legibility warning blames, or null when there is none. */
+  const blamed = (s: SaverSpec): string | null | undefined => {
+    const w = adviseSpec(valid(s)).find((x) => x.code === 'text-legibility');
+    return w ? /under `(.+?)`/.exec(w.message)?.[1] : null;
+  };
+  type Drawing = Extract<LayerSpec['sprite'], { kind: 'polygon' }>;
+  const drawing = (key: string, sprite: Omit<Drawing, 'kind' | 'color'>, layer: Partial<LayerSpec> = {}): LayerSpec => ({
+    key,
+    count: 1,
+    sprite: { kind: 'polygon', color: '#ffffff', ...sprite },
+    alpha: [0.9, 0.9],
+    blend: 'lighter',
+    motion: at,
+    position: { x: 0.5, y: 0.5 },
+    ...layer,
+  });
+  const read = (key: string, y: number): LayerSpec => block(key, 'A quiet line to read', 0.5, y, { role: 'read', anchor: 'center', align: 'center', maxWidth: 0.9 });
+
+  describe('X1194: additive-saturation weighs a line by its stroke', () => {
+    const lit = (sprite: LayerSpec['sprite'], count = 3): SaverSpec => valid(scene([{ key: 'lit', count, sprite, alpha: [0.8, 0.8], blend: 'lighter', motion: at }]));
+    const saturates = (s: SaverSpec): boolean => codes(s).includes('additive-saturation');
+    const ring = (width: number): SaverSpec => lit({ kind: 'ring', radius: [0.45, 0.47], width, color: '#ffffff' });
+    const streak = (width: number): SaverSpec => lit({ kind: 'streak', length: [1, 1], width, color: '#ffffff' }, 6);
+    const stroke = (width: number): SaverSpec => lit({ kind: 'stroke', points: [[-1, 0], [0, 0.2], [1, 0]], length: [1, 1], width, color: '#ffffff' }, 6);
+
+    it('hairline rings, streaks and strokes are not a frame of light', () => {
+      expect([ring(0.002), streak(0.002), stroke(0.002)].map(saturates)).toEqual([false, false, false]);
+    });
+
+    it('the same lines drawn wide enough to fill the frame still warn, and so do discs', () => {
+      expect([ring(0.5), streak(0.5), stroke(0.5), lit({ kind: 'circle', radius: [0.45, 0.47], color: '#ffffff' }, 4)].map(saturates)).toEqual([true, true, true, true]);
+    });
+  });
+
+  describe('X1190: a stroke-only path lights the text its line crosses', () => {
+    const line = (y: number, path = 'M -1 0 L 1 0', layer: Partial<LayerSpec> = {}): SaverSpec =>
+      scene([drawing('line', { radius: [0.9, 0.9], path, fill: false, stroke: { color: '#ffffff', width: 0.005 } }, { position: { x: 0.5, y }, ...layer }), read('title', 0.4)]);
+
+    it('a line well below the title is not under it', () => {
+      expect([line(0.54), line(0.7, 'M 0 0 L 0 0')].map(blamed)).toEqual([null, null]);
+    });
+
+    it('a line, or a round dot, through the title still warns', () => {
+      // The last is put there by its transform.
+      expect([line(0.4), line(0.4, 'M 0 0 L 0 0'), line(0.6, undefined, { transform: { y: -0.2 } })].map(blamed)).toEqual(['line', 'line', 'line']);
+    });
+  });
+
+  describe('X1274: a parts drawing lights the text its parts reach', () => {
+    const foot = [{ path: 'M -0.4 0.8 L 0.4 0.8 L 0.4 0.9 L -0.4 0.9 Z', color: '#ffffff', opacity: 1 }];
+    const glints = (captionY: number, layer: Partial<LayerSpec> = {}, extra: Partial<SaverSpec> = {}): SaverSpec =>
+      scene([drawing('glints', { radius: [0.4, 0.4], parts: foot }, layer), read('caption', captionY)], extra);
+
+    const keyed = (path: string, value: number): SaverSpec => glints(0.3, { transform: { y: 0 } }, { timeline: { loop: true, duration: 20000, keys: [{ t: 8000, path, value, dur: 4000 }] } });
+
+    it('a part at the foot of the drawing is not under a caption at its head: scaled, keyed in place, or turning short of it', () => {
+      const small = [{ path: 'M -0.1 0.4 L 0.1 0.4 L 0.1 0.5 L -0.1 0.5 Z', color: '#ffffff' }];
+      const turning = scene([drawing('glints', { radius: [0.4, 0.4], parts: small }, { spin: [6, 6] }), read('caption', 0.2)]);
+      expect([glints(0.3), glints(0.3, { transform: { scale: 1.2 } }), keyed('glints.sprite.parts.0.opacity', 0.8), turning].map(blamed)).toEqual([null, null, null, null]);
+    });
+
+    it('the same part under the caption still warns', () => {
+      expect([glints(0.84), glints(0.9, { transform: { scale: 1.2 } }), glints(0.16, { rotate: [180, 180] }), glints(0.16, { spin: [6, 6] })].map(blamed)).toEqual(['glints', 'glints', 'glints', 'glints']);
+    });
+
+    it('a part the timeline can carry under the caption still warns', () => {
+      expect(blamed(keyed('glints.transform.y', -0.5))).toBe('glints');
+    });
+  });
+
+  describe('X1191: text-overlap compares turned labels as they are painted', () => {
+    const label = (key: string, x: number, rotate: number, layer: Partial<LayerSpec> = {}): LayerSpec =>
+      block(key, 'a slanted label', x, 0.5, { anchor: 'center', fontSize: 0.03 }, { rotate: [rotate, rotate], ...layer });
+
+    const overlap = (a: LayerSpec, b: LayerSpec): boolean => codes(valid(scene([a, b]))).includes('text-overlap');
+    const tilted = { transform: { rotate: 60, origin: 'anchor' } } satisfies Partial<LayerSpec>;
+    const mirrored = { transform: { rotate: 60, scaleX: -1, origin: 'anchor' } } satisfies Partial<LayerSpec>;
+
+    it('parallel slanted labels with a clear gap do not overlap', () => {
+      expect([overlap(label('a', 0.48, 60), label('b', 0.52, 60)), overlap(label('a', 0.48, 0, tilted), label('b', 0.52, 0, tilted))]).toEqual([false, false]);
+    });
+
+    it('slanted labels painted over each other still do', () => {
+      expect([overlap(label('a', 0.498, 60), label('b', 0.502, 60)), overlap(label('a', 0.498, 0, mirrored), label('b', 0.502, 0, mirrored))]).toEqual([true, true]);
+    });
+  });
+
+  describe('X1186: a multiply plate is part of the ground', () => {
+    const onPlate = (plate: string | null, ink: string): SaverSpec => valid(scene([
+      ...(plate ? [{ key: 'plate', count: 1, sprite: { kind: 'rect', width: [0.9, 0.9], aspect: [0.4, 0.4], color: plate }, alpha: [1, 1], blend: 'multiply', motion: at, position: { x: 0.5, y: 0.5 } } satisfies LayerSpec] : []),
+      block('type', 'KNOCKOUT', 0.5, 0.5, { role: 'read', anchor: 'center', align: 'center', color: ink }),
+    ], paper));
+    /** What the type itself is warned about. */
+    const found = (s: SaverSpec): string[] =>
+      adviseSpec(s).filter((w) => w.path === `layers[${s.layers.length - 1}].sprite` && ['low-contrast-layer', 'text-legibility'].includes(w.code)).map((w) => w.code).sort();
+
+    it('paper-coloured type knocked out of a dark multiply plate reads', () => {
+      expect(found(onPlate('#0b3f8f', '#f3ead6'))).toEqual([]);
+    });
+
+    it('without the plate, or on one that hardly darkens, it still warns', () => {
+      for (const plate of [null, '#fffbe8']) expect(found(onPlate(plate, '#f3ead6'))).toEqual(['low-contrast-layer', 'text-legibility']);
+    });
+
+    it('dark type a multiply plate swallows is now caught', () => {
+      expect(found(onPlate('#0b3f8f', '#10244a'))).toContain('text-legibility');
+    });
+  });
+});
+
 /**
  * The signature as it was written before it was split into named fields —
  * kept verbatim as the reference the refactor must reproduce byte for byte

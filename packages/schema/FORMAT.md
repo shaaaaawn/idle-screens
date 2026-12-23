@@ -682,10 +682,10 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
   `text-legibility` fires when the text colour's WCAG ratio falls below
   **4.5:1** against the background sampled at the box centre (gradient stops
   interpolated at rest, `band` honoured) — or, where an earlier static,
-  hard-edged, unblended layer covers the whole box (a backing chip), against
-  that layer composited over the page — **or** against the brightest
+  hard-edged layer, unblended or `multiply`, covers the whole box (a backing
+  chip), against that layer composited over the page — **or** against the brightest
   additive layer (`blend: lighter` / `screen`) whose entities can reach the
-  box and are at least a glyph tall, taken at its peak alpha (base + pulse)
+  box (a path drawing that stays in place: whose fills and strokes can) and are at least a glyph tall, taken at its peak alpha (base + pulse)
   composited over that background — a glow parked under a caption is
   measured, dust is not; both ratios appear in the message when an additive layer is beneath — a plate-less read reports only the background ratio. `text-safe-area`
   fires when the box (a `list`'s whole extent) lies within **5 %** of any
@@ -1354,8 +1354,9 @@ stands still.
   Three of the advisories are **spatial**, for static text:
   `text-off-screen` (a text/textBlock box crosses the viewport edge by more
   than 1%), `text-overlap` (two static text layers share more than 10% of
-  the smaller box; it carries both boxes as `boxes: [{x, y, w, h}]` in
-  viewport fractions so the fix needs no re-derivation) and
+  the smaller box, turned boxes compared as they are turned; it carries both,
+  as upright `boxes: [{x, y, w, h}]` in viewport fractions, so the fix needs no
+  re-derivation) and
   `layout-text-overlap` (two cells of one `list`/`table` layer do — its
   `gap` pitch is narrower than its labels; the message names the `gap` that
   clears them, and it carries the two boxes too). A pair `text-overlap` finds
