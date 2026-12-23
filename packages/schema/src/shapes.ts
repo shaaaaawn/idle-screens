@@ -467,6 +467,12 @@ export function strokeWidthPx(s: { width?: number }, scale: number): number {
   return Math.max(0.5, (s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
 }
 
+/** What a line sprite paints at size `sz`, in px²: the length it draws × its width, not the disc or box it spans. */
+export function lineInkArea(s: Extract<SpriteSpec, { kind: 'ring' | 'streak' | 'stroke' }>, sz: number, scale: number): number {
+  if (s.kind === 'stroke') return pathLength(strokeDrawnSamples(s, sz / 2)) * strokeWidthPx(s, scale) * (s.taper ? 0.64 : 1); // ∫ sin(πu) du = 2/π
+  return (s.kind === 'ring' ? Math.PI : 1) * sz * ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
+}
+
 /**
  * A feathered rect's opacity at normalised box coordinates `(u, v)` (0..1
  * across its width and height): a separable linear ramp, `featherRamp(u) ×

@@ -1,12 +1,12 @@
 import { createRng } from '@idle-screens/core';
 import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
-import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
+import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, multiplyPlate, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
-import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, pathFrame, pathInkArea, pathParts, polygonInkArea, polygonPoints, ruleArea } from './shapes';
+import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, lineInkArea, pathFrame, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonPoints, ruleArea, type ResolvedPart } from './shapes';
 import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
-import { groupOf, mapBox, paintMap, paintOpacity, paintSize } from './paint';
+import { groupOf, mapBox, paintMap, paintOpacity, paintSize, type Pt } from './paint';
 import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineSampleTimes, timelineTracks, withoutTimeline } from './timeline';
 import { flashSampleTimes, lumaKeyTimes } from './flash-timeline';
 import { SEAMLESS_PERIOD_KINDS, periodWithoutTimeline } from './period';
@@ -114,6 +114,8 @@ export function adviseSpec(
   // Which layers a timeline key can change (F145, X776): text counts as
   // static only when no key touches it. Null without a timeline.
   const keyed = keyedLayers(authored);
+  // …and which of them a key can move: an additive one may then sweep under any text.
+  const swept = sweptLayers(authored);
   // A `timeline` resolves at the sample time; without one this is `spec` itself.
   spec = resolveTimelineAt(spec, opts.t ?? COHESION_T);
   // F160 (X969): without an explicit `t`, one default instant is not "the
@@ -333,6 +335,14 @@ export function adviseSpec(
 
   }
 
+  // A ring, streak or stroke lights the line it draws, not the box it sits in:
+  // three hairline rings are not a full frame of light (F165, X1194). Only the
+  // additive sum is weighed this way; the coverage total keeps the box.
+  const lineShare = (s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number): number =>
+    pixArea > 0 && (s.kind === 'ring' || s.kind === 'streak' || s.kind === 'stroke')
+      ? Math.min(1, (lineInkArea(s, e.size, scale) * areaScale) / pixArea)
+      : 1;
+
   // Alpha-weighted pixel coverage: how much of the viewport is "visibly filled".
   // A closure over the built entities so the F160 peak (below) can re-measure
   // the same picture with only its paint opacities changed.
@@ -398,7 +408,7 @@ export function adviseSpec(
         }
         const ink = paintA === 1 ? (pixArea * e.alpha * duty) / (w * h) : (pixArea * e.alpha * duty * paintA) / (w * h);
         totalCoverage += ink;
-        if (additive) additiveInk += ink;
+        if (additive) additiveInk += ink * lineShare(layer.sprite, e, pixArea, areaScale);
       }
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {
@@ -828,13 +838,7 @@ export function adviseSpec(
       // `multiply`, is not free to hide behind a source-over assumption.
       const textPlate = (base: Rgb, alpha: number): Rgb => {
         if (blend === 'lighter' || blend === 'screen') return additivePlate(base, ink, alpha, blend);
-        if (blend === 'multiply') {
-          return {
-            r: base.r * (1 - alpha + ink.r * alpha),
-            g: base.g * (1 - alpha + ink.g * alpha),
-            b: base.b * (1 - alpha + ink.b * alpha),
-          };
-        }
+        if (blend === 'multiply') return multiplyPlate(base, ink, alpha);
         return sourceOverPlate(base, ink, alpha);
       };
       let out: Worst | null = null;
@@ -861,7 +865,7 @@ export function adviseSpec(
         if (bare) grounds.push({ rgb: bgAt(cx, cy), onSolid: false });
         for (const g of grounds) {
           const ground = legibilityRatio(textPlate(g.rgb, box.alpha), g.rgb);
-          const lit = brightestAdditivePlate(at, scene.entities, g.rgb, box, w, h);
+          const lit = brightestAdditivePlate(at, scene.entities, g.rgb, box, w, h, swept);
           const plate = lit ? legibilityRatio(textPlate(lit.rgb, box.alpha), lit.rgb) : Infinity;
           if (!out || Math.min(ground, plate) < Math.min(out.ground, out.plate)) {
             out = { ground, plate, plateLabel: lit?.label ?? null, onSolid: g.onSolid };
@@ -1004,6 +1008,7 @@ function staticTextBoxes(spec: SaverSpec, allEntities: Entity[][], hidden: boole
       const map = paintMap(spec, layer, w, h, scale);
       const both = rot && map ? (q: { x: number; y: number }) => map(turn(q)) : rot ? turn : map;
       const box = both ? { ...unturned, ...mapBox(both, unturned) } : unturned;
+      const corners = both && cornersOf(unturned).map(both);
       const raw = rot ? { ...unturned, ...mapBox(turn, unturned) } : unturned;
       // What the layer guarantees it paints, worst case: base alpha minus its
       // pulse trough (ignoring `emit`'s on/off envelope — a mark's on-screen
@@ -1014,7 +1019,7 @@ function staticTextBoxes(spec: SaverSpec, allEntities: Entity[][], hidden: boole
       const baseAlpha = Math.max(0, Math.min(1, e.alpha - e.pulseAmp)) * (s.kind === 'textBlock' ? (s.opacity ?? 1) : 1);
       const alpha = layer.opacity === undefined && layer.group === undefined ? baseAlpha : baseAlpha * paintOpacity(spec, layer);
       const str = s.kind === 'textBlock' ? textBlockText(s) : (s.strings[e.spriteIndex] ?? s.strings[0] ?? '');
-      textBoxes.push({ li, label, alpha, peak: Math.min(1, e.alpha + e.pulseAmp), str, ...box, rawW: raw.x1 - raw.x0, rawH: raw.y1 - raw.y0 });
+      textBoxes.push({ li, label, alpha, peak: Math.min(1, e.alpha + e.pulseAmp), str, ...box, rawW: raw.x1 - raw.x0, rawH: raw.y1 - raw.y0, ...(corners ? { corners } : {}) });
     }
   }
   return textBoxes;
@@ -1030,6 +1035,14 @@ function keyedLayers(spec: SaverSpec): boolean[] | null {
   const paths = [...timelineTracks(spec).keys()];
   if (paths.length === 0) return null;
   return spec.layers.map((l, i) => paths.some((p) => keyTouchesLayer(p, i, l)));
+}
+
+/** Per layer, whether a `timeline` key can change its own or its group's `transform`. Null without a timeline. */
+function sweptLayers(spec: SaverSpec): boolean[] | null {
+  if (!spec.timeline) return null;
+  const paths = [...timelineTracks(spec).keys()];
+  const keyedUnder = (tf: string): boolean => paths.some((p) => `${p}.`.startsWith(`${tf}.`) || tf.startsWith(`${p}.`));
+  return spec.layers.map((l, i) => keyedUnder(`layers.${i}.transform`) || (l.group !== undefined && keyedUnder(`groups.${l.group}.transform`)));
 }
 
 /** Whether a key on (index-form) `path` can change layer `i`. */
@@ -1133,13 +1146,46 @@ function textBoxVisible(spec: SaverSpec, layer: LayerSpec, b: TextBoxAt, t: numb
   return a > TEXT_VISIBLE_FLOOR;
 }
 
-/** Two boxes' intersection as a share of the smaller box. */
+/** A box's four corners, in order round it. */
+const cornersOf = (b: Edges): Pt[] => [{ x: b.x0, y: b.y0 }, { x: b.x1, y: b.y0 }, { x: b.x1, y: b.y1 }, { x: b.x0, y: b.y1 }];
+
+/**
+ * Two boxes' intersection as a share of the smaller box. A turned box is judged
+ * as it is painted, not by the upright box around it: two parallel slanted
+ * labels with a clear gap share nothing (F165, X1191). The upright boxes are
+ * still the first test, so turning a pair can only lower its share.
+ */
 function overlapShare(a: TextBoxAt, b: TextBoxAt): number {
   const ix = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
   const iy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
   if (ix <= 0 || iy <= 0) return 0;
   const smaller = Math.min((a.x1 - a.x0) * (a.y1 - a.y0), (b.x1 - b.x0) * (b.y1 - b.y0));
-  return smaller > 0 ? (ix * iy) / smaller : 0;
+  const upright = smaller > 0 ? (ix * iy) / smaller : 0;
+  if (!a.corners && !b.corners) return upright;
+  const qa = a.corners ?? cornersOf(a);
+  const qb = b.corners ?? cornersOf(b);
+  const smallerTurned = Math.min(polygonArea(qa), polygonArea(qb));
+  return smallerTurned > 0 ? Math.min(upright, polygonArea(clipConvex(qa, qb)) / smallerTurned) : 0;
+}
+
+/** The part of convex polygon `a` inside convex polygon `b`: `a` cut along each of `b`'s edges in turn. */
+function clipConvex(a: Pt[], b: Pt[]): Pt[] {
+  /** Which side of the line p→q the point r is on (and how far, times its length). */
+  const side = (p: Pt, q: Pt, r: Pt): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+  // `b` may be wound either way (a mirroring `scaleX` flips it): its inside is where its own next corner lies.
+  const inside = Math.sign(side(b[0]!, b[1]!, b[2]!));
+  let cut = a;
+  b.forEach((p, i) => {
+    const d = cut.map((r) => inside * side(p, b[(i + 1) % b.length]!, r));
+    cut = cut.flatMap((r, j) => {
+      const k = (j + 1) % cut.length;
+      const kept = d[j]! >= 0 ? [r] : [];
+      if (d[j]! * d[k]! >= 0) return kept;
+      const f = d[j]! / (d[j]! - d[k]!);
+      return [...kept, { x: r.x + (cut[k]!.x - r.x) * f, y: r.y + (cut[k]!.y - r.y) * f }];
+    });
+  });
+  return cut;
 }
 
 /**
@@ -1173,8 +1219,9 @@ function nearLimitFlash(spec: SaverSpec): { flashesPerSecond: number; area: numb
  * are big enough to sit under a glyph, the brightest per-entity plate — its
  * own colour composited at its own peak alpha (base + pulse), never a
  * different entity's alpha borrowed onto it. Reach is judged at rest: a
- * static entity is its disc at `t = 0`; an orbit is its centre ± radius;
- * every travelling motion can be anywhere. The disc's diameter is the
+ * static entity is its disc at `t = 0` (a path drawing, the ink in it:
+ * `inksOnBox`); an orbit is its centre ± radius; every travelling motion, and
+ * a layer whose `transform` the timeline keys (`swept`), can be anywhere. The disc's diameter is the
  * entity's largest possible rendered extent — grow breathing, a rect/bar's
  * second dimension (thickness/aspect height can exceed the primary size),
  * and the peak scale warp/emit reach over their lifecycle — so a mote that
@@ -1187,7 +1234,9 @@ function brightestAdditivePlate(
   box: TextBoxAt,
   w: number,
   h: number,
+  swept: boolean[] | null,
 ): { rgb: Rgb; label: string } | null {
+  const unitScale = spec.units === 'px' ? 1 : Math.min(w, h);
   let best: { rgb: Rgb; label: string; lum: number } | null = null;
   for (let lj = 0; lj < spec.layers.length; lj++) {
     const layer = spec.layers[lj]!;
@@ -1196,20 +1245,23 @@ function brightestAdditivePlate(
     if (lj === box.li) continue;
     const entities = allEntities[lj]!;
     // Only a layer that is actually moved at draw time (its own or its
-    // group's transform) may reach anywhere; opacity alone moves nothing.
-    const moved = layer.transform !== undefined || groupOf(spec, layer)?.transform !== undefined;
+    // group's transform) may reach anywhere; opacity alone moves nothing. A
+    // sprite is followed through a transform no key changes (F165, X1274).
+    const map = paintMap(spec, layer, w, h, unitScale);
+    const moved = map !== null;
+    const anywhere = !!swept?.[lj];
     for (const e of entities) {
+      const growScale = (e.motion === 'warp' ? WARP_MAX_SCALE : 1) * (e.emit ? Math.max(e.emit.growFrom, e.emit.growTo) : 1);
+      const maxDim = Math.max(e.size, e.size2 ?? 0) * (1 + e.growAmp) * growScale;
+      if (maxDim < box.fs) continue;
+      const counts = anywhere ? undefined : inksOnBox(spec, layer, e, box, w, h, map);
+      if (!anywhere && !counts && !entityReachesBox(e, maxDim / 2, box, w, h, map)) continue;
       // What the entity actually paints: a path drawing's parts (fill,
       // gradient stops, stroke), else its one colour. A drawing whose paint is
       // all its own never paints the entity colour, declared or not, so that
       // colour must not light the plate.
-      const inks = spriteInks(layer, e);
+      const inks = spriteInks(layer, e, counts);
       if (!inks || inks.length === 0) continue;
-      const growScale = (e.motion === 'warp' ? WARP_MAX_SCALE : 1) * (e.emit ? Math.max(e.emit.growFrom, e.emit.growTo) : 1);
-      const maxDim = Math.max(e.size, e.size2 ?? 0) * (1 + e.growAmp) * growScale;
-      if (maxDim < box.fs) continue;
-      // A transformed layer is moved at draw time: treat it like a moving one (it may reach anywhere).
-      if (!moved && !entityReachesBox(e, maxDim / 2, box, w, h)) continue;
       const a = layer.opacity === undefined && layer.group === undefined ? Math.min(1, e.alpha + e.pulseAmp) : Math.min(1, e.alpha + e.pulseAmp) * paintOpacity(spec, layer);
       if (a <= 0) continue;
       for (const hex of inks) {
@@ -1225,7 +1277,6 @@ function brightestAdditivePlate(
     // sprite, a line lights the plate only when it is at least a glyph tall.
     const links = layer.links;
     if (!links || entities.length < 2) continue;
-    const unitScale = spec.units === 'px' ? 1 : Math.min(w, h);
     const lw = (links.width ?? (unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport)) * unitScale;
     if (lw < box.fs) continue;
     const sprite = layer.sprite;
@@ -1354,7 +1405,8 @@ function holeFrame(
  * What an earlier layer has painted at `pt` (t = 0), composited over the
  * page colour (or over `base`, the page sampled where `pt` is, when the
  * caller has it), or null when nothing solid sits there. Conservative on
- * purpose: only static, transform-free, normal-blend, hard-edged shapes
+ * purpose: only static, transform-free, hard-edged shapes painted normally
+ * or with `multiply` (an ink plate darkens what is under it: F165, X1186)
  * count, with exact containment for circles, axis-aligned (or quarter-turned)
  * rects and unrotated polygons — so the low-contrast check can only be
  * talked out of firing by a plate that is really there. An unrotated path
@@ -1378,7 +1430,8 @@ function groundUnder(
     if (hidden?.[lj]) continue;
     const layer = spec.layers[lj]!;
     const sp = layer.sprite;
-    if (layer.motion.type !== 'static' || layer.blend !== undefined || layer.transform !== undefined || groupOf(spec, layer)?.transform !== undefined) continue;
+    if (layer.motion.type !== 'static' || (layer.blend !== undefined && layer.blend !== 'multiply') || layer.transform !== undefined || groupOf(spec, layer)?.transform !== undefined) continue;
+    const over = layer.blend === 'multiply' ? multiplyPlate : sourceOverPlate;
     // A chip that is not there for the whole run (lifecycle, sparse emit) is
     // not a ground the text can lean on.
     if (layer.life !== undefined || layer.emit !== undefined) continue;
@@ -1398,7 +1451,7 @@ function groundUnder(
         if (e.rotate) continue;
         const ink = pathGroundAt(sp, e, dx, dy, w, h);
         if (!ink) continue;
-        plate = sourceOverPlate(plate, ink.rgb, Math.min(1, e.alpha * a * ink.opacity));
+        plate = over(plate, ink.rgb, Math.min(1, e.alpha * a * ink.opacity));
         covered = true;
         continue;
       }
@@ -1416,7 +1469,7 @@ function groundUnder(
         inside = pointInPolygon(dx, dy, polygonPoints(sp, e.size / 2));
       }
       if (!inside) continue;
-      plate = sourceOverPlate(plate, hexRgb(hex), Math.min(1, e.alpha * a));
+      plate = over(plate, hexRgb(hex), Math.min(1, e.alpha * a));
       covered = true;
     }
   }
@@ -1492,17 +1545,70 @@ function pointInPolygon(x: number, y: number, pts: Array<{ x: number; y: number 
   return evenodd ? inside : wind !== 0;
 }
 
-/** Whether an entity's disc of half-extent `r` can overlap `box` (see `brightestAdditivePlate`). */
-function entityReachesBox(e: Entity, r: number, box: TextBoxAt, w: number, h: number): boolean {
-  if (e.motion === 'static') {
-    const p = positionAt(e, 0, w, h);
-    return p.x + r > box.x0 && p.x - r < box.x1 && p.y + r > box.y0 && p.y - r < box.y1;
-  }
-  if (e.motion === 'orbit' && !e.orbitParent) {
-    const span = e.orbitR + r;
-    return e.orbitCx + span > box.x0 && e.orbitCx - span < box.x1 && e.orbitCy + span > box.y0 && e.orbitCy - span < box.y1;
-  }
-  return true;
+const boxesMeet = (a: Edges, b: Edges): boolean => a.x1 > b.x0 && a.x0 < b.x1 && a.y1 > b.y0 && a.y0 < b.y1;
+
+/** The square of half-extent `r` about a point. */
+const boxAbout = (p: Pt, r: number): Edges => ({ x0: p.x - r, y0: p.y - r, x1: p.x + r, y1: p.y + r });
+
+/** Whether an entity's disc of half-extent `r`, painted through `map`, can overlap `box` (see `brightestAdditivePlate`). */
+function entityReachesBox(e: Entity, r: number, box: TextBoxAt, w: number, h: number, map: ((p: Pt) => Pt) | null): boolean {
+  const orbits = e.motion === 'orbit' && !e.orbitParent;
+  if (e.motion !== 'static' && !orbits) return true;
+  const reach = orbits ? boxAbout({ x: e.orbitCx, y: e.orbitCy }, e.orbitR + r) : boxAbout(positionAt(e, 0, w, h), r);
+  return boxesMeet(map ? mapBox(map, reach) : reach, box);
+}
+
+/**
+ * Which inks of a path drawing that stays in place land on `box`: a fill by its
+ * own part's bounds, a stroke by the lines it draws, never by the unit box the
+ * whole drawing sits in (F165: a hairline far under a title, X1190; one part
+ * painting at the drawing's foot, X1274). A turning one sweeps each part's ink
+ * round its centre. Undefined when that cannot be told — not a path drawing,
+ * or one that travels or grows — so every ink counts.
+ */
+function inksOnBox(spec: SaverSpec, layer: LayerSpec, e: Entity, box: TextBoxAt, w: number, h: number, map: ((p: Pt) => Pt) | null): ((part: ResolvedPart, ink: 'fill' | 'stroke') => boolean) | undefined {
+  const s = layer.sprite;
+  if (s.kind !== 'polygon' || !isPathPolygon(s)) return undefined;
+  const grows = e.growAmp > 0 || (e.emit && (e.emit.growFrom !== 1 || e.emit.growTo !== 1));
+  if (e.motion !== 'static' || grows) return undefined;
+  const turns = e.spinSpeed !== 0 || !!e.rock;
+  const r = e.size / 2;
+  const fr = pathFrame(s, r, w, h);
+  const c = positionAt(e, 0, w, h);
+  const cos = Math.cos(e.rotate ?? 0);
+  const sin = Math.sin(e.rotate ?? 0);
+  // Unit box to screen, as the renderer paints it: the frame, then the turn, the place, the transform.
+  const framed = (q: Pt): Pt => ({ x: (q.x - fr.ox) * fr.sx, y: (q.y - fr.oy) * fr.sy });
+  const place = (q: Pt): Pt => {
+    const { x, y } = framed(q);
+    const p = { x: c.x + x * cos - y * sin, y: c.y + x * sin + y * cos };
+    return map ? map(p) : p;
+  };
+  return (part, ink) => {
+    if (ink === 'fill' && part.flat.points.length < 3) return false;
+    const half = ink === 'stroke' ? (part.stroke!.width * r) / 2 : 0;
+    if (turns) {
+      let far = 0;
+      for (const { points } of part.flat.lines) for (const [x, y] of points) {
+        const p = framed({ x, y });
+        far = Math.max(far, Math.hypot(p.x, p.y));
+      }
+      const reach = boxAbout(c, far + half);
+      return boxesMeet(map ? mapBox(map, reach) : reach, box);
+    }
+    if (ink === 'fill') {
+      const { cx, cy, hw, hh } = part.box;
+      return boxesMeet(mapBox(place, { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh }), box);
+    }
+    // The whole line, whatever span `draw` shows now: it may be drawn on later.
+    const lineHalf = half * paintSize(spec, layer);
+    return part.flat.lines.some(({ points, closed }) => {
+      const pts = points.map(([x, y]) => place({ x, y }));
+      if (closed) pts.push(pts[0]!);
+      // Each end too: a round cap, or a dot (a line of no length), reaches past the segment itself.
+      return pts.some((p, i) => boxesMeet(boxAbout(p, lineHalf), box) || (i > 0 && segmentReachesBox(pts[i - 1]!, p, lineHalf, box)));
+    });
+  };
 }
 
 /**
@@ -1547,9 +1653,12 @@ interface TextBoxAt {
   /** The box's size before the layer `transform` — in the units a layout `gap` is measured in. */
   rawW: number;
   rawH: number;
+  /** Its four corners in order, when the text is turned or transformed: the box itself, where x0…y1 only bound it. */
+  corners?: Pt[];
 }
 
-type Box = Pick<TextBoxAt, 'x0' | 'y0' | 'x1' | 'y1' | 'fs'>;
+type Edges = Pick<TextBoxAt, 'x0' | 'y0' | 'x1' | 'y1'>;
+type Box = Edges & Pick<TextBoxAt, 'fs'>;
 
 /**
  * Box of one `text` entity, mirroring the renderer: a `font` with a px size is

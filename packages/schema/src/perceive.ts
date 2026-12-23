@@ -18,7 +18,7 @@ import { adviseSpec } from './advise';
 import { cohesionOf, type LayerCohesion } from './cohesion';
 import { backgroundLuma, backgroundRgb, hexLuma, hexRgb, relativeLuminance, rgbLuma, spriteHex, spriteLuma, spriteRgb, type Rgb } from './luma';
 import { FIELD_RASTER_SHORT_SIDE, fieldRgbAt, fieldSampleTime, rgb255Luma } from './field';
-import { FONT_PX_RE, entityColor, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, partInkArea, pathInkArea, pathLength, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
+import { FONT_PX_RE, entityColor, barBox, barFraction, flattenSprite, gradientSpace, isPathPolygon, pathFrame, isShapedSprite, gradientStopWeights, lineInkArea, partInkArea, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonUnitRing, ringFill, type ResolvedPart, polygonFill, polygonFillRule, polygonPoints, strokeDrawnSamples, strokeLines, strokeSamples, strokeTaper, strokeWidthPx, type PolygonSprite } from './shapes';
 import { trailEchoes, trailFillBudget } from './trail';
 import {
   alphaAt,
@@ -1585,8 +1585,7 @@ function boxInkArea(s: Extract<LayerSpec['sprite'], { kind: 'rect' | 'bar' }>, e
 function entityInkArea(spec: SaverSpec, s: LayerSpec['sprite'], e: Entity, sz: number, t: number, w: number, h: number, scale: number): number {
   // A soft circle is a radial gradient to its radius: SOFT_DISC_MEAN of the disc.
   if (s.kind === 'circle') return Math.PI * (sz / 2) * (sz / 2) * (s.soft ? SOFT_DISC_MEAN : 1);
-  if (s.kind === 'ring') return Math.PI * sz * ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
-  if (s.kind === 'streak') return sz * ((s.width ?? (scale === 1 ? 2 : 0.002)) * scale);
+  if (s.kind === 'ring' || s.kind === 'streak' || s.kind === 'stroke') return lineInkArea(s, sz, scale);
   if (s.kind === 'rect' || s.kind === 'bar') return boxInkArea(s, e, sz);
   if (s.kind === 'polygon') {
     // A soft one paints its fill through a radial gradient (softPolygonFactor);
@@ -1601,7 +1600,6 @@ function entityInkArea(spec: SaverSpec, s: LayerSpec['sprite'], e: Entity, sz: n
     }
     return ink;
   }
-  if (s.kind === 'stroke') return pathLength(strokeDrawnSamples(s, sz / 2)) * strokeWidthPx(s, scale) * (s.taper ? 0.64 : 1); // ∫ sin(πu) du = 2/π
   if (s.kind === 'text') {
     const box = textBox(s, e, { x: 0, y: 0 }, fontScaleFor(spec, w, h), scale);
     return box.halfX * 2 * box.halfY * 2 * 0.55;

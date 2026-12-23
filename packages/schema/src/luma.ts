@@ -8,7 +8,7 @@
  */
 
 import type { Entity } from './simulate';
-import { UNPAINTED_COLOR, entityColor, isPathPolygon, isShapedSprite, pathParts, ruleArea } from './shapes';
+import { UNPAINTED_COLOR, entityColor, isPathPolygon, isShapedSprite, pathParts, ruleArea, type ResolvedPart } from './shapes';
 import { fieldRgb, fieldRgbAt, fieldSampleTime, hexToRgb255, rgb255Luma } from './field';
 import type { FieldBackground, LayerSpec, SaverSpec } from './types';
 
@@ -101,20 +101,21 @@ export function spriteRgb(layer: LayerSpec, e: Entity): Rgb {
  * Every colour an entity visibly paints: a path drawing's parts at opacity
  * > 0 (fill, gradient stops, stroke), else the one `spriteHex`; null for
  * glyph sprites. A drawing whose parts all override the base colour never
- * paints the base (X608).
+ * paints the base (X608). `counts` narrows a path drawing to the fills and
+ * strokes the caller wants (the ones that land somewhere); every one by default.
  */
-export function spriteInks(layer: LayerSpec, e: Entity): string[] | null {
+export function spriteInks(layer: LayerSpec, e: Entity, counts: (part: ResolvedPart, ink: 'fill' | 'stroke') => boolean = () => true): string[] | null {
   const s = layer.sprite;
   if (s.kind === 'polygon' && isPathPolygon(s)) {
     const base = entityColor(s, e.colorIndex);
     const inks: string[] = [];
     for (const part of pathParts(s)) {
       if (part.opacity <= 0) continue;
-      if (part.fill) {
+      if (part.fill && counts(part, 'fill')) {
         if (part.gradient) for (const st of part.gradient.stops) { if ((st.opacity ?? 1) > 0) inks.push(st.color); }
         else inks.push(part.color ?? base);
       }
-      if (part.stroke && part.stroke.width > 0 && (part.stroke.opacity ?? 1) > 0) inks.push(part.stroke.color);
+      if (part.stroke && part.stroke.width > 0 && (part.stroke.opacity ?? 1) > 0 && counts(part, 'stroke')) inks.push(part.stroke.color);
     }
     return inks;
   }
@@ -300,6 +301,15 @@ export function sourceOverPlate(ground: Rgb, colour: Rgb, alpha: number): Rgb {
     r: ground.r + (colour.r - ground.r) * alpha,
     g: ground.g + (colour.g - ground.g) * alpha,
     b: ground.b + (colour.b - ground.b) * alpha,
+  };
+}
+
+/** The `multiply` counterpart of `sourceOverPlate`: the ground darkened by `colour` at `alpha`, as an ink overprints paper. */
+export function multiplyPlate(ground: Rgb, colour: Rgb, alpha: number): Rgb {
+  return {
+    r: ground.r * (1 - alpha + colour.r * alpha),
+    g: ground.g * (1 - alpha + colour.g * alpha),
+    b: ground.b * (1 - alpha + colour.b * alpha),
   };
 }
 
