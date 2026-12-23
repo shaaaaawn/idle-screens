@@ -1909,7 +1909,7 @@ function validateMotion(motion: unknown, path: string, err: (p: string, m: strin
     else {
       if (Math.abs(motion.speed[0]) > LIMITS.maxOrbitSpeed || Math.abs(motion.speed[1]) > LIMITS.maxOrbitSpeed) err(`${path}.speed`, `orbit speed exceeds cap ${LIMITS.maxOrbitSpeed} deg/sec`);
       if (Math.max(Math.abs(motion.speed[0]), Math.abs(motion.speed[1])) < 1) {
-        warn(`${path}.speed`, 'near-zero-speed', `orbit speed is near zero — entities will appear frozen. Typical range: 5–60 deg/sec`);
+        warn(`${path}.speed`, 'near-zero-speed', `orbit speed is under 1 deg/sec — it plays as written, but one lap takes over 6 minutes (0 never moves), so it can read as still. Keep it for a deliberate slow orbit; typical range: 5–60 deg/sec`);
       }
     }
     if (!isRange(motion.radius) || motion.radius[0] <= 0) err(`${path}.radius`, rangeMsg(spec));

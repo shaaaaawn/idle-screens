@@ -1276,3 +1276,23 @@ describe('adviseSpec — text-safe-area on long undeclared text', () => {
     expect(w[0]!.message).toContain("declared role: 'read'");
   });
 });
+
+describe('a pulsing layer is judged at its peak (F172)', () => {
+  const codes = (alpha: [number, number], amp?: number) => adviseSpec({
+    schemaVersion: 1, id: 'fireflies', label: 'fireflies',
+    layers: [{
+      count: 16, sprite: { kind: 'circle', radius: [0.008, 0.01], color: '#ffd9a0', soft: true },
+      alpha, blend: 'lighter', motion: { type: 'drift', speed: [0.01, 0.02] },
+      ...(amp ? { pulse: { amp, period: 2300 } } : {}),
+    }],
+  }, { width: 960, height: 540 }).map((w) => w.code);
+
+  it('raises neither advisory when the pulse lights it', () => {
+    expect(codes([0, 0], 0.45)).not.toContain('invisible-layer');
+    expect(codes([0, 0], 0.45)).not.toContain('sparse-scene');
+  });
+
+  it('still raises invisible-layer when nothing lights it', () => {
+    expect(codes([0, 0])).toContain('invisible-layer');
+  });
+});
