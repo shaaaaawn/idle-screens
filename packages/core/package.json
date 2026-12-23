@@ -47,7 +47,7 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@preact/signals-core": "^1.14.5"
+    "@preact/signals-core": "^1.15.0"
   },
   "engines": {
     "node": ">=22"
