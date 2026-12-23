@@ -359,7 +359,7 @@ export function adviseSpec(
   // stays in place counts only what lands in the frame.
   const spriteKeyed = (li: number): boolean =>
     !!keyed?.[li] && [...timelineTracks(authored).keys()].some((p) => p === `layers.${li}.sprite` || p.startsWith(`layers.${li}.sprite.`));
-  const partsStack = (li: number, s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number, map: ((p: Pt) => Pt) | null): number => {
+  const partsStack = (at: SaverSpec, li: number, s: LayerSpec['sprite'], e: Entity, pixArea: number, areaScale: number, map: ((p: Pt) => Pt) | null): number => {
     if (!(pixArea > 0) || s.kind !== 'polygon' || !isPathPolygon(s)) return 1;
     const r = e.size / 2;
     const fr = pathFrame(s, r, w, h);
@@ -368,9 +368,13 @@ export function adviseSpec(
     const moves = travels || e.spinSpeed !== 0 || !!e.rock || e.growAmp > 0 || (!!e.emit && e.emit.growFrom !== e.emit.growTo);
     if (!partsCompositeAlone(s, fr.sx * px, fr.sy * px, moves) && !spriteKeyed(li)) return 1;
     const place = placePath(s, e, w, h, map);
+    const stretch = map ? paintStretch(at, at.layers[li]!) : 1;
     const lit = pathParts(s).reduce((sum, part) => {
       const ink = partInkArea(part, fr.sx, fr.sy, r);
-      return sum + Math.min(w * h, (ink.fill + ink.stroke) * areaScale * (travels ? 1 : shareInFrame(partBoxAt(part, place), w, h)));
+      const box = partBoxAt(part, place);
+      const shown = travels ? ink.fill + ink.stroke
+        : ink.fill * shareInFrame(box, w, h) + ink.stroke * shareInFrame(box, w, h, part.stroke ? (part.stroke.width * r * stretch) / 2 : 0);
+      return sum + Math.min(w * h, shown * areaScale);
     }, 0);
     return lit / pixArea;
   };
@@ -441,7 +445,7 @@ export function adviseSpec(
         const alpha = pulsePeak ? Math.min(1, e.alpha + e.pulseAmp) : e.alpha;
         const ink = paintA === 1 ? (pixArea * alpha * duty) / (w * h) : (pixArea * alpha * duty * paintA) / (w * h);
         totalCoverage += ink;
-        if (additive) additiveInk += ink * lineShare(layer.sprite, e, pixArea, areaScale) * partsStack(li, layer.sprite, e, pixArea, areaScale, map);
+        if (additive) additiveInk += ink * lineShare(layer.sprite, e, pixArea, areaScale) * partsStack(at, li, layer.sprite, e, pixArea, areaScale, map);
       }
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {
@@ -1610,10 +1614,11 @@ function placePath(s: PolygonSprite, e: Entity, w: number, h: number, map: ((p: 
 /** The screen box round one part of a placed drawing. */
 const partBoxAt = ({ box: { cx, cy, hw, hh } }: ResolvedPart, place: (q: Pt) => Pt): ScreenBox => mapBox(place, { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh });
 
-/** The share of a box that lies inside the frame, 0..1. */
-function shareInFrame(b: ScreenBox, w: number, h: number): number {
-  const area = (b.x1 - b.x0) * (b.y1 - b.y0);
-  const seen = Math.max(0, Math.min(w, b.x1) - Math.max(0, b.x0)) * Math.max(0, Math.min(h, b.y1) - Math.max(0, b.y0));
+/** The share of a box, grown by `pad` (half a line's width) on every side, that lies inside the frame, 0..1. */
+function shareInFrame(b: ScreenBox, w: number, h: number, pad = 0): number {
+  const [x0, y0, x1, y1] = [b.x0 - pad, b.y0 - pad, b.x1 + pad, b.y1 + pad];
+  const area = (x1 - x0) * (y1 - y0);
+  const seen = Math.max(0, Math.min(w, x1) - Math.max(0, x0)) * Math.max(0, Math.min(h, y1) - Math.max(0, y0));
   return area > 0 ? seen / area : 1;
 }
 

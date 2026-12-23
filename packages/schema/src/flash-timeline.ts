@@ -162,7 +162,7 @@ type Bands = Pick<PathGradient, 'type'> & { stops: Array<{ at: number }> } & Rec
  * sequence) so any direction across the box meets them at distinct places.
  */
 const PROBES: ReadonlyArray<readonly [number, number]> = Array.from({ length: 48 }, (_, i) => [((i + 1) * 0.7548776662) % 1 * 2 - 1, ((i + 1) * 0.569840291) % 1 * 2 - 1]);
-/** Stops followed per gradient, besides those keyed by index (as many as the timeline has keys, at most). A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
+/** A gradient with more stops than this is followed at this many, spread evenly, plus its last and every one keyed by index (at most as many as the timeline has keys). A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
 const MAX_BANDS = 32;
 
 /** The stop indices to follow in a gradient of `n` stops keyed at `rests` (`.stops.4.at`, …), or null for all of them. */

@@ -358,6 +358,10 @@ describe('adviseSpec', () => {
     const low = washes(100);
     low.layers[0]!.position = { x: 0.5, y: 1.4 };
     expect(saturates(low)).toBe(false);
+    // Wide lines whose centre is just below the frame still light its foot with half their width.
+    const lines = washes(100);
+    lines.layers[0] = { ...lines.layers[0]!, alpha: [1, 1], position: { x: 0.5, y: 1.05 }, sprite: { kind: 'polygon', radius: [0.5, 0.5], parts: Array.from({ length: 12 }, () => ({ path: 'M -1 0 L 1 0', fill: false, stroke: { color: '#8060ff', width: 1 } })) } };
+    expect(saturates(lines)).toBe(true);
     // Gliding, it is painted part by part however heavy it is.
     expect(saturates(washes(900, [{ t: 0, path: 'wash.sprite.parts.0.color', value: '#6040ff', dur: 10000 }, { t: 10000, path: 'wash.sprite.parts.0.color', value: '#8060ff', dur: 10000 }]))).toBe(true);
   });
