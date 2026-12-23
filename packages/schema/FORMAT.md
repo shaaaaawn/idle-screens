@@ -1121,9 +1121,11 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   flashes a second over a quarter of the screen (WCAG 2.3.1,
   `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
   `from` / `to`, `center`, `radius`, or a background's stops) also counts
-  every band it carries past a point: three white bars crossing the frame in
-  300 ms are three flashes in one glide. Slide striped gradients slowly, or
-  give them fewer bands. Keep big brightness changes at least ~170 ms
+  the bands it carries past a point: three white bars crossing the frame in
+  300 ms are three flashes in one glide. (A background with more than 32 stops
+  is followed at 32 of them, spread evenly, plus the ones keyed by index.)
+  Slide striped gradients slowly, or give them fewer bands. Keep big
+  brightness changes at least ~170 ms
   apart across the whole frame, not just per path. The count is also taken
   per cell of the check's 16 × 9 grid, from the keys on the layers that can
   paint that cell: a staggered wave of small static dots is busy across the

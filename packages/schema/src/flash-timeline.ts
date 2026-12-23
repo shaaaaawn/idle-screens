@@ -178,6 +178,15 @@ function keptStops(n: number, rests: string[]): number[] | null {
 /** A frame of a 60 Hz screen: how finely a sweep is resolved (every other frame steps over narrow bands' peaks). */
 const FRAME = 1000 / 60;
 
+/** Stops closer than this (in stop units) are one hard edge, not the two sides of a band. */
+const MIN_BAND = 0.01;
+
+/** A moving gradient at one time. Per probe: its place along the gradient, less each inner stop's and less the stops' mean; and its narrowest band. Null when it has no stops to follow. */
+type Seen = { inner: number[][]; mean: number[]; band: number } | null;
+
+/** Whether some probe moves more than half the narrowest band between two times. */
+const far = (a: Seen, b: Seen): boolean => !!a && !!b && a.mean.some((x, q) => Math.abs(b.mean[q]! - x) > Math.min(a.band, b.band) / 2);
+
 /** One moving gradient: what each probe point sees pass, and the glides that carry something past any of them. */
 interface Sweep { path: string; passes: number[][]; spans: Array<{ from: number; to: number }> }
 
@@ -251,15 +260,15 @@ function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
       if (Array.isArray(o)) return o.map((x, i) => (i === Number(head) ? put(x, tail, v) : x));
       return { ...(o as object), [head]: put((o as Record<string, unknown> | undefined)?.[head], tail, v) };
     };
-    /** Per probe: its place along the gradient, less each inner stop's (first) and less the stops' mean. */
-    const see = (t: number): { inner: number[][]; mean: number[] } | null => {
+    const see = (t: number): Seen => {
       const g = edits.reduce<unknown>((o, e) => put(o, e.rest, evalTrack(e.keys, e.from, t, e.leaf)), start) as Bands | undefined;
       if (!g || !Array.isArray(g.stops)) return null;
       const ats = g.stops.map((st) => st.at).sort((a, b) => a - b);
       const inner = ats.slice(1, -1);
       const mid = ats.reduce((a, b) => a + b, 0) / ats.length;
       const at = PROBES.map(([u, v]) => gradientPosition(g as unknown as PathGradient, u, v));
-      return { inner: at.map((x) => inner.map((a) => x - a)), mean: at.map((x) => x - mid) };
+      const gaps = ats.slice(1).map((a, i) => a - ats[i]!).filter((d) => d > MIN_BAND);
+      return { inner: at.map((x) => inner.map((a) => x - a)), mean: at.map((x) => x - mid), band: Math.min(1, ...gaps) };
     };
     const glides = edits.flatMap((e) => e.keys.map((k): [number, number] => [k.t, k.t + (k.ease === 'step' ? 0 : k.dur ?? DEFAULT_KEY_DUR)]));
     const ends = [...new Set([...glides.flat().filter((t) => !lap || t < lap), ...(lap ? [lap] : [])])].sort((a, b) => a - b);
@@ -269,24 +278,33 @@ function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
       const from = ends[i]!;
       const to = ends[i + 1]! - 1e-3; // just short of the boundary: a jump there is a key's own change
       if (!glides.some(([a, b]) => a < to && b > from)) continue;
-      const steps = Math.max(2, Math.min(24, Math.ceil((to - from) / FRAME)));
-      let prev = see(from);
       const heading = new Float64Array(PROBES.length);
       const before = passes.reduce((n, ts) => n + ts.length, 0);
-      for (let j = 1; j <= steps; j++) {
-        const t0 = from + ((to - from) * (j - 1)) / steps;
-        const dt = (to - from) / steps;
-        const cur = see(t0 + dt);
-        if (prev && cur && prev.inner[0]!.length === cur.inner[0]!.length) {
-          for (let q = 0; q < PROBES.length; q++) {
-            const p = prev.inner[q]!, c = cur.inner[q]!;
-            for (let b = 0; b < p.length; b++) if (p[b]! > 0 !== c[b]! > 0) passes[q]!.push(t0 + (dt * p[b]!) / (p[b]! - c[b]!));
-            const d = cur.mean[q]! - prev.mean[q]!;
-            if (Math.abs(d) < 1e-9) continue;
-            if (heading[q]! * d < 0) passes[q]!.push(t0);
-            heading[q] = d;
-          }
+      const note = (t0: number, prev: Seen, t1: number, cur: Seen): void => {
+        if (!prev || !cur || prev.inner[0]!.length !== cur.inner[0]!.length) return;
+        for (let q = 0; q < PROBES.length; q++) {
+          const p = prev.inner[q]!, c = cur.inner[q]!;
+          for (let b = 0; b < p.length; b++) if (p[b]! > 0 !== c[b]! > 0) passes[q]!.push(t0 + ((t1 - t0) * p[b]!) / (p[b]! - c[b]!));
+          const d = cur.mean[q]! - prev.mean[q]!;
+          if (Math.abs(d) < 1e-9) continue;
+          if (heading[q]! * d < 0) passes[q]!.push(t0);
+          heading[q] = d;
         }
+      };
+      // Halved while a probe moves more than half the narrowest band, down to a frame: a centre
+      // racing by carries bands past and back between two far samples. Slow glides stop at once.
+      const walk = (t0: number, a: Seen, t1: number, b: Seen): void => {
+        if (t1 - t0 <= FRAME) return note(t0, a, t1, b);
+        const tm = (t0 + t1) / 2;
+        const m = see(tm);
+        const fine = !far(a, m) && !far(m, b);
+        for (const [x, p, y, c] of [[t0, a, tm, m], [tm, m, t1, b]] as const) (fine ? note : walk)(x, p, y, c);
+      };
+      const steps = Math.max(2, Math.min(24, Math.ceil((to - from) / FRAME)));
+      let prev = see(from);
+      for (let j = 1; j <= steps; j++) {
+        const cur = see(from + ((to - from) * j) / steps);
+        walk(from + ((to - from) * (j - 1)) / steps, prev, from + ((to - from) * j) / steps, cur);
         prev = cur;
       }
       if (passes.reduce((n, ts) => n + ts.length, 0) > before) spans.push({ from, to });
@@ -512,7 +530,12 @@ function* flashSampleChunks(spec: SaverSpec): Generator<SampleChunk> {
     const { times, weight } = weighted(view);
     for (let i = 0, e = 0, sum = 0; i < times.length; i++) {
       while (e < times.length && times[e]! < times[i]! + WINDOW) sum += weight(times[e++]!);
-      if (sum >= MIN_BOUNDARIES) found.push({ from: times[i]!, to: times[e - 1]!, n: sum });
+      if (sum >= MIN_BOUNDARIES) {
+        const [from, to] = [times[i]!, times[e - 1]!];
+        // A sweep reaches the frame's other points a little before and after this one: take in the whole second around it.
+        const pad = sweeps.length === 0 ? 0 : Math.max(0, WINDOW - (to - from)) / 2;
+        found.push({ from: Math.max(Math.min(from, 0), from - pad), to: to + pad, n: sum });
+      }
       sum -= weight(times[i]!);
     }
   }

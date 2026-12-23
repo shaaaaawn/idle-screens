@@ -1002,12 +1002,13 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
   });
 
   it('refuses stops that cross at a key boundary', () => {
+    // In order until the second key lands: stop 1 jumps past stop 2 at t = 1000.
     const r = validateSpec(bar([
-      { t: 0, path: STOP(1), value: 0.5, dur: 0 },
-      { t: 1000, path: STOP(2), value: 0.8, dur: 0 },
+      { t: 0, path: STOP(2), value: 0.8, dur: 0 },
+      { t: 1000, path: STOP(1), value: 0.9, dur: 0 },
     ], false));
     expect(r.valid).toBe(false);
-    expect(r.errors.find((x) => x.path === 'timeline')?.message).toMatch(/at t = 0 ms .*not decreasing/);
+    expect(r.errors.find((x) => x.path === 'timeline')?.message).toMatch(/at t = 1000 ms .*not decreasing/);
   });
 
   it('refuses stops that cross mid-glide (different durs)', () => {
@@ -1096,16 +1097,15 @@ describe('F175: gradient stop `at` keys are ordered on the composed scene', () =
   });
 
   it('checks an in-range stop key without validating the whole scene for it', () => {
-    // A full validation reads every layer; count how often this one is read.
-    const reads = (path: string, value: number): number => {
-      const s = bar([{ t: 0, path, value, dur: 0 }], false);
-      let n = 0;
-      const other = dot({ key: 'other' });
-      s.layers.push(new Proxy(other as object, { get: (o, k) => { if (k === 'motion') n++; return Reflect.get(o, k) as unknown; } }) as never);
-      validateSpec(s, { timelineSamples: false });
-      return n;
+    // A key that needs the full validation gets it on a clone, and this layer cannot be cloned: the error says when that ran.
+    const error = (value: number): string | undefined => {
+      const s = bar([{ t: 0, path: STOP(1), value, dur: 0 }], false);
+      s.layers.push(new Proxy(dot({ key: 'other' }) as object, {}) as never);
+      return validateSpec(s, { timelineSamples: false }).errors[0]?.message;
     };
-    expect(reads(STOP(1), 0.5)).toBe(reads(STOP(1), 0.15)); // out of order alone costs what in order does
+    expect(error(1.5)).toMatch(/could not be cloned/); // out of range: validated in full, to name the failure
+    expect(error(0.15)).toBeUndefined();
+    expect(error(0.5)).toMatch(/not decreasing/); // out of order alone: judged from the numbers
   });
 
   it('refuses stops whose settled order ends crossed', () => {

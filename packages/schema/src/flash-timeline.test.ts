@@ -475,6 +475,22 @@ describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', (
     expect(r.incomplete).toBeUndefined(); // seen, not refused for density
   });
 
+  it('sees bands that race past and back inside a long glide', () => {
+    // Fine rings whose centre crosses the frame: slow glides overall, but each ring passes a point twice within a few hundred ms.
+    const rings = (radius: number, n: number, step: number): unknown => ({ type: 'radial', center: [0, 0], radius, stops: Array.from({ length: n }, (_, i) => ({ at: Number((i * step).toFixed(4)), color: i % 2 ? '#ffffff' : '#000000' })) });
+    const across = (gradient: unknown, dur: number, ease: string): SaverSpec => {
+      const s = painted(gradient, [{ t: 0, path: `${G}.center`, value: [1.8, 0], dur, ease }, { t: dur, path: `${G}.center`, value: [-1.8, 0], dur, ease }], 0);
+      delete (s.timeline as { loop?: boolean }).loop;
+      delete (s.timeline as { duration?: number }).duration;
+      (s.layers[0]!.sprite as unknown as { radius: number[] }).radius = [1.8, 1.8];
+      return s;
+    };
+    for (const s of [across(rings(1.84, 8, 0.0132), 10000, 'spring'), across(rings(2.29, 8, 0.0102), 3000, 'smooth')]) {
+      expect(validateSpec(structuredClone(s)).errors).toEqual([]);
+      expect(timelineFlashReport(s)).toMatchObject({ fails: true });
+    }
+  });
+
   it('follows a bounded number of a background\'s stops, the keyed ones among them', () => {
     // One white stop among many black ones, swept down and back. An even spread alone would leave it out.
     const stops = (n: number): Array<{ at: number; color: string }> => Array.from({ length: n }, (_, i) => ({ at: i / n, color: i === 10 ? '#ffffff' : '#000000' }));
