@@ -1,5 +1,26 @@
 # @idle-screens/schema
 
+## 3.22.0
+
+### Minor Changes
+
+- 1dda40a: Timeline validation: gradient stops keyed together, and per-key checks without sampling.
+  
+  - **Gradient stops may be keyed together (F175).** A `timeline` key on a path gradient's `…gradient.stops.N.at` was checked alone against the base, so sliding several stops forward as one was refused with "must be 0..1, not decreasing" although the stops stayed in order. Such a key is now range-checked (0..1) alone, and stop order is judged on the composed scene all the way through every glide — stops that really cross are still refused (as `timeline: at t = … the keys combine into an invalid scene`). The search is bounded: a timeline with too many close, out-of-step glides to judge is refused too, with a message that says how to simplify it.
+  - **The flash check counts the bands a moving gradient carries.** `timelineFlashReport` took a glide for one brightness change, so a striped gradient swept across the frame (stops keyed together, or `from` / `to`, `center`, `radius`, a whole `gradient`, a background's stops) could strobe and pass. It now counts the bands passing a point, however long the glide, and resolves the busy second around them at 60 frames a second. Scenes that really flash more than 3 times a second this way are newly refused at publish; `flashSamplingForecast` follows the same walk.
+  - **`validateSpec(spec, { timelineSamples: false })` (F174).** Runs every check, a timeline's per-key ones included (each key's path resolves; the spec validates with its value applied), and skips only the composed-scene sampling, the part whose cost grows with a heavy timeline. For a caller that cannot afford the full check (idle-server's frame-only preview) but must still refuse an out-of-range key value. A pass here is not a pass of the default: keys that only fail together are not caught (gradient stops keyed only as `…stops.N.at` are caught crossing: that check reads numbers, not scenes).
+
+### Patch Changes
+
+- 1a9c040: Four advisories now judge what a sprite paints, not the box it sits in (F165). `additive-saturation` weighs a ring, streak or stroke by its line, so three hairline rings are no longer a full frame of light. `text-legibility` follows the fills and strokes of a path drawing that stays in place, so a thin line far below a title, or one part at a drawing's foot, is not under the text. `text-overlap` compares turned labels as turned boxes, so parallel slanted labels with a gap stay silent. `text-legibility` and `low-contrast-layer` count a static `multiply` plate as part of the ground, so knockout type on an ink plate reads, and dark type the plate swallows is now caught. What the validator accepts and how scenes render are both unchanged.
+- 6546100: Advisories only; acceptance and rendering are unchanged.
+  
+  - `invisible-layer` and `sparse-scene` judge a pulsing layer at its peak alpha (as far as its opacity lets it through), so a layer at alpha 0 that pulses lit is no longer called invisible.
+  - The slow-orbit `near-zero-speed` message says the motion plays as written instead of "will appear frozen".
+- f7ef838: **Render change (F179): a stroke that doubles back on itself now draws in full.** `M -1 0 L 1 0 L 0 0` drew only from -1 to 0. The simplifier that drops redundant points measured each point against the endless line through its neighbours, so a tip that ran past the end and came back along the same line counted as already covered. Stored scenes with such a stroke (a `path`, a `parts` piece, or a stroked `points` polygon, open or closed) now show the missing length, and a `stroke.draw` on one is paced over the restored line, so a mark travelling along it sits elsewhere than before. A stroke with no such tip flattens to exactly the points it did before, and fills do not change. A kept tip counts toward the path point limits. It must also sit inside the unit box: a path whose only point outside the box was a dropped tip used to pass validation and is now refused.
+- 5f00eff: Perception and the flash check follow a radial gradient's `focus`. Both measured from `center` alone, so a drawing lit off-centre was perceived with its light in the middle, and a timeline key that swings `focus` across a banded gradient could strobe the whole screen and pass. Positions now match the canvas's own focal gradient, the part a focus outside the circle leaves unpainted included. Scenes that really flash more than 3 times a second this way are newly refused at publish; rendering is unchanged.
+- ff38e93: `additive-saturation` counts every part of a blended drawing as its own layer of light, wherever the canvas composites it that way. Most `parts` drawings under `lighter` or `screen` composite their parts one at a time (one heavy for its size is drawn once, as a single picture), but the advisory capped the whole drawing at one frame of light and only speaks above one, so a single drawing of stacked washes could clip to white without a word. FORMAT.md says how blended parts build up, and `partsCompositeAlone` is exported for renderers that need the same answer. Advice only: rendering and validation are unchanged.
+
 ## 3.21.0
 
 ### Minor Changes
