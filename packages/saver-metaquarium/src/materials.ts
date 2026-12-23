@@ -237,8 +237,13 @@ function colorLuminance(m: Material): number {
  * - METAL-<part> → polished metal (a glowfish's teeth): a reflective plate
  *   that takes the studio environment when lit, chrome matcap when flat;
  *   `reflective` off (fishMetal: 'off') keeps it the authored colour, matte.
- * - other untextured → seeded palette coat; textured → untouched (the atlas
- *   IS the look).
+ * - other untextured → seeded palette coat; textured → a copy of its own in
+ *   the template's look, wearing the template's shared texture (the atlas IS
+ *   the look).
+ *
+ * Every material a fish leaves here with is its own (`mqOwned`), textures
+ * aside: the template is shared by every tank in the page, and a per-fish
+ * patch (its fade-in, a betta's gaze) binds a material once, to one fish.
  */
 export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, lit = false, neon = false): void {
   const coatA = rng.pick(BODY_COATS);
@@ -249,6 +254,8 @@ export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, l
   // a fish without a screen draws nothing extra.
   let phosphor: Color | null = null;
   const glows = new Map<Material, MeshBasicMaterial>();
+  // The fish's copy of each textured material: one, however many meshes share it.
+  const copies = new Map<Material, Material>();
   // Neon keeps SMALL glow lit (a lure, a fin's accent) and darkens a glow part
   // that is a big piece of the animal (a crab's claws): in blacklight the
   // light is the eyes, not the armour.
@@ -307,7 +314,7 @@ export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, l
         part.userData.mqOwned = true;
         return part;
       }
-      // A textured glow part keeps its template material; it is still light, not a lit surface.
+      // A textured glow part keeps its atlas; it is still light, not a lit surface. (Its copy carries the mark.)
       if (isGlow(m)) m.userData.mqNoCaustic = true;
       if (isGlow(m) && !(m as Partial<MeshBasicMaterial>).map) {
         // One light, however many meshes share it (the starfish's five tips):
@@ -321,9 +328,7 @@ export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, l
         // The halo pass reads this back so shell and core NEVER disagree —
         // resolving twice would replay the rng differently in the fallback.
         glow.userData.mqGlowColor = glow.color.getHex();
-        // Ours to dispose at fish teardown. Textured materials stay the
-        // template's — disposing those would corrupt every other clone.
-        glow.userData.mqOwned = true;
+        glow.userData.mqOwned = true; // ours to dispose at fish teardown
         return glow;
       }
       const map = (m as Partial<MeshBasicMaterial>).map;
@@ -332,7 +337,7 @@ export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, l
         // metal under our hemisphere light (no environment map) renders
         // BLACK — the jellyfish shipped that way. Unlit-basic the atlas so
         // the texture reads at full brightness; non-metal atlases keep their
-        // authored material untouched.
+        // authored material's look, on a copy.
         const metalness = (m as Partial<import('three').MeshStandardMaterial>).metalness ?? 0;
         if (metalness >= 0.5) {
           // …and make it READ as metal. A matcap is reflection without an
@@ -374,7 +379,16 @@ export function applyNpcMaterials(root: Object3D, rng: Rng, reflective = true, l
           atlas.userData.mqOwned = true;
           return atlas;
         }
-        return m;
+        // The fish's own copy. On the template's own material the per-fish patches stayed bound to the first
+        // tank that dressed it: with `fishFadeIn`, every later tank in the page drew only the eyes. A plain
+        // clone: hooks are per fish, and are patched onto the copy afterwards.
+        let own = copies.get(m);
+        if (!own) {
+          own = m.clone();
+          own.userData.mqOwned = true;
+          copies.set(m, own);
+        }
+        return own;
       }
       // METAL-: polished, whatever its authored colour — which only tints it.
       if (/^METAL-/.test(m.name) && reflective) {

@@ -1,10 +1,12 @@
-import { Group, Mesh, MeshBasicMaterial, Texture, type AnimationClip, type Object3D } from 'three';
+import { createRng } from '@idle-screens/core';
+import { Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Texture, type AnimationClip, type Material, type Object3D } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { describe, expect, it } from 'vitest';
 import { BETA_LOOK_STYLE, betaPersonality } from './beta';
-import { BETA_EYE_BLOCKS, betaEyeCells, rigBetaEyes } from './beta-eyes';
+import { BETA_EYE_BLOCKS, betaEyeCells, rigBetaEyes, type BetaEyeRig } from './beta-eyes';
 import { BUNDLED_BREEDS } from './breeds';
 import { mintedLook } from './eyes';
+import { applyNpcMaterials } from './materials';
 import { patchNearFade } from './nearfade';
 
 const load = async (): Promise<{ scene: Object3D; animations: AnimationClip[] }> => {
@@ -112,6 +114,57 @@ describe('betafish: the eye rig stacks with the other patches', () => {
     mats[0]!.onBeforeCompile(shader as never, undefined as never);
     expect(shader.vertexShader.match(/varying float vMqNearDepth;/g)).toHaveLength(1);
     expect(shader.vertexShader).toContain('vBetaP = position');
+  });
+});
+
+describe('betafish: one cached model, two tanks', () => {
+  const PROBE = { vertexShader: '#include <begin_vertex>', fragmentShader: '#include <map_pars_fragment>\n#include <map_fragment>' };
+  const compile = (m: Material) => {
+    const s = { ...PROBE, uniforms: {} as Record<string, { value: unknown }> };
+    m.onBeforeCompile(s as never, undefined as never);
+    return s;
+  };
+  const skins = (body: Object3D): Material[] => {
+    const out: Material[] = [];
+    body.traverse((o) => { const m = o as Mesh; if (m.isMesh) out.push(m.material as Material); });
+    return out;
+  };
+  /** The real model in one textured skin, as a token's template wears it. */
+  const template = async (): Promise<Object3D> => {
+    const { scene } = await load();
+    const skin = new MeshStandardMaterial({ map: new Texture(), metalness: 0 });
+    skin.name = 'atlas';
+    scene.traverse((o) => { const m = o as Mesh; if (m.isMesh) m.material = skin; });
+    return scene;
+  };
+
+  it('rigged twice on the SAME materials, the eye is declared once (feedback F156: a second tank drew only eyes)', async () => {
+    // 0.19.1 wrapped the rig's own shader again for each tank: "'vBetaP' : redefinition", and no body at all.
+    const scene = await template();
+    expect(rigBetaEyes(scene.clone(true))).not.toBeNull();
+    expect(rigBetaEyes(scene.clone(true))).not.toBeNull();
+    for (const m of skins(scene)) {
+      const s = compile(m);
+      expect(s.vertexShader.match(/varying vec3 vBetaP;/g)).toHaveLength(1);
+      expect(s.fragmentShader.match(/varying vec3 vBetaP;/g)).toHaveLength(1);
+    }
+  });
+
+  it('dressed and rigged in each tank, each betta looks with its own eyes', async () => {
+    const scene = await template();
+    const [first, second] = [1, 2].map((seed) => {
+      const body = scene.clone(true);
+      applyNpcMaterials(body, createRng(seed), true, true);
+      return { body, rig: rigBetaEyes(body)! };
+    }) as [{ body: Object3D; rig: BetaEyeRig }, { body: Object3D; rig: BetaEyeRig }];
+    first.rig.set([{ fwd: 0, up: 0 }, { fwd: 0, up: 0 }]);
+    second.rig.set([{ fwd: 0.5, up: -0.25 }, { fwd: 0.5, up: -0.25 }]);
+    const gaze = (body: Object3D): number[] => {
+      const v = (compile(skins(body)[0]!).uniforms.uBetaGaze!.value as Array<{ x: number; y: number }>)[0]!;
+      return [v.x, v.y];
+    };
+    expect(gaze(first.body)).toEqual([0, 0]);
+    expect(gaze(second.body)).toEqual([0.5, -0.25]);
   });
 });
 

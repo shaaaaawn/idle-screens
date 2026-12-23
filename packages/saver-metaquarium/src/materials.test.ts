@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRng } from '@idle-screens/core';
-import { Bone, Box3, BoxGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshMatcapMaterial, MeshStandardMaterial, Skeleton, SkinnedMesh, SphereGeometry, Texture, Uint16BufferAttribute, Vector2, Vector3 } from 'three';
+import { Bone, Box3, BoxGeometry, Color, DoubleSide, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshMatcapMaterial, MeshStandardMaterial, ShaderLib, Skeleton, SkinnedMesh, SphereGeometry, Texture, Uint16BufferAttribute, Vector2, Vector3, type Material } from 'three';
 import {
   addGlowHalos,
   applyNpcMaterials,
@@ -13,6 +13,9 @@ import {
   MIAMI_VICE_COLORS,
   NEON_COLORS,
 } from './materials';
+import { hasPatch } from './hooks';
+import { rigSpawnFade } from './spawnfade';
+import { disposeOwned } from './tank';
 
 function npcFish(): { root: Group; body: Mesh; glow: Mesh; eyes: Mesh } {
   const geo = new SphereGeometry(1, 4, 4);
@@ -108,14 +111,23 @@ describe('metaquarium material contract', () => {
     expect(c).not.toBe(a); // secondary is guaranteed distinct
   });
 
-  it('textured materials (with .map) are left untouched', () => {
+  it('textured materials (with .map) keep their look, never a coat: the atlas is the look', () => {
     const geo = new SphereGeometry(1, 4, 4);
-    const textured = new MeshBasicMaterial({ name: 'BODY-atlas', map: new Texture() });
+    const atlas = new Texture();
+    const textured = new MeshBasicMaterial({ color: 0xfff1e0, map: atlas });
+    textured.name = 'BODY-atlas';
     const mesh = new Mesh(geo, textured);
     const root = new Group();
     root.add(mesh);
     applyNpcMaterials(root, createRng(7).fork(1));
-    expect(mesh.material).toBe(textured);
+    expect(mesh.material).toBeInstanceOf(MeshBasicMaterial);
+    expect(mesh.material.map).toBe(atlas); // the template's own texture, not a copy of it
+    expect(mesh.material.color.getHex()).toBe(0xfff1e0); // not a seeded coat
+    expect(mesh.material.name).toBe('BODY-atlas');
+    // The material itself is the fish's (the template is shared by every tank in the page).
+    expect(mesh.material).not.toBe(textured);
+    expect(mesh.material.userData.mqOwned).toBe(true);
+    expect(textured.userData.mqOwned).toBeUndefined();
   });
 
   it('eyes become unlit pure white — the brightest point on a fish', () => {
@@ -273,7 +285,7 @@ describe('glow halos — selective bloom without a composer', () => {
     const geo = new SphereGeometry(1, 4, 4);
     const tex = new Texture();
     const metal = new MeshStandardMaterial({ name: 'jelly', map: tex, metalness: 1 });
-    const soft = new MeshStandardMaterial({ name: 'atlas', map: tex, metalness: 0 });
+    const soft = new MeshStandardMaterial({ name: 'atlas', map: tex, metalness: 0, roughness: 0.6 });
     const a = new Mesh(geo, metal);
     const b = new Mesh(geo, soft);
     const root = new Group();
@@ -283,7 +295,10 @@ describe('glow halos — selective bloom without a composer', () => {
     expect(ra).toBeInstanceOf(MeshBasicMaterial);
     expect(ra.map).toBe(tex); // same texture, unlit
     expect(ra.userData.mqOwned).toBe(true);
-    expect(b.material).toBe(soft); // non-metal atlas untouched
+    // A non-metal atlas keeps its authored, LIT material: only the metal is swapped for an unlit one.
+    expect(b.material).toBeInstanceOf(MeshStandardMaterial);
+    expect(b.material.map).toBe(tex);
+    expect([b.material.metalness, b.material.roughness]).toEqual([0, 0.6]);
   });
 
   it('reflective (default): metallic atlases wear the shared chrome matcap, never black', () => {
@@ -759,5 +774,71 @@ describe('a glow part riding a bone (a glowfish\'s lure)', () => {
     const at = part.offset!.clone().applyMatrix4(tip.matrixWorld);
     expect(at.x).toBeCloseTo(2, 6);
     expect(at.y).toBeCloseTo(1, 6);
+  });
+});
+
+/** What a material's shader reads its fade from, once compiled. */
+function fadeOf(m: Material): unknown {
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: ShaderLib.standard.vertexShader, fragmentShader: ShaderLib.standard.fragmentShader };
+  m.onBeforeCompile(shader as never, undefined as never);
+  return shader.uniforms.uMqSpawn;
+}
+
+describe('a textured fish dressed twice from one cached template', () => {
+  // A page caches each fish's model and every tank in it clones the same one; cloning shares the materials.
+  const template = () => {
+    const atlas = new Texture();
+    const skin = new MeshStandardMaterial({ map: atlas, metalness: 0, roughness: 0.7 });
+    const lure = new MeshStandardMaterial({ map: atlas, metalness: 0 });
+    skin.name = 'atlas'; lure.name = 'GLOW-Lure';
+    const scene = new Group();
+    // One paint region is one mesh; regions share the atlas's material.
+    scene.add(...[skin, skin, lure].map((m) => new Mesh(new BoxGeometry(), m)));
+    return { scene, atlas, skin, lure };
+  };
+  const dress = (scene: Group, seed: number): { body: Group; mats: MeshStandardMaterial[] } => {
+    const body = scene.clone(true);
+    applyNpcMaterials(body, createRng(seed), true, true);
+    return { body, mats: body.children.map((c) => (c as Mesh).material as MeshStandardMaterial) };
+  };
+
+  it('each fades in on its own: the second tank is not bound to the first one\'s fade', () => {
+    // `fishFadeIn` in a page's second tank (2026-12-23): its bodies read the FIRST tank's fade, stopped at
+    // nothing when that tank was torn down, so only the eyes (materials of their own) were ever drawn.
+    const { scene } = template();
+    const first = dress(scene, 1), second = dress(scene, 2);
+    const a = { value: 0 }, b = { value: 1 };
+    rigSpawnFade(first.body, a);
+    rigSpawnFade(second.body, b);
+    for (const m of first.mats) expect(fadeOf(m)).toBe(a);
+    for (const m of second.mats) expect(fadeOf(m)).toBe(b);
+  });
+
+  it('leaves the template unpatched and unowned', () => {
+    const { scene, skin, lure } = template();
+    rigSpawnFade(dress(scene, 1).body, { value: 0 });
+    for (const m of [skin, lure]) {
+      expect(hasPatch(m, 'mq-spawn-fade')).toBe(false);
+      expect(m.userData.mqOwned).toBeUndefined();
+    }
+  });
+
+  it('makes one copy per material per fish, however many meshes share it', () => {
+    const { scene } = template();
+    const { mats } = dress(scene, 1);
+    expect(mats[1]).toBe(mats[0]);
+    expect(new Set(mats).size).toBe(2);
+  });
+
+  it('tearing one down frees its own copies, never the atlas, the template or the other fish', () => {
+    const { scene, atlas, skin, lure } = template();
+    const first = dress(scene, 1), second = dress(scene, 2);
+    const freed: string[] = [];
+    const watch = (name: string, x: Material | Texture): void => { x.addEventListener('dispose', () => freed.push(name)); };
+    watch('atlas', atlas); watch('template', skin); watch('template', lure);
+    for (const m of new Set(first.mats)) watch(`first ${m.name}`, m);
+    for (const m of new Set(second.mats)) watch(`second ${m.name}`, m);
+    disposeOwned(first.body);
+    expect([...new Set(freed)].sort()).toEqual(['first GLOW-Lure', 'first atlas']);
   });
 });

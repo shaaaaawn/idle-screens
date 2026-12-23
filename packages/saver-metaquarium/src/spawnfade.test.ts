@@ -1,6 +1,6 @@
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, ShaderLib, type Material } from 'three';
 import { describe, expect, it } from 'vitest';
-import { patchSpawnFade, rigSpawnFade, spawnAmount, type SpawnUniform } from './spawnfade';
+import { arrivedAt, patchSpawnFade, rigSpawnFade, spawnAmount, type SpawnUniform } from './spawnfade';
 import { patchNearFade } from './nearfade';
 import { METAQUARIUM_PARAMS } from './manifest';
 import { PARAM_DOCS } from './guide';
@@ -25,6 +25,23 @@ describe('fishFadeIn', () => {
     expect(spawnAmount(5, 1)).toBe(1);
     expect(spawnAmount(0, 0)).toBe(1);
     expect(spawnAmount(-0.2, 1)).toBe(1); // a still rendered before the fish arrived
+  });
+
+  it('on the tank\'s own clock a fish arrives at its first frame, and fades from there', () => {
+    const born = arrivedAt(undefined, 7, false);
+    expect(born).toBe(7);
+    expect(arrivedAt(born, 7.4, false)).toBe(7); // the next frames keep it
+    expect(spawnAmount(7 - born, 0.8)).toBe(0);
+    expect(spawnAmount(7.4 - born, 0.8)).toBeCloseTo(0.5, 9);
+  });
+
+  it('a frame asked for by its time has whole fish: at t = 0, and again after they load', () => {
+    // `renderFrame(15 s)` before the models landed, then again: the fish "arrived" at 15 s, so the second was empty.
+    for (const t of [0, 0.1, 15]) expect(spawnAmount(t - arrivedAt(undefined, t, true), 0.8)).toBe(1);
+    // Mid-fade on its own clock, then asked for by time: whole, and it does not fade again when the clock resumes.
+    const seen = arrivedAt(7, 7.2, true);
+    expect(spawnAmount(7.2 - seen, 0.8)).toBe(1);
+    expect(spawnAmount(7.3 - arrivedAt(seen, 7.3, false), 0.8)).toBe(1);
   });
 
   it('binds each fish to its own fade, once', () => {

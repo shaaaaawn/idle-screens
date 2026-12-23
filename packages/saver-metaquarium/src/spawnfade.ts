@@ -12,6 +12,11 @@
  * bound into its materials when they are patched, set by the tank each frame.
  * When a fish arrived is network time, as the pop always was; once it is in,
  * the frame is a function of t again.
+ *
+ * Only a tank running on its own clock fades. A frame asked for by its time
+ * (`renderFrame`: a still, a scrub, a frame-by-frame recording) shows its fish
+ * whole, whenever they loaded: it has no "just arrived", and asking for the
+ * same time twice must give the same picture.
  */
 
 import type { Material, Mesh, Object3D } from 'three';
@@ -27,6 +32,12 @@ export function spawnAmount(since: number, fadeIn: number): number {
   if (!(fadeIn > 0) || since < 0 || since >= fadeIn) return 1;
   const u = since / fadeIn;
   return u * u * u * (u * (u * 6 - 15) + 10);
+}
+
+/** When a fish arrived, given when it is first drawn (`now`, seconds) and when it was already said to have:
+ *  now, on the tank's own clock; always there, in a frame asked for by its time (and from then on). */
+export function arrivedAt(known: number | undefined, now: number, byTime: boolean): number {
+  return byTime ? -Infinity : known ?? now;
 }
 
 const FRAG_PARS = /* glsl */ `
