@@ -1120,7 +1120,7 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   strokes), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
   `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
-  `from` / `to`, `center`, `radius`, or a background's stops) also counts
+  `from` / `to`, `center`, `radius`, `focus`, or a background's stops) also counts
   the bands it carries past a point: three white bars crossing the frame in
   300 ms are three flashes in one glide. (A background with more than 32 stops
   is followed at 32 of them, spread evenly, plus the ones keyed by index.)

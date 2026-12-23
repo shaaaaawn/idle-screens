@@ -464,6 +464,8 @@ describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', (
       { t, path: `${G}.from`, value: [out ? 0.4 : -1, 0], dur: 400, ease: 'linear' }, { t, path: `${G}.to`, value: [out ? 2 : 1, 0], dur: 400, ease: 'linear' }]), 800)],
     ['a radial `radius`', painted({ type: 'radial', center: [0, 0], radius: 0.5, stops: bars(7) }, both(300, (out, t) => [{ t, path: `${G}.radius`, value: out ? 4 : 0.5, dur: 300, ease: 'linear' }]), 600)],
     ['a radial `center`, by element', painted({ type: 'radial', center: [-1.5, 0], radius: 1, stops: bars(5) }, both(250, (out, t) => [{ t, path: `${G}.center.0`, value: out ? 1.5 : -1.5, dur: 250, ease: 'linear' }]), 500)],
+    ['a radial `focus`', painted({ type: 'radial', center: [0, 0], radius: 1.5, focus: [-1.2, 0], stops: bars(7).map((st) => ({ ...st, at: Number((st.at * 3).toFixed(4)) })) },
+      both(300, (out, t) => [{ t, path: `${G}.focus`, value: [out ? 1.2 : -1.2, 0], dur: 300, ease: 'linear' }]), 600)],
     ['the whole `gradient`', painted(linear(bars(7)), both(300, (out, t) => [{ t, path: G, value: linear(bars(7).map((st) => ({ ...st, at: Number((st.at + (out ? 0.7 : 0)).toFixed(4)) }))), dur: 300, ease: 'linear' }]), 600)],
     ['a background gradient', { ...scene('#000000', [fullFrame('g', '#ffffff', 0)], slide(7, 300, 'background'), 600), background: { type: 'gradient', stops: bars(7) } } as unknown as SaverSpec],
   ];
