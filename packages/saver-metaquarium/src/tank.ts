@@ -75,7 +75,7 @@ import { buildCanopy, shoalLiftTable, type Canopy } from './canopy';
 import { clearSightline } from './sightline';
 import { MIRROR_GLSL, MIRROR_SKIP_LAYER, SurfaceMirror } from './mirror';
 import { patchFishLight, setFishWater, tagFishMaterials } from './fishlight';
-import { rigSpawnFade, spawnAmount, type SpawnUniform } from './spawnfade';
+import { arrivedAt, rigSpawnFade, spawnAmount, type SpawnUniform } from './spawnfade';
 import { FLOOR_DETAIL, patchFloorDetail } from './floor-detail';
 import { addRimNormals, patchFishRim, setFishRim } from './rim';
 import { bakeVoxelOcclusion, patchVoxelAO, VOXEL_AO } from './voxel-ao';
@@ -717,14 +717,14 @@ function walkerEye(body: Object3D, anchorY: number): number {
 }
 
 /**
- * Dispose only GPU resources this tank created — coat/glow materials
+ * Dispose only GPU resources this tank created — the fish's materials
  * (tagged `mqOwned` by applyNpcMaterials), tank-built geometry (floor,
  * fallback fish), and each clone's Skeleton boneTexture. Template-shared
- * geometry and eyes/textured materials are never touched: SkeletonUtils.clone
- * shares them with the cached template, and disposing them here corrupts
- * every other clone of the same fish.
+ * geometry and textures are never touched: every clone of the same cached
+ * fish wears them, and disposing them here corrupts the others. (Exported for
+ * its test only.)
  */
-function disposeOwned(root: Object3D): void {
+export function disposeOwned(root: Object3D): void {
   root.traverse((o) => {
     const skinned = o as Partial<SkinnedMesh>;
     if (skinned.isSkinnedMesh && skinned.skeleton) skinned.skeleton.dispose();
@@ -740,10 +740,10 @@ function disposeOwned(root: Object3D): void {
     for (const m of mats) {
       if (!m.userData?.mqOwned) continue;
       // A texture is disposed only when IT is owned, not because its material
-      // is: the metallic-atlas path creates an owned material wearing the
-      // TEMPLATE'S shared texture, and freeing that map here would corrupt
-      // every other clone of the same cached fish. No path creates owned
-      // textures today, so this line waits for one that does.
+      // is: a textured fish's owned material wears the TEMPLATE'S shared
+      // texture, and freeing that map here would corrupt every other clone of
+      // the same cached fish. No path creates owned textures today, so this
+      // line waits for one that does.
       const tex = (m as Partial<MeshBasicMaterial>).map;
       if (tex?.userData?.mqOwned) tex.dispose();
       (m.userData.mqDispose as (() => void) | undefined)?.();
@@ -757,7 +757,8 @@ function disposeOwned(root: Object3D): void {
 // ---------------------------------------------------------------------------
 
 interface Fish {
-  /** The clock (seconds) the first frame this fish was drawn — where its fade-in (`fishFadeIn`) starts. */
+  /** The clock (seconds) the first frame this fish was drawn — where its fade-in (`fishFadeIn`) starts;
+   *  -Infinity (always there) once a frame of it was asked for by time (spawnfade.ts arrivedAt). */
   bornAt?: number;
   /** Its fade-in amount (spawnfade.ts), bound into its own materials. */
   spawn?: SpawnUniform;
@@ -1144,6 +1145,9 @@ class TankInstance implements SaverInstance {
   private frameId: number | null = null;
   private paused = false;
   private t = 0;
+  /** The frame being drawn was asked for by its time (`renderFrame`), and so is every redraw of it, until the
+   *  tank runs on its own clock again: its fish are whole, whenever they loaded (spawnfade.ts arrivedAt). */
+  private byTime = false;
   private readonly clock = new LogicalClock();
 
   private params: Record<string, ParamValue>;
@@ -2347,13 +2351,11 @@ class TankInstance implements SaverInstance {
             own.userData.mqOwned = true;
             cloned.set(m, own);
             list.push({ mat: own, base: own.color.clone() });
-            // `m` is either this fish's own material (applyNpcMaterials owns
-            // everything it creates) or the template's shared, untouched
-            // texture atlas. The clone above permanently replaces it on this
-            // mesh, so an owned `m` becomes unreachable from here on — dispose
-            // it now or its GPU program leaks until the tank tears down. The
-            // shared atlas case is never mqOwned, so it is left for the
-            // template's other clones.
+            // `m` is this fish's own material (applyNpcMaterials owns
+            // everything it dresses a fish in). The clone above permanently
+            // replaces it on this fish, so it becomes unreachable from here
+            // on — dispose it now or its GPU program leaks until the tank
+            // tears down. Its texture is the template's, and stays.
             if (m.userData.mqOwned) m.dispose();
           }
           return own;
@@ -3219,8 +3221,8 @@ class TankInstance implements SaverInstance {
       if (!f) continue;
       f.group.visible = f.index < visible;
       if (!f.group.visible) continue;
-      // Its first frame on screen: where a fade-in starts (spawnfade.ts). Stills never fade.
-      f.bornAt ??= tSec;
+      // Its first frame on screen: where a fade-in starts (spawnfade.ts). Stills never fade, nor do frames asked for by time.
+      f.bornAt = arrivedAt(f.bornAt, tSec, this.byTime);
       if (f.spawn) f.spawn.value = this.thumbnail ? 1 : spawnAmount(tSec - f.bornAt, fadeIn);
       const style = styleAt(f.index);
       const seat = formationSeat.get(f.index) ?? f.index;
@@ -4674,6 +4676,7 @@ class TankInstance implements SaverInstance {
   private loop(now: number): void {
     this.frameId = requestAnimationFrame((n) => this.loop(n));
     this.governFrame(now);
+    this.byTime = false;
     this.t = this.clock.sample(now);
     this.setState(this.t);
     this.renderScene();
@@ -4754,6 +4757,7 @@ class TankInstance implements SaverInstance {
   }
 
   renderFrame(t: number, _seed: number): void {
+    this.byTime = true;
     this.t = t;
     this.clock.seek(t);
     this.setState(t);
