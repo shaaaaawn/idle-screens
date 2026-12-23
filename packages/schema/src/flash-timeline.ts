@@ -162,15 +162,29 @@ type Bands = Pick<PathGradient, 'type'> & { stops: Array<{ at: number }> } & Rec
  * sequence) so any direction across the box meets them at distinct places.
  */
 const PROBES: ReadonlyArray<readonly [number, number]> = Array.from({ length: 48 }, (_, i) => [((i + 1) * 0.7548776662) % 1 * 2 - 1, ((i + 1) * 0.569840291) % 1 * 2 - 1]);
-/** A gradient with more stops than this is followed at this many, spread evenly, plus its last and every one keyed by index (at most as many as the timeline has keys). A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
+/** A gradient with more stops than this is followed at some of them, see `keptStops`. A path gradient has at most 8; a background's are not capped, and this many is far past the limit already. */
 const MAX_BANDS = 32;
 
-/** The stop indices to follow in a gradient of `n` stops keyed at `rests` (`.stops.4.at`, …), or null for all of them. */
-function keptStops(n: number, rests: string[]): number[] | null {
+/**
+ * The stop indices to follow in a gradient of `n` stops, or null for all of them:
+ * up to MAX_BANDS spread evenly, the last, every one keyed by index (`rests`:
+ * `.stops.4.at`, …), and the MAX_BANDS that travel farthest under keys that set
+ * the whole list (`lists`: those keys' values, each track in key order).
+ */
+function keptStops(n: number, rests: string[], lists: unknown[][]): number[] | null {
   if (n <= MAX_BANDS) return null;
   const keyed = rests.map((r) => /^\.stops\.(\d+)/.exec(r)?.[1]).filter((x) => x !== undefined).map(Number);
-  const spread = Array.from({ length: n }, (_, i) => i).filter((i) => i % Math.ceil(n / MAX_BANDS) === 0);
-  return [...new Set([...spread, n - 1, ...keyed])].sort((x, y) => x - y);
+  const all = Array.from({ length: n }, (_, i) => i);
+  const travel = new Float64Array(n);
+  for (const values of lists) {
+    for (let k = 1; k < values.length; k++) {
+      const [a, b] = [values[k - 1], values[k]] as Array<Bands['stops'] | undefined>;
+      for (const i of all) travel[i]! += Math.abs((b?.[i]?.at ?? 0) - (a?.[i]?.at ?? 0)) || 0;
+    }
+  }
+  const movers = all.filter((i) => travel[i]! > 0).sort((x, y) => travel[y]! - travel[x]!).slice(0, MAX_BANDS);
+  const spread = all.filter((i) => i % Math.ceil(n / MAX_BANDS) === 0);
+  return [...new Set([...spread, n - 1, ...keyed, ...movers])].sort((x, y) => x - y);
 }
 
 /** A frame of a 60 Hz screen: how finely a sweep is resolved (every other frame steps over narrow bands' peaks). */
@@ -222,8 +236,11 @@ function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
   // Parts keyed through one whole-object value often move alike: follow each distinct motion once.
   const known = new Map<string, Omit<Sweep, 'path'> | null>();
   for (const [gradient, tracks] of byGradient) {
-    // A background's stops are not capped: follow every so-many-th, the last, and those keyed by index.
-    const kept = keptStops((readSpecPath(base, gradient) as Partial<Bands> | undefined)?.stops?.length ?? 0, tracks.map((x) => x.path.slice(gradient.length)));
+    // A background's stops are not capped: follow some of them.
+    const own = (readSpecPath(base, gradient) as Partial<Bands> | undefined)?.stops;
+    const lists = tracks.filter(({ path }) => path === gradient || path === `${gradient}.stops`)
+      .map(({ path, keys }) => [own, ...keys.map((k) => (path === gradient ? (k.value as Partial<Bands> | undefined)?.stops : k.value))]);
+    const kept = keptStops(own?.length ?? 0, tracks.map((x) => x.path.slice(gradient.length)), lists);
     const thin = (stops: unknown): unknown => (kept && Array.isArray(stops) ? kept.flatMap((i) => (stops as unknown[])[i] ?? []) : stops);
     const bandsOf = (v: unknown): unknown => {
       const g = v as Partial<Bands> | undefined;

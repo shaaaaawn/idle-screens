@@ -522,6 +522,18 @@ describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', (
     for (const white of [1, 6, 11, 16, 191, 196]) expect(flashSamplingForecast(sweep(white)).samples, `stop ${white}`).toBeGreaterThan(0);
   });
 
+  it('follows the one stop that moves when a key sets the whole list, or the whole background', () => {
+    const stops = (white: number, at: number): unknown[] => Array.from({ length: 200 }, (_, i) => ({ at: i === white ? at : i / 200, color: i === white ? '#ffffff' : '#000000' }));
+    const sweep = (white: number, path: string): SaverSpec => {
+      const value = (at: number): unknown => (path === 'background' ? { type: 'gradient', stops: stops(white, at) } : stops(white, at));
+      const keys = Array.from({ length: 30 }, (_, k) => ({ t: k * 200, path, value: value(k % 2 ? 0 : 1), dur: 200 }));
+      return { ...scene('#000000', [fullFrame('g', '#ffffff', 0)], keys), background: { type: 'gradient', stops: stops(white, 0) } } as unknown as SaverSpec;
+    };
+    for (const path of ['background.stops', 'background']) {
+      for (const white of [6, 7, 8, 105]) expect(timelineFlashReport(sweep(white, path)), `${path}, stop ${white}`).toMatchObject({ fails: true });
+    }
+  });
+
   it('draws nothing for a slow slide, or one soft highlight crossing in under a second', () => {
     const slow = painted(linear(bars(8)), slide(8, 8000), 16000);
     const sheen = painted(linear([{ at: 0, color: '#222222' }, { at: 0.1, color: '#ffffff' }, { at: 0.2, color: '#222222' }]),
