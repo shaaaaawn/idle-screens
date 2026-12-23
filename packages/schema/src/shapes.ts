@@ -1050,11 +1050,11 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
 function turnBack(at: (k: number) => Pt, a: number, b: number): number {
   const A = at(a), B = at(b);
   const dx = B[0] - A[0], dy = B[1] - A[1], len2 = dx * dx + dy * dy;
-  let best = -1, bd = PATH_TOLERANCE;
+  let best = -1, bd = PATH_TOLERANCE * PATH_TOLERANCE; // squared: this scan runs once per kept point, and hypot is slow
   for (let k = a + 1; k < b; k++) {
     const P = at(k);
-    const along = (P[0] - A[0]) * dx + (P[1] - A[1]) * dy;
-    const d = along < 0 ? Math.hypot(P[0] - A[0], P[1] - A[1]) : along > len2 ? Math.hypot(P[0] - B[0], P[1] - B[1]) : 0;
+    const px = P[0] - A[0], py = P[1] - A[1], along = px * dx + py * dy;
+    const d = along < 0 ? px * px + py * py : along > len2 ? (P[0] - B[0]) ** 2 + (P[1] - B[1]) ** 2 : 0;
     if (d > bd) { bd = d; best = k; }
   }
   return best;

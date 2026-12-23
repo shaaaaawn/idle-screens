@@ -279,12 +279,13 @@ enum PathGeometry {
     private static func turnBack(_ at: (Int) -> Pt, _ a: Int, _ b: Int) -> Int {
         let A = at(a), B = at(b)
         let dx = B.0 - A.0, dy = B.1 - A.1, len2 = dx * dx + dy * dy
-        var best = -1, bd = tolerance
+        var best = -1, bd = tolerance * tolerance // squared
         if b > a + 1 {
             for k in (a + 1)..<b {
                 let P = at(k)
-                let along = (P.0 - A.0) * dx + (P.1 - A.1) * dy
-                let d = along < 0 ? hypot(P.0 - A.0, P.1 - A.1) : along > len2 ? hypot(P.0 - B.0, P.1 - B.1) : 0
+                let px = P.0 - A.0, py = P.1 - A.1, along = px * dx + py * dy
+                let qx = P.0 - B.0, qy = P.1 - B.1
+                let d = along < 0 ? px * px + py * py : along > len2 ? qx * qx + qy * qy : 0
                 if d > bd { bd = d; best = k }
             }
         }
