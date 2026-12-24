@@ -40,7 +40,7 @@ import { analyzeFlashes } from '@idle-screens/validator';
 import { gradientPosition, layerCellFootprints, luminanceGrid } from './perceive';
 import { TRANSFORM_FIELDS, transformRangeOf, type TransformField, type TransformRange } from './paint';
 import { readSpecPath } from './steer';
-import { DEFAULT_KEY_DUR, evalTrack, timelineTracks, withoutTimeline } from './timeline';
+import { DEFAULT_KEY_DUR, evalTrack, withoutTimeline, writtenOutTracks } from './timeline';
 import type { LayerTransform, PathGradient, SaverSpec, TimelineKey } from './types';
 
 export interface TimelineFlashReport {
@@ -66,10 +66,14 @@ export interface TimelineFlashReport {
 
 /**
  * Paths whose value changes what a pixel's luminance is (paint), as opposed to where things are.
- * A whole-object key (`layers.<n>`, `groups.<id>`) can carry paint (`{ opacity: 0 }`) inside it,
+ * A whole-object key (`layers.<n>`, `groups.<id>`, `sprite.parts.<n>`) can carry paint (`{ opacity: 0 }`) inside it,
  * so it counts too, deliberately conservative: a transform-only one is a candidate here and the
  * rendered WCAG analysis that follows decides whether it actually flashes (such a key can
- * only fail a scene closed by pushing a dense one past the sample budget).
+ * only fail a scene closed by pushing a dense one past the sample budget). A key on all of
+ * `groups` or `layers` is written out per group or layer first (`writtenOutTracks`).
+ *
+ * A layer's `blend`, and the blocks that set how visible it is (`life`, `links`, `pulse`, `emit`,
+ * `trail`, and the `clock` they run on), are paint too.
  *
  * Geometry keys (`transform.*`, `sprite.radius`, `size`, a part's `path`) are not sampled, though
  * a full-frame shape popped in and out by them strobes too. Sampling them was measured (2026-12)
@@ -78,7 +82,7 @@ export interface TimelineFlashReport {
  * pushed eight presets from ~0 to 1.3–3.5 s a check, past the Worker's CPU budget on production.
  * Closing that gap needs a cheaper detector than rendering, not a wider list.
  */
-const LUMA_PATH = /(^|\.)(opacity|alpha|color|colors|stops|bands|gradient|stroke|fill|background|draw)(\.|$)|(^|\.)(sprite|parts?)$|^layers\.\d+$|^groups\.[^.]+$/;
+const LUMA_PATH = /(^|\.)(opacity|alpha|color|colors|stops|bands|gradient|stroke|fill|background|draw)(\.|$)|(^|\.)(sprite|parts?|parts\.\d+)$|^layers\.\d+(\.(blend|clock|emit|life|links|pulse|trail)(\..+)?)?$|^groups\.[^.]+$/;
 /** More than 3 flashes is at least 8 reversals; allow one that starts just before the window. */
 const MIN_BOUNDARIES = 7;
 /** Frames analysed together (one run of the WCAG analyzer). */
@@ -121,7 +125,7 @@ function lumaTracks(spec: SaverSpec): { tracks: Track[]; lap: number } {
   const lap = tl.loop && tl.duration ? tl.duration : 0;
   const tracks: Track[] = [];
   const laps = (ts: number[]): number[] => overLaps(ts, lap);
-  for (const [path, keys] of timelineTracks(spec)) {
+  for (const [path, keys] of writtenOutTracks(spec)) {
     if (!LUMA_PATH.test(path)) continue;
     const bounds: number[] = [];
     const owners = new Map<number, Set<number>>();
@@ -228,7 +232,7 @@ function gradientsOn(base: SaverSpec, path: string): string[] {
 function gradientSweeps(spec: SaverSpec, lap: number): Sweep[] {
   const base = withoutTimeline(spec);
   const byGradient = new Map<string, Array<{ path: string; keys: TimelineKey[] }>>();
-  for (const [path, keys] of timelineTracks(spec)) {
+  for (const [path, keys] of writtenOutTracks(spec)) {
     if (!LUMA_PATH.test(path) || /\.(color|opacity|units)$/.test(path)) continue;
     for (const g of gradientsOn(base, path)) byGradient.set(g, [...(byGradient.get(g) ?? []), { path, keys }]);
   }
@@ -408,7 +412,7 @@ export function pathCells(spec: SaverSpec): Map<string, number[] | null> | null 
     }
     return true;
   };
-  for (const [path, keys] of timelineTracks(spec)) {
+  for (const [path, keys] of writtenOutTracks(spec)) {
     const [root, id, ...rest] = path.split('.');
     const leaf = rest.join('.');
     let to: number[] | 'all';

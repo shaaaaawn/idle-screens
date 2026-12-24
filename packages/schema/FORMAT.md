@@ -1125,7 +1125,10 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   beneath, each keyed at the floor and out of step, flickers the whole
   frame 5 times a second. So where any one second holds 7 or more key
   boundaries on paint paths (opacity, alpha, colours, stops, gradients,
-  strokes), publishing resolves the frame there and refuses more than 3
+  strokes, a layer's `blend`, `life`, `links`, `pulse`, `emit`, `trail` and
+  `clock`; a key that sets a whole object counts too, even when only its
+  geometry changes: `background`, `groups` or one group, `layers` or one
+  layer, a `sprite`, its `parts` or one part), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
   `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
   `from` / `to`, `center`, `radius`, `focus`, the whole `gradient`, or a
@@ -1147,7 +1150,9 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   glide covers the cells it sweeps). Past 512 frames to resolve, publishing refuses and
   says the timeline is too dense to verify: put fewer paint keys in that
   second, or align them to shared times. That case is known without
-  resolving a frame (`flashSamplingForecast`).
+  resolving a frame (`flashSamplingForecast`). A key on all of `groups` or
+  `layers` counts once per key time however many of them it changes, and not at
+  all for the ones it only restates.
 - **Path drawings: what a key can address.** Every field of a path
   polygon is paint, so all of these glide (`N` is a part's index):
   `sprite.path` and `sprite.parts.N.path` (a morph number by number when the

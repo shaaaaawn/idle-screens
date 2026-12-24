@@ -3,6 +3,7 @@ import { analyzeFlashes } from '@idle-screens/validator';
 import { flashSamplingForecast, lumaKeyTimes, MAX_TOTAL_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
 import { sweptBox, transformPoint, type TransformRange } from './paint';
 import { luminanceGrid } from './perceive';
+import { timelineTracks, writtenOutTracks } from './timeline';
 import type { SaverSpec } from './types';
 import { validateSpec } from './validate';
 
@@ -558,6 +559,103 @@ describe('timelineFlashReport: a glide that moves a gradient (PR 490 review)', (
     const spec = painted(linear(bars(8)), [0, 1, 2, 3].map((i) => ({ t: i * 1000, path: `${G}.stops.1.color`, value: i % 2 ? '#ffffff' : '#888888', dur: 500 })), 4000);
     expect(checked(spec).fails).toBe(false);
     expect(grids).not.toHaveBeenCalled();
+  });
+});
+
+describe('timelineFlashReport: a key that sets a whole container', () => {
+  const part = (opacity: number) => ({ path: square, color: '#ffffff', opacity });
+  const grouped = (g: Record<string, unknown>) => ({ g, still: { opacity: 1 } });
+  const lit: Record<string, unknown> = { ...fullFrame('w', '#ffffff'), group: 'g' };
+  /** Dark at once, lit again over the gap, every `gap` ms for 2 s: full frame, 1000 / gap flashes a second. */
+  const saw = (path: string, on: unknown, off: unknown, gap: number): unknown[] =>
+    Array.from({ length: 2000 / gap }, (_, i) => [step(i * gap, path, off), { t: i * gap, path, value: on, dur: gap, ease: 'linear' }]).flat();
+  const make = (path: string, on: unknown, off: unknown, layer: unknown = lit) => (gap: number): SaverSpec =>
+    JSON.parse(JSON.stringify({ ...scene('#000000', [layer], saw(path, on, off, gap)), groups: grouped({ opacity: 1 }) })) as SaverSpec;
+  const links = (alpha: number) => ({ k: 6, maxDist: 1, color: '#ffffff', alpha, width: 0.05 });
+
+  it.each([
+    ['groups', make('groups', grouped({ opacity: 1 }), grouped({ opacity: 0 }))],
+    ['groups (a transform)', make('groups', grouped({ opacity: 1, transform: { scale: 1 } }), grouped({ opacity: 1, transform: { scale: 0 } }))],
+    ['groups.<id>', make('groups.g', { opacity: 1 }, { opacity: 0 })],
+    ['layers', make('layers', [lit], [{ ...lit, opacity: 0 }])],
+    ['layers.<n>', make('w', lit, { ...lit, opacity: 0 })],
+    ['sprite', make('w.sprite', lit.sprite, { ...(lit.sprite as object), color: '#000000' })],
+    ...(['parts', 'parts.0'] as const).map((p): [string, (gap: number) => SaverSpec] => {
+      const layer = { ...lit, sprite: { kind: 'polygon', radius: [1.5, 1.5], color: '#ffffff', parts: [part(1)] } };
+      return [`sprite.${p}`, p === 'parts' ? make('w.sprite.parts', [part(1)], [part(0)], layer) : make('w.sprite.parts.0', part(1), part(0), layer)];
+    }),
+    ['links', make('w.links', links(1), links(0), { ...lit, count: 40, position: undefined, sprite: { kind: 'circle', radius: [0.001, 0.001], color: '#ffffff' }, links: links(1) })],
+  ])('judges what `%s` draws', (_name, at) => {
+    expect(validateSpec(structuredClone(at(200))).errors).toEqual([]);
+    expect(checked(at(200))).toMatchObject({ fails: true, flashesPerSecond: 5 });
+    // The same change slowly is as free as it is field by field.
+    expect(checked(at(1000)).fails).toBe(false);
+    expect(flashSamplingForecast(at(1000)).samples).toBe(0);
+  });
+
+  it.each(['blend', 'life'] as const)('judges what a layer\'s `%s` draws', (field) => {
+    // White and black full frames taking turns, 100 ms apart, each layer keyed once.
+    const [on, off]: [unknown, unknown] = field === 'blend' ? ['lighter', 'multiply'] : [{ enter: 0, fade: 0 }, { enter: 1e6, fade: 0 }];
+    const layers = Array.from({ length: 10 }, (_, j) => [{ ...fullFrame(`w${j}`, '#ffffff'), [field]: off }, { ...fullFrame(`b${j}`, '#000000'), [field]: field === 'blend' ? on : off }]).flat();
+    const keys = Array.from({ length: 10 }, (_, j) => [step(200 * j + 20, `w${j}.${field}`, on), step(200 * j + 120, `b${j}.${field}`, field === 'blend' ? off : on)]).flat();
+    const spec = { ...scene('#000000', layers, keys), timeline: { duration: 4000, keys } } as unknown as SaverSpec;
+    expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+    expect(checked(spec).fails).toBe(true);
+  });
+
+  it.each([
+    ['pulse', { amp: 0.5, period: 2000 }, { amp: 0, period: 2000 }],
+    ['emit', { every: 4000, life: 2000 }, { every: 4000, life: 1000 }],
+    ['trail', { length: 400 }, { length: 100 }],
+    ['clock', { phase: 0 }, { phase: 0.5 }],
+  ])('looks at dense keys on a layer\'s `%s`', (field, a, b) => {
+    const spec = make(`w.${field}`, a, b, { ...lit, pulse: { amp: 0.5, period: 2000 }, [field]: a })(200);
+    expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+    checked(spec);
+    expect(flashSamplingForecast(spec).samples).toBeGreaterThan(0);
+  });
+
+  it('keeps an opacity change made through `groups` or `layers` in its layer\'s cells', () => {
+    // 14 small dots, a key every 200 ms, each moving one on: dense across the frame, sparse in every cell.
+    const base = wave(0.01) as unknown as { layers: Array<Record<string, unknown>> };
+    const dots = base.layers.slice(0, 14).map((l, i) => ({ ...l, group: `g${i}` }));
+    const groups = (k: number) => Object.fromEntries(dots.map((_, i) => [`g${i}`, { opacity: i === k ? 1 : 0.2 }]));
+    const layers = (k: number) => dots.map((l, i) => ({ ...l, opacity: i === k ? 1 : 0.2 }));
+    for (const [path, at] of [['groups', groups], ['layers', layers]] as const) {
+      const keys = dots.map((_, k) => ({ t: k * 200, path, value: at(k), dur: 100 }));
+      const spec = { ...scene('#000000', dots, keys, 4000), groups: groups(0) } as unknown as SaverSpec;
+      expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+      expect(checked(spec).fails).toBe(false);
+      expect(flashSamplingForecast(spec)).toMatchObject({ exhausted: false, samples: 0 });
+    }
+  });
+
+  it('counts only the groups a `groups` key changes', () => {
+    // One key a beat restates every group and moves one on: each group changes
+    // twice in 6 s, so nothing repeats often enough to resolve a frame.
+    const n = 12;
+    const layers = Array.from({ length: n }, (_, i) => ({ ...fullFrame(`l${i}`, '#ffffff'), group: `g${i}`, position: { x: (i + 0.5) / n, y: 0.5 }, sprite: { kind: 'circle', radius: [0.02, 0.02], color: '#ffffff' } }));
+    const at = (k: number) => Object.fromEntries(layers.map((_, i) => [`g${i}`, { opacity: i === k ? 1 : 0.2 }]));
+    const keys = Array.from({ length: n }, (_, k) => ({ t: k * 500, path: 'groups', value: at(k), dur: 0 }));
+    const spec = { ...scene('#000000', layers, keys, 6000), groups: at(0) } as unknown as SaverSpec;
+    expect(checked(spec).fails).toBe(false);
+    expect(flashSamplingForecast(spec).samples).toBe(0);
+    const tracks = writtenOutTracks(spec);
+    expect(tracks.map(([p]) => p)).toEqual(layers.map((_, i) => `groups.g${i}.opacity`));
+    expect(tracks[3]![1].map((k) => [k.t, k.value])).toEqual([[1500, 1], [2000, 0.2]]);
+  });
+
+  it('takes a value with its fields in another order as restated', () => {
+    const keys = [step(0, 'groups', grouped({ opacity: 1, transform: { x: 0, y: 0.1 } })), step(400, 'groups', { still: { opacity: 1 }, g: { transform: { y: 0.1, x: 0 }, opacity: 1 } })];
+    const spec = { ...scene('#000000', [lit], keys), groups: grouped({ opacity: 1 }) } as unknown as SaverSpec;
+    expect(timelineTracks(spec).get('groups')).toHaveLength(2);
+    expect(writtenOutTracks(spec)).toEqual([]);
+  });
+
+  it('keeps a restated value that cuts a glide short', () => {
+    const keys = [{ t: 0, path: 'groups', value: grouped({ opacity: 0 }), dur: 1000 }, step(400, 'groups', grouped({ opacity: 0 })), step(2000, 'groups', grouped({ opacity: 0 }))];
+    const spec = { ...scene('#000000', [lit], keys), groups: grouped({ opacity: 1 }), timeline: { duration: 4000, keys } } as unknown as SaverSpec;
+    expect(writtenOutTracks(spec).map(([p, ks]) => [p, ks.map((k) => k.t)])).toEqual([['groups.g.opacity', [0, 400]]]);
   });
 });
 

@@ -62,6 +62,67 @@ export function timelineTracks(spec: SaverSpec): Tracks {
   return tracks;
 }
 
+type WrittenOut = Array<[path: string, keys: TimelineKey[]]>;
+const writtenOutCache = new WeakMap<Timeline, { spec: SaverSpec; tracks: WrittenOut }>();
+/** Whether two JSON values are the same, whatever order their fields are written in. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameValue(x[k], y[k]));
+}
+/** A group or layer without its `opacity`; null for anything that is not an object. */
+const restOf = (v: unknown): object | null => (v && typeof v === 'object' ? { ...v, opacity: undefined } : null);
+
+/**
+ * {@link timelineTracks} with a key on a whole scene-level container written
+ * out as keys on what is inside it: `groups` as one track per `groups.<id>`,
+ * `layers` as one per `layers.<n>`. For the checks that ask what a key changes
+ * on screen: such a key names every group (or layer) at once, but changes
+ * only those whose value differs, at the times they differ. A list, not a map:
+ * a group can be keyed both ways.
+ *
+ * A child's key that restates the value already in force, with nothing still
+ * gliding there, changes nothing and is left out. A child that changes in
+ * `opacity` alone is written as a track on that field.
+ */
+export function writtenOutTracks(spec: SaverSpec): WrittenOut {
+  const tl = spec.timeline;
+  if (!tl) return [];
+  const hit = writtenOutCache.get(tl);
+  if (hit && hit.spec === spec) return hit.tracks;
+  const lap = tl.loop ? tl.duration ?? 0 : 0;
+  const tracks = [...timelineTracks(spec)].flatMap(([path, keys]): WrittenOut => {
+    if (path !== 'groups' && path !== 'layers') return [[path, keys]];
+    const child = (whole: unknown, id: string): unknown => (whole as Record<string, unknown> | null | undefined)?.[id];
+    const values = [readSpecPath(spec, path), ...keys.map((k) => k.value)];
+    const ids = new Set(values.flatMap((v) => (v && typeof v === 'object' ? Object.keys(v) : [])));
+    const last = keys[keys.length - 1]!;
+    return [...ids].flatMap((id): WrittenOut => {
+      let value = child(lap ? last.value : values[0], id);
+      if (keys.every((k) => sameValue(child(k.value, id), value))) return [];
+      // When the glide in force lands; a lap that cuts its last glide short jumps at the wrap.
+      let lands = lap && last.t + (last.dur ?? DEFAULT_KEY_DUR) > lap ? Infinity : -Infinity;
+      const own: TimelineKey[] = [];
+      for (const k of keys) {
+        const next = child(k.value, id);
+        if (lands <= k.t && sameValue(next, value)) continue;
+        own.push({ ...k, path: `${path}.${id}`, value: next });
+        value = next;
+        lands = k.t + (k.dur ?? DEFAULT_KEY_DUR);
+      }
+      // Only `opacity` ever differs: name that field, so a check that asks where it shows keeps to the layer's own place.
+      const rest = restOf(child(values[0], id));
+      if (rest !== null && own.every((k) => sameValue(restOf(k.value), rest))) {
+        return [[`${path}.${id}.opacity`, own.map((k) => ({ ...k, path: `${path}.${id}.opacity`, value: (k.value as { opacity?: unknown }).opacity ?? 1 }))]];
+      }
+      return [[`${path}.${id}`, own]];
+    });
+  });
+  writtenOutCache.set(tl, { spec, tracks });
+  return tracks;
+}
+
 /** Scene time folded into the timeline's own clock: `t mod duration` under `loop`, else `t`. */
 export function timelineLocalTime(tl: Timeline, t: number): number {
   const d = tl.duration ?? 0;
