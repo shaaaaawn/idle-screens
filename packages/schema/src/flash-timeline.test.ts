@@ -3,7 +3,7 @@ import { analyzeFlashes } from '@idle-screens/validator';
 import { flashSamplingForecast, lumaKeyTimes, MAX_TOTAL_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
 import { sweptBox, transformPoint, type TransformRange } from './paint';
 import { luminanceGrid } from './perceive';
-import { writtenOutTracks } from './timeline';
+import { timelineTracks, writtenOutTracks } from './timeline';
 import type { SaverSpec } from './types';
 import { validateSpec } from './validate';
 
@@ -647,7 +647,9 @@ describe('timelineFlashReport: a key that sets a whole container', () => {
 
   it('takes a value with its fields in another order as restated', () => {
     const keys = [step(0, 'groups', grouped({ opacity: 1, transform: { x: 0, y: 0.1 } })), step(400, 'groups', { still: { opacity: 1 }, g: { transform: { y: 0.1, x: 0 }, opacity: 1 } })];
-    expect(writtenOutTracks(scene('#000000', [lit], keys))).toEqual([]);
+    const spec = { ...scene('#000000', [lit], keys), groups: grouped({ opacity: 1 }) } as unknown as SaverSpec;
+    expect(timelineTracks(spec).get('groups')).toHaveLength(2);
+    expect(writtenOutTracks(spec)).toEqual([]);
   });
 
   it('keeps a restated value that cuts a glide short', () => {
