@@ -65,6 +65,8 @@ export function timelineTracks(spec: SaverSpec): Tracks {
 type WrittenOut = Array<[path: string, keys: TimelineKey[]]>;
 const writtenOutCache = new WeakMap<Timeline, { spec: SaverSpec; tracks: WrittenOut }>();
 const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** A group or layer without its `opacity`, comparable; null for anything that is not an object. */
+const restOf = (v: unknown): string | null => (v && typeof v === 'object' ? JSON.stringify({ ...v, opacity: undefined }) : null);
 
 /**
  * {@link timelineTracks} with a key on a whole scene-level container written
@@ -75,7 +77,8 @@ const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify
  * a group can be keyed both ways.
  *
  * A child's key that restates the value already in force, with nothing still
- * gliding there, changes nothing and is left out.
+ * gliding there, changes nothing and is left out. A child that changes in
+ * `opacity` alone is written as a track on that field.
  */
 export function writtenOutTracks(spec: SaverSpec): WrittenOut {
   const tl = spec.timeline;
@@ -101,6 +104,11 @@ export function writtenOutTracks(spec: SaverSpec): WrittenOut {
         own.push({ ...k, path: `${path}.${id}`, value: next });
         value = next;
         lands = k.t + (k.dur ?? DEFAULT_KEY_DUR);
+      }
+      // Only `opacity` ever differs: name that field, so a check that asks where it shows keeps to the layer's own place.
+      const rest = restOf(child(values[0], id));
+      if (rest !== null && own.every((k) => restOf(k.value) === rest)) {
+        return [[`${path}.${id}.opacity`, own.map((k) => ({ ...k, path: `${path}.${id}.opacity`, value: (k.value as { opacity?: unknown }).opacity ?? 1 }))]];
       }
       return [[`${path}.${id}`, own]];
     });

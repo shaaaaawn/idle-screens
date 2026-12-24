@@ -603,7 +603,34 @@ describe('timelineFlashReport: a key that sets a whole container', () => {
     expect(checked(spec).fails).toBe(true);
   });
 
-  it('counts only the groups a `groups` key changes, in the cells their layers reach', () => {
+  it.each([
+    ['pulse', { amp: 0.5, period: 2000 }, { amp: 0, period: 2000 }],
+    ['emit', { every: 4000, life: 2000 }, { every: 4000, life: 1000 }],
+    ['trail', { length: 400 }, { length: 100 }],
+    ['clock', { phase: 0 }, { phase: 0.5 }],
+  ])('looks at dense keys on a layer\'s `%s`', (field, a, b) => {
+    const spec = make(`w.${field}`, a, b, { ...lit, pulse: { amp: 0.5, period: 2000 }, [field]: a })(200);
+    expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+    checked(spec);
+    expect(flashSamplingForecast(spec).samples).toBeGreaterThan(0);
+  });
+
+  it('keeps an opacity change made through `groups` or `layers` in its layer\'s cells', () => {
+    // 14 small dots, a key every 200 ms, each moving one on: dense across the frame, sparse in every cell.
+    const base = wave(0.01) as unknown as { layers: Array<Record<string, unknown>> };
+    const dots = base.layers.slice(0, 14).map((l, i) => ({ ...l, group: `g${i}` }));
+    const groups = (k: number) => Object.fromEntries(dots.map((_, i) => [`g${i}`, { opacity: i === k ? 1 : 0.2 }]));
+    const layers = (k: number) => dots.map((l, i) => ({ ...l, opacity: i === k ? 1 : 0.2 }));
+    for (const [path, at] of [['groups', groups], ['layers', layers]] as const) {
+      const keys = dots.map((_, k) => ({ t: k * 200, path, value: at(k), dur: 100 }));
+      const spec = { ...scene('#000000', dots, keys, 4000), groups: groups(0) } as unknown as SaverSpec;
+      expect(validateSpec(structuredClone(spec)).errors).toEqual([]);
+      expect(checked(spec).fails).toBe(false);
+      expect(flashSamplingForecast(spec)).toMatchObject({ exhausted: false, samples: 0 });
+    }
+  });
+
+  it('counts only the groups a `groups` key changes', () => {
     // One key a beat restates every group and moves one on: each group changes
     // twice in 6 s, so nothing repeats often enough to resolve a frame.
     const n = 12;
@@ -614,14 +641,14 @@ describe('timelineFlashReport: a key that sets a whole container', () => {
     expect(checked(spec).fails).toBe(false);
     expect(flashSamplingForecast(spec).samples).toBe(0);
     const tracks = writtenOutTracks(spec);
-    expect(tracks.map(([p]) => p)).toEqual(layers.map((_, i) => `groups.g${i}`));
-    expect(tracks[3]![1].map((k) => [k.t, (k.value as { opacity: number }).opacity])).toEqual([[1500, 1], [2000, 0.2]]);
+    expect(tracks.map(([p]) => p)).toEqual(layers.map((_, i) => `groups.g${i}.opacity`));
+    expect(tracks[3]![1].map((k) => [k.t, k.value])).toEqual([[1500, 1], [2000, 0.2]]);
   });
 
   it('keeps a restated value that cuts a glide short', () => {
     const keys = [{ t: 0, path: 'groups', value: grouped({ opacity: 0 }), dur: 1000 }, step(400, 'groups', grouped({ opacity: 0 })), step(2000, 'groups', grouped({ opacity: 0 }))];
     const spec = { ...scene('#000000', [lit], keys), groups: grouped({ opacity: 1 }), timeline: { duration: 4000, keys } } as unknown as SaverSpec;
-    expect(writtenOutTracks(spec).map(([p, ks]) => [p, ks.map((k) => k.t)])).toEqual([['groups.g', [0, 400]]]);
+    expect(writtenOutTracks(spec).map(([p, ks]) => [p, ks.map((k) => k.t)])).toEqual([['groups.g.opacity', [0, 400]]]);
   });
 });
 
