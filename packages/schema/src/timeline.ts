@@ -62,6 +62,53 @@ export function timelineTracks(spec: SaverSpec): Tracks {
   return tracks;
 }
 
+type WrittenOut = Array<[path: string, keys: TimelineKey[]]>;
+const writtenOutCache = new WeakMap<Timeline, { spec: SaverSpec; tracks: WrittenOut }>();
+const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * {@link timelineTracks} with a key on a whole scene-level container written
+ * out as keys on what is inside it: `groups` as one track per `groups.<id>`,
+ * `layers` as one per `layers.<n>`. For the checks that ask what a key changes
+ * on screen: such a key names every group (or layer) at once, but changes
+ * only those whose value differs, at the times they differ. A list, not a map:
+ * a group can be keyed both ways.
+ *
+ * A child's key that restates the value already in force, with nothing still
+ * gliding there, changes nothing and is left out.
+ */
+export function writtenOutTracks(spec: SaverSpec): WrittenOut {
+  const tl = spec.timeline;
+  if (!tl) return [];
+  const hit = writtenOutCache.get(tl);
+  if (hit && hit.spec === spec) return hit.tracks;
+  const lap = tl.loop ? tl.duration ?? 0 : 0;
+  const tracks = [...timelineTracks(spec)].flatMap(([path, keys]): WrittenOut => {
+    if (path !== 'groups' && path !== 'layers') return [[path, keys]];
+    const child = (whole: unknown, id: string): unknown => (whole as Record<string, unknown> | null | undefined)?.[id];
+    const values = [readSpecPath(spec, path), ...keys.map((k) => k.value)];
+    const ids = new Set(values.flatMap((v) => (v && typeof v === 'object' ? Object.keys(v) : [])));
+    const last = keys[keys.length - 1]!;
+    return [...ids].flatMap((id): WrittenOut => {
+      let value = child(lap ? last.value : values[0], id);
+      if (keys.every((k) => sameValue(child(k.value, id), value))) return [];
+      // When the glide in force lands; a lap that cuts its last glide short jumps at the wrap.
+      let lands = lap && last.t + (last.dur ?? DEFAULT_KEY_DUR) > lap ? Infinity : -Infinity;
+      const own: TimelineKey[] = [];
+      for (const k of keys) {
+        const next = child(k.value, id);
+        if (lands <= k.t && sameValue(next, value)) continue;
+        own.push({ ...k, path: `${path}.${id}`, value: next });
+        value = next;
+        lands = k.t + (k.dur ?? DEFAULT_KEY_DUR);
+      }
+      return [[`${path}.${id}`, own]];
+    });
+  });
+  writtenOutCache.set(tl, { spec, tracks });
+  return tracks;
+}
+
 /** Scene time folded into the timeline's own clock: `t mod duration` under `loop`, else `t`. */
 export function timelineLocalTime(tl: Timeline, t: number): number {
   const d = tl.duration ?? 0;

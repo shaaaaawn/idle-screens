@@ -77,7 +77,7 @@
  */
 import { FLASH_DARK_MAX, FLASH_MAX_PER_SECOND, FLASH_SWING_THRESHOLD } from '@idle-screens/validator';
 import { luminanceGrid } from './perceive';
-import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineTracks } from './timeline';
+import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineTracks, writtenOutTracks } from './timeline';
 import type { LayerSpec, SaverSpec } from './types';
 
 /** Raster cells across the viewport's short side. */
@@ -606,7 +606,7 @@ export function layerPatternMotion(spec: SaverSpec, index: number): PatternMotio
 function keyedLayers(spec: SaverSpec): Set<number> {
   const out = new Set<number>();
   if (!spec.timeline) return out;
-  for (const path of timelineTracks(spec).keys()) {
+  for (const [path] of writtenOutTracks(spec)) {
     const [root, id] = path.split('.');
     if (root === 'layers' && /^\d+$/.test(id ?? '')) out.add(Number(id));
     else if (root === 'groups' && id !== undefined) spec.layers.forEach((l, i) => { if (l.group === id) out.add(i); });
