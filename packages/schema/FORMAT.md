@@ -1126,9 +1126,9 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   frame 5 times a second. So where any one second holds 7 or more key
   boundaries on paint paths (opacity, alpha, colours, stops, gradients,
   strokes, a layer's `blend`, `life`, `links`, `pulse`, `emit`, `trail` and
-  `clock`, and any key that sets a whole object holding such a field: `groups`
-  or one group, `layers` or one layer, a `sprite`, its `parts` or one part),
-  publishing resolves the frame there and refuses more than 3
+  `clock`; a key that sets a whole object counts too, even when only its
+  geometry changes: `groups` or one group, `layers` or one layer, a `sprite`,
+  its `parts` or one part), publishing resolves the frame there and refuses more than 3
   flashes a second over a quarter of the screen (WCAG 2.3.1,
   `timelineFlashReport`). A glide that **moves a gradient** (its stops' `at`,
   `from` / `to`, `center`, `radius`, `focus`, the whole `gradient`, or a

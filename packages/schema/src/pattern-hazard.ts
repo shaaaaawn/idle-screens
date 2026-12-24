@@ -77,7 +77,7 @@
  */
 import { FLASH_DARK_MAX, FLASH_MAX_PER_SECOND, FLASH_SWING_THRESHOLD } from '@idle-screens/validator';
 import { luminanceGrid } from './perceive';
-import { DEFAULT_KEY_DUR, resolveTimelineAt, timelineTracks, writtenOutTracks } from './timeline';
+import { DEFAULT_KEY_DUR, resolveTimelineAt, writtenOutTracks } from './timeline';
 import type { LayerSpec, SaverSpec } from './types';
 
 /** Raster cells across the viewport's short side. */
@@ -639,7 +639,7 @@ export function patternSampleTimes(spec: SaverSpec): number[] {
   if (!tl) return [BASE_T];
   const lap = tl.loop && tl.duration ? tl.duration : 0;
   const settle = new Set<number>();
-  for (const keys of timelineTracks(spec).values()) {
+  for (const [, keys] of writtenOutTracks(spec)) {
     for (const k of keys) {
       const end = k.t + Math.max(0, k.dur ?? DEFAULT_KEY_DUR);
       settle.add(lap ? end % lap : end);

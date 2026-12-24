@@ -413,6 +413,10 @@ describe('layerPatternMotion', () => {
     whole.groups = { g: { opacity: 1 }, h: { opacity: 1 } };
     whole.timeline = { keys: [{ t: 0, path: 'groups', value: { g: { opacity: 0.5 }, h: { opacity: 1 } } }] };
     expect([0, 1].map((i) => layerPatternMotion(whole, i))).toEqual(['moving', 'static']);
+    // Keys that only restate the groups take no sample time from the one that changes them.
+    const g = (opacity: number) => ({ g: { opacity }, h: { opacity: 1 } });
+    whole.timeline = { keys: Array.from({ length: 40 }, (_, i) => ({ t: 1000 * i, path: 'groups', value: g(i < 17 ? 1 : 0.5), dur: 0 })) };
+    expect(patternSampleTimes(whole)).toEqual([5000, 17000]);
   });
 });
 

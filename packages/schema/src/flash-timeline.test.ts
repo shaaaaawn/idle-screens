@@ -645,6 +645,11 @@ describe('timelineFlashReport: a key that sets a whole container', () => {
     expect(tracks[3]![1].map((k) => [k.t, k.value])).toEqual([[1500, 1], [2000, 0.2]]);
   });
 
+  it('takes a value with its fields in another order as restated', () => {
+    const keys = [step(0, 'groups', grouped({ opacity: 1, transform: { x: 0, y: 0.1 } })), step(400, 'groups', { still: { opacity: 1 }, g: { transform: { y: 0.1, x: 0 }, opacity: 1 } })];
+    expect(writtenOutTracks(scene('#000000', [lit], keys))).toEqual([]);
+  });
+
   it('keeps a restated value that cuts a glide short', () => {
     const keys = [{ t: 0, path: 'groups', value: grouped({ opacity: 0 }), dur: 1000 }, step(400, 'groups', grouped({ opacity: 0 })), step(2000, 'groups', grouped({ opacity: 0 }))];
     const spec = { ...scene('#000000', [lit], keys), groups: grouped({ opacity: 1 }), timeline: { duration: 4000, keys } } as unknown as SaverSpec;

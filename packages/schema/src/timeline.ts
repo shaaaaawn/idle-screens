@@ -64,9 +64,15 @@ export function timelineTracks(spec: SaverSpec): Tracks {
 
 type WrittenOut = Array<[path: string, keys: TimelineKey[]]>;
 const writtenOutCache = new WeakMap<Timeline, { spec: SaverSpec; tracks: WrittenOut }>();
-const sameValue = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
-/** A group or layer without its `opacity`, comparable; null for anything that is not an object. */
-const restOf = (v: unknown): string | null => (v && typeof v === 'object' ? JSON.stringify({ ...v, opacity: undefined }) : null);
+/** Whether two JSON values are the same, whatever order their fields are written in. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((k) => sameValue(x[k], y[k]));
+}
+/** A group or layer without its `opacity`; null for anything that is not an object. */
+const restOf = (v: unknown): object | null => (v && typeof v === 'object' ? { ...v, opacity: undefined } : null);
 
 /**
  * {@link timelineTracks} with a key on a whole scene-level container written
@@ -107,7 +113,7 @@ export function writtenOutTracks(spec: SaverSpec): WrittenOut {
       }
       // Only `opacity` ever differs: name that field, so a check that asks where it shows keeps to the layer's own place.
       const rest = restOf(child(values[0], id));
-      if (rest !== null && own.every((k) => restOf(k.value) === rest)) {
+      if (rest !== null && own.every((k) => sameValue(restOf(k.value), rest))) {
         return [[`${path}.${id}.opacity`, own.map((k) => ({ ...k, path: `${path}.${id}.opacity`, value: (k.value as { opacity?: unknown }).opacity ?? 1 }))]];
       }
       return [[`${path}.${id}`, own]];
