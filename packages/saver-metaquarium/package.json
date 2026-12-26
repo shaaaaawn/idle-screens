@@ -57,7 +57,7 @@
   },
   "dependencies": {
     "@idle-screens/capabilities": "workspace:^",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "peerDependencies": {
     "@idle-screens/core": "workspace:^"
@@ -68,7 +68,7 @@
     "@gltf-transform/functions": "4.5.1",
     "@idle-screens/core": "workspace:*",
     "@idle-screens/validator": "workspace:^",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "draco3dgltf": "1.5.9",
     "meshoptimizer": "1.3.0"
   },
