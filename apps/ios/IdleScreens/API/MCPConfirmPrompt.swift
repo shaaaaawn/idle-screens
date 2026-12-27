@@ -60,20 +60,56 @@ enum MCPConfirmPrompt {
 
     @MainActor
     static func ask(_ request: MCPConfirmationRequest) async -> Bool {
+        let (title, action) = labels(for: request.tool)
+        return await ask(title: title, message: request.message, action: action, style: .destructive)
+    }
+
+    /// Any yes/no question, in the same queue as the server's. No screen to
+    /// ask on counts as a no.
+    @MainActor
+    static func ask(title: String, message: String, action: String, cancel: String = "Cancel",
+                    style: UIAlertAction.Style = .default) async -> Bool {
         await acquire()
         defer { release() }
-        guard let presenter = topViewController() else { return false }
-        let (title, action) = labels(for: request.tool)
+        guard let presenter = await readyPresenter() else { return false }
         return await withCheckedContinuation { continuation in
-            let alert = UIAlertController(title: title, message: request.message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: cancel, style: .cancel) { _ in
                 continuation.resume(returning: false)
             })
-            alert.addAction(UIAlertAction(title: action, style: .destructive) { _ in
+            alert.addAction(UIAlertAction(title: action, style: style) { _ in
                 continuation.resume(returning: true)
             })
             presenter.present(alert, animated: true)
         }
+    }
+
+    /// Something to say, with one button, in the same queue.
+    @MainActor
+    static func tell(title: String, message: String) async {
+        await acquire()
+        defer { release() }
+        guard let presenter = await readyPresenter() else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .cancel) { _ in continuation.resume() })
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    /// The topmost view controller once it can present. A link that launches
+    /// the app arrives before its window is up, and UIKit drops an alert
+    /// presented then or while a sheet is still moving.
+    @MainActor
+    private static func readyPresenter() async -> UIViewController? {
+        for _ in 0..<50 {
+            if let top = topViewController(), top.viewIfLoaded?.window != nil,
+               !top.isBeingPresented, !top.isBeingDismissed, top.presentedViewController == nil {
+                return top
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
     }
 
     @MainActor

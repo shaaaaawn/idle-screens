@@ -204,15 +204,44 @@ extension AppState {
         PairCodeFormat.pairCode(fromURL: url)
     }
 
+    /// Open a pairing link: ask first, then claim. Cancel sends nothing.
+    /// Returns whether a screen was paired.
+    ///
+    /// Until the code is claimed the server says nothing about the screen, so
+    /// the first question names it by the code it is showing. If the screen
+    /// turns out to be on a private channel this phone holds a key for, a
+    /// second question names the channel and the screen before any key goes.
+    @discardableResult
+    func openPairLink(_ rawCode: String, prompt: PairLinkPrompt = .alerts) async -> Bool {
+        guard let code = PairCodeFormat.normalize(rawCode), PairCodeFormat.isComplete(code) else {
+            await prompt.failed(Self.notAPairCode)
+            return false
+        }
+        guard openPairLinks.insert(code).inserted else { return false }
+        defer { openPairLinks.remove(code) }
+        guard await prompt.pair(code) else { return false }
+        if await claimPairCode(code, confirmKey: prompt.shareKey) { return true }
+        // Said here, so it is not left behind as a stale line under the code
+        // field in "Add a screen".
+        let message = pairClaimError ?? "Try again."
+        pairClaimError = nil
+        await prompt.failed(message)
+        return false
+    }
+
+    nonisolated static let notAPairCode = "That doesn't look like a pairing code."
+
     /// Claim a scanned/typed pair code, adding (or refreshing) that screen.
     /// Multiple screens can be paired at once — one phone, every display.
+    /// `confirmKey` is asked before a private channel's key goes with the
+    /// ack; nil (a code entered in the app) sends it without asking.
     @discardableResult
-    func claimPairCode(_ rawCode: String) async -> Bool {
+    func claimPairCode(_ rawCode: String, confirmKey: PairLinkPrompt.ShareKey? = nil) async -> Bool {
         // Normalising HERE rather than in the view means every entry point —
         // typed, pasted, scanned, universal link — gets URL unwrapping and
         // alphabet filtering for free.
         guard let code = PairCodeFormat.normalize(rawCode) else {
-            pairClaimError = "That doesn't look like a pairing code."
+            pairClaimError = Self.notAPairCode
             return false
         }
         isPairing = true
@@ -252,7 +281,7 @@ extension AppState {
                     // A TV gated on a private channel this phone holds a key
                     // for gets it with the ack. Best effort: the ack itself
                     // must not fail for want of a key.
-                    let sealed = try? await self.sealedViewerKey(channelId: channelId, for: screen)
+                    let sealed = await self.ackKey(channelId: channelId, for: screen, confirmKey: confirmKey)
                     guard (try? await pairClient.push(pairToken: token, channelId: channelId,
                                                       sealedKey: sealed)) != nil else { return }
                     // A delivered push is the one real proof the screen is
@@ -278,6 +307,24 @@ extension AppState {
             }
             return false
         }
+    }
+
+    /// The sealed key that goes with a pairing's ack, or nil for none. With
+    /// `confirmKey`, only after a yes, and nothing is minted before it.
+    private func ackKey(channelId: String, for screen: PairedScreen,
+                        confirmKey: PairLinkPrompt.ShareKey?) async -> String? {
+        if let confirmKey {
+            guard case .send? = await keyPlan(channelId: channelId, for: screen)?.plan,
+                  await confirmKey(screen, channelName(channelId)) else { return nil }
+        }
+        return try? await sealedViewerKey(channelId: channelId, for: screen)
+    }
+
+    /// The wall's name for a channel, else the keyring's, else its id.
+    private func channelName(_ channelId: String) -> String {
+        channels.first { $0.id == channelId }?.displayLabel
+            ?? credentials.first { $0.channelId == channelId }?.label
+            ?? channelId
     }
 
     func unpair(_ screen: PairedScreen) {
@@ -491,21 +538,7 @@ extension AppState {
     /// TV is one revoke away; it is kept, checked before each use, and
     /// re-minted if the owner revoked it. An editor key is never sent.
     func sealedViewerKey(channelId: String, for screen: PairedScreen) async throws -> String? {
-        // Only a TV is handed a key: a Mac or Linux screen never gives a
-        // public key, and uses the key stored on it (its own keyring or key
-        // file). Ruled out before any network call.
-        guard screen.kind == .appleTV,
-              let role = role(for: channelId), let held = self.token(for: channelId) else { return nil }
-        // The wall knows a channel's access once it has loaded; before that
-        // (a push at launch), the channel's own word on the key does.
-        let access: String?
-        if let known = channels.first(where: { $0.id == channelId })?.access {
-            access = known
-        } else {
-            access = (try? await gallery.verdict(channelId: channelId, token: held))?.access
-        }
-        let plan = Self.screenKeyPlan(kind: screen.kind, isPrivate: access == "private",
-                                      held: role, hasPublicKey: screen.publicKey != nil)
+        guard let (plan, held) = await keyPlan(channelId: channelId, for: screen) else { return nil }
         let viewerKey: String
         switch plan {
         case .skip:
@@ -521,6 +554,27 @@ extension AppState {
         }
         guard let publicKey = screen.publicKey else { throw ScreenKeyError.needsRepair(screen.kind.label) }
         return try PairKeySeal.seal(token: viewerKey, to: publicKey, deviceId: screen.deviceId, channelId: channelId)
+    }
+
+    /// What a push of this channel owes this screen, and the key this phone
+    /// holds for it. nil when no key could be involved. Mints and sends
+    /// nothing.
+    private func keyPlan(channelId: String, for screen: PairedScreen) async -> (plan: ScreenKeyPlan, held: String)? {
+        // Only a TV is handed a key: a Mac or Linux screen never gives a
+        // public key, and uses the key stored on it (its own keyring or key
+        // file). Ruled out before any network call.
+        guard screen.kind == .appleTV,
+              let role = role(for: channelId), let held = self.token(for: channelId) else { return nil }
+        // The wall knows a channel's access once it has loaded; before that
+        // (a push at launch), the channel's own word on the key does.
+        let access: String?
+        if let known = channels.first(where: { $0.id == channelId })?.access {
+            access = known
+        } else {
+            access = (try? await gallery.verdict(channelId: channelId, token: held))?.access
+        }
+        return (Self.screenKeyPlan(kind: screen.kind, isPrivate: access == "private",
+                                   held: role, hasPublicKey: screen.publicKey != nil), held)
     }
 
     /// The viewer key this phone minted for one screen: the kept one while
@@ -715,6 +769,50 @@ extension AppState {
             }
         }
         savePairedScreens()
+    }
+}
+
+/// The questions a pairing link asks. A value, so tests answer them without
+/// an alert on screen.
+@MainActor
+struct PairLinkPrompt {
+    typealias ShareKey = @MainActor (_ screen: PairedScreen, _ channelName: String) async -> Bool
+
+    /// Pair with the screen showing this code?
+    var pair: @MainActor (_ code: String) async -> Bool
+    /// Give that screen a viewer key for this private channel?
+    var shareKey: ShareKey
+    /// The link paired nothing, and why.
+    var failed: @MainActor (_ message: String) async -> Void
+
+    static let alerts = PairLinkPrompt(
+        pair: { code in
+            await MCPConfirmPrompt.ask(title: pairTitle(code: code), message: pairMessage, action: "Pair")
+        },
+        shareKey: { screen, channelName in
+            await MCPConfirmPrompt.ask(title: shareTitle(screen, channelName: channelName),
+                                       message: shareMessage(screen, channelName: channelName),
+                                       action: "Share", cancel: "Don't share")
+        },
+        failed: { message in
+            await MCPConfirmPrompt.tell(title: "Couldn't pair", message: message)
+        })
+
+    static func pairTitle(code: String) -> String { "Pair with the screen showing \(code)?" }
+
+    static var pairMessage: String {
+        "This \(ThisDevice.noun) will be able to choose what that screen plays. "
+            + "Pair only if you can see this code on your screen now. "
+            + "If it is set to one of your private channels, you'll be asked before it gets a key."
+    }
+
+    static func shareTitle(_ screen: PairedScreen, channelName: String) -> String {
+        "Share “\(channelName)” with \(AppState.screenKeyLabel(screen))?"
+    }
+
+    static func shareMessage(_ screen: PairedScreen, channelName: String) -> String {
+        "The \(screen.kind.label) you just paired is set to your private channel “\(channelName)”. "
+            + "Sharing gives it a viewer key: it can watch the channel, not change it."
     }
 }
 

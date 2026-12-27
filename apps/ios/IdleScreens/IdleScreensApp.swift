@@ -29,9 +29,14 @@ struct IdleScreensApp: App {
                         return
                     }
                     // Universal link https://idlescreens.com/pair/<code> or
-                    // custom scheme idlescreens://pair/<code>.
+                    // custom scheme idlescreens://pair/<code>. A link asks
+                    // before it pairs; a code entered in the app does not.
                     if let code = AppState.pairCode(from: url) {
-                        Task { await appState.claimPairCode(code) }
+                        Task {
+                            if await appState.openPairLink(code) {
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            }
+                        }
                     }
                 }
                 .task {
