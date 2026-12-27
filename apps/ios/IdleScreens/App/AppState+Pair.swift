@@ -233,8 +233,8 @@ extension AppState {
 
     /// Claim a scanned/typed pair code, adding (or refreshing) that screen.
     /// Multiple screens can be paired at once — one phone, every display.
-    /// `confirmKey` is asked before a private channel's key goes with the
-    /// ack; nil (a code entered in the app) sends it without asking.
+    /// `confirmKey` is asked before a private channel's key goes to
+    /// the screen; nil (a code entered in the app) sends it without asking.
     @discardableResult
     func claimPairCode(_ rawCode: String, confirmKey: PairLinkPrompt.ShareKey? = nil) async -> Bool {
         // Normalising HERE rather than in the view means every entry point —
@@ -276,20 +276,16 @@ extension AppState {
             // succeeded even if the TV isn't listening right now.
             if let channelId = claimed.channelId, !channelId.isEmpty {
                 let token = claimed.pairToken
-                let deviceId = claimed.deviceId
-                Task { [pairClient, self] in
+                Task { [self] in
                     // A TV gated on a private channel this phone holds a key
                     // for gets it with the ack. Best effort: the ack itself
-                    // must not fail for want of a key.
+                    // must not fail for want of a key. When the key has to be
+                    // asked about, the ack goes first, so the TV does not wait
+                    // on the answer, and a yes sends the key after it.
+                    if confirmKey != nil { await self.ack(screen, channelId: channelId, token: token, sealedKey: nil) }
                     let sealed = await self.ackKey(channelId: channelId, for: screen, confirmKey: confirmKey)
-                    guard (try? await pairClient.push(pairToken: token, channelId: channelId,
-                                                      sealedKey: sealed)) != nil else { return }
-                    // A delivered push is the one real proof the screen is
-                    // there — record it the same way `push(channelId:to:)`
-                    // does, so the ack isn't invisible to `presence()`.
-                    if let index = pairedScreens.firstIndex(where: { $0.deviceId == deviceId }) {
-                        pairedScreens[index].lastDeliveredAt = Date()
-                        savePairedScreens()
+                    if confirmKey == nil || sealed != nil {
+                        await self.ack(screen, channelId: channelId, token: token, sealedKey: sealed)
                     }
                 }
             }
@@ -306,6 +302,19 @@ extension AppState {
                 pairClaimError = error.localizedDescription
             }
             return false
+        }
+    }
+
+    /// One same-channel push to a screen just paired.
+    private func ack(_ screen: PairedScreen, channelId: String, token: String, sealedKey: String?) async {
+        guard (try? await pairClient.push(pairToken: token, channelId: channelId,
+                                          sealedKey: sealedKey)) != nil else { return }
+        // A delivered push is the one real proof the screen is there: record
+        // it the same way `push(channelId:to:)` does, so the ack isn't
+        // invisible to `presence()`.
+        if let index = pairedScreens.firstIndex(where: { $0.deviceId == screen.deviceId }) {
+            pairedScreens[index].lastDeliveredAt = Date()
+            savePairedScreens()
         }
     }
 

@@ -44,6 +44,9 @@ final class PairLinkTests: XCTestCase {
         var codes: [String] = []
         var shares: [String] = []
         var failures: [String] = []
+        /// Pushes already sent when the second question came up.
+        var pushesBeforeShare: @MainActor () -> Int = { 0 }
+        var sentBeforeShare: Int?
         /// Runs while the first question is up.
         var whileAsking: @MainActor () async -> Void = {}
 
@@ -55,6 +58,7 @@ final class PairLinkTests: XCTestCase {
                     return pair
                 },
                 shareKey: { screen, channelName in
+                    self.sentBeforeShare = self.pushesBeforeShare()
                     self.shares.append("\(channelName) > \(screen.deviceId)")
                     return share
                 },
@@ -92,14 +96,19 @@ final class PairLinkTests: XCTestCase {
         transport.requests.filter { $0.url?.path == path }
     }
 
-    /// The ack push goes out on its own task after the claim; wait for it to
-    /// land and be recorded, so nothing is written after the test ends.
-    private func ackBody(_ transport: MockTransport, _ app: AppState) async throws -> [String: Any] {
-        for _ in 0..<200 where app.pairedScreens.first?.lastDeliveredAt == nil {
+    /// The pushes go out on their own task after the claim. Wait for `count`
+    /// of them, then a beat more, so an unexpected extra one is seen and
+    /// nothing is written after the test ends.
+    private func pushes(_ transport: MockTransport, count: Int) async throws -> [[String: Any]] {
+        for _ in 0..<200 where requests(transport, "/api/pair/push").count < count {
             try await Task.sleep(for: .milliseconds(20))
         }
-        let push = try XCTUnwrap(requests(transport, "/api/pair/push").first, "the ack was never sent")
-        return try XCTUnwrap(JSONSerialization.jsonObject(with: push.httpBody ?? Data()) as? [String: Any])
+        try await Task.sleep(for: .milliseconds(200))
+        let sent = requests(transport, "/api/pair/push")
+        XCTAssertEqual(sent.count, count)
+        return try sent.map {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: $0.httpBody ?? Data()) as? [String: Any])
+        }
     }
 
     // MARK: The first question
@@ -137,8 +146,8 @@ final class PairLinkTests: XCTestCase {
         XCTAssertEqual(app.pairedScreens.map(\.deviceId), [deviceId])
         let claim = try XCTUnwrap(requests(transport, "/api/pair/claim").first?.httpBody)
         XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: claim), ["code": "K7M2PW"])
-        let ack = try await ackBody(transport, app)
-        XCTAssertNil(ack["sealedKey"])
+        let sent = try await pushes(transport, count: 1)
+        XCTAssertNil(sent.first?["sealedKey"])
         XCTAssertTrue(answers.shares.isEmpty, "a public channel has no key to ask about")
     }
 
@@ -171,9 +180,12 @@ final class PairLinkTests: XCTestCase {
     func testAPrivateChannelsKeyGoesOnlyAfterAYes() async throws {
         let (app, transport) = makeApp()
         let answers = Answers()
+        answers.pushesBeforeShare = { self.requests(transport, "/api/pair/push").count }
         _ = await app.openPairLink("K7M2PW", prompt: answers.prompt(pair: true, share: true))
-        let ack = try await ackBody(transport, app)
-        XCTAssertNotNil(ack["sealedKey"])
+        let sent = try await pushes(transport, count: 2)
+        XCTAssertEqual(answers.sentBeforeShare, 1, "the screen hears it is paired before the question")
+        XCTAssertNil(sent.first?["sealedKey"], "that first word carries no key")
+        XCTAssertNotNil(sent.last?["sealedKey"])
         XCTAssertEqual(answers.shares, ["Lanterns > \(deviceId)"], "names the channel and the screen")
     }
 
@@ -182,8 +194,8 @@ final class PairLinkTests: XCTestCase {
         let answers = Answers()
         let paired = await app.openPairLink("K7M2PW", prompt: answers.prompt(pair: true, share: false))
         XCTAssertTrue(paired)
-        let ack = try await ackBody(transport, app)
-        XCTAssertNil(ack["sealedKey"])
+        let sent = try await pushes(transport, count: 1)
+        XCTAssertNil(sent.first?["sealedKey"])
         XCTAssertEqual(answers.shares.count, 1)
         XCTAssertTrue(requests(transport, "/mcp").isEmpty, "no viewer key is made for a screen that was refused one")
     }
@@ -194,8 +206,8 @@ final class PairLinkTests: XCTestCase {
         let (app, transport) = makeApp()
         let paired = await app.claimPairCode("K7M2PW")
         XCTAssertTrue(paired)
-        let ack = try await ackBody(transport, app)
-        XCTAssertNotNil(ack["sealedKey"])
+        let sent = try await pushes(transport, count: 1)
+        XCTAssertNotNil(sent.first?["sealedKey"])
     }
 
     // MARK: The words
