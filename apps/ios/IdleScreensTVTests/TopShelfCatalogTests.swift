@@ -30,9 +30,9 @@ final class TopShelfCatalogTests: XCTestCase {
         let entries = TopShelfCatalog.entries(from: [
             channel("listed-1", tags: ["featured"]),
             channel("second", tags: ["featured"], rank: 3),
-            channel("busy", viewers: 9, rank: 0),
+            channel("busy", viewers: 9, rank: 1),
             channel("listed-2", tags: ["featured"]),
-            channel("first", tags: ["featured"], rank: 0),
+            channel("first", tags: ["featured"], rank: 1),
         ], baseURL: base)
         // "busy" is not featured, so its rank counts for nothing.
         XCTAssertEqual(entries.map(\.id), ["first", "second", "listed-1", "listed-2", "busy"])

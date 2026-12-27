@@ -50,11 +50,11 @@ final class HomeSectionsTests: XCTestCase {
             channel("fresh", tags: ["featured"], steered: 9_000),
             channel("second", tags: ["featured"], steered: 1, rank: 5),
             channel("older", tags: ["featured"], steered: 10),
-            channel("first", tags: ["featured"], steered: 2, rank: 0),
+            channel("first", tags: ["featured"], steered: 2, rank: 1),
         ]
         let sections = HomeSections.build(channels: channels, categories: [], now: now)
         XCTAssertEqual(sections[0].channels.map(\.id), ["first", "second", "fresh", "older"])
-        // Rank 0 is the hero, however long ago it was steered.
+        // The lowest rank is the hero, however long ago it was steered.
         let layout = HomeSections.layout(channels: channels, categories: [], now: now)
         XCTAssertEqual(layout.hero?.id, "first")
         XCTAssertEqual(layout.sections.first?.channels.map(\.id), ["second", "fresh", "older"])
@@ -86,7 +86,7 @@ final class HomeSectionsTests: XCTestCase {
     func testARankOnAChannelThatIsNotFeaturedChangesNothing() {
         let channels = [
             channel("busy", steered: 9),
-            channel("ranked", steered: 1, rank: 0),
+            channel("ranked", steered: 1, rank: 1),
             channel("curated", tags: ["featured"], steered: 2),
         ]
         let sections = HomeSections.build(channels: channels, categories: [], now: now)

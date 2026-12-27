@@ -391,8 +391,12 @@ final class KeyringRowsTests: XCTestCase {
                           viewers: viewers, featuredRank: rank)
         }
         app.channels = [row("quick-unplaced"), row("quick-second", rank: 2),
-                        row("quick-busy", featured: false, viewers: 9, rank: 1), row("quick-first", rank: 1)]
+                        row("quick-busy", featured: false, viewers: 9, rank: 1), row("quick-first", rank: 1),
+                        row("quick-followed", featured: false)]
+        // Its own store, on the simulator's Keychain: put it back as it was.
+        app.follows.toggle("quick-followed")
+        defer { app.follows.toggle("quick-followed") }
         let listed = app.remoteChannels().map(\.id).filter { $0.hasPrefix("quick-") }
-        XCTAssertEqual(listed, ["quick-first", "quick-second", "quick-unplaced", "quick-busy"])
+        XCTAssertEqual(listed, ["quick-followed", "quick-first", "quick-second", "quick-unplaced", "quick-busy"])
     }
 }
