@@ -282,7 +282,7 @@ extension AppState {
             // succeeded even if the TV isn't listening right now.
             if let channelId = claimed.channelId, !channelId.isEmpty {
                 let token = claimed.pairToken
-                Task { [self] in
+                pairAck = Task { [self] in
                     // A TV gated on a private channel this phone holds a key
                     // for gets it with the ack. Best effort: the ack itself
                     // must not fail for want of a key. When the key has to be
@@ -332,10 +332,12 @@ extension AppState {
             guard case .send? = await keyPlan(channelId: channelId, for: screen)?.plan,
                   await confirmKey(screen, channelName(channelId)) else { return nil }
             // The screen may have moved on while the question was up. The key
-            // goes with a push of its channel, and that must not switch it back.
-            if let token = token(forScreen: screen.deviceId),
-               let now = (try? await pairClient.status(pairToken: token))?.channelId,
-               now != channelId { return nil }
+            // goes with a push of its channel, and that must not switch it back,
+            // so no answer about where it is means no key. (No channel in the
+            // answer is a screen that has not attached to one yet.)
+            guard let token = token(forScreen: screen.deviceId),
+                  let status = try? await pairClient.status(pairToken: token),
+                  (status.channelId ?? channelId) == channelId else { return nil }
         }
         return try? await sealedViewerKey(channelId: channelId, for: screen)
     }
