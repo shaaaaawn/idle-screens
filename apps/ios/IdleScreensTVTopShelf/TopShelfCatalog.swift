@@ -14,6 +14,8 @@ enum TopShelfCatalog {
         var sleeping: Bool?
         /// The current scene's name ("Cloudbank, Golden Hour"), or a classic saver's id.
         var saver: String?
+        /// A curator's place within Featured, lowest first; nil when there is none.
+        var featuredRank: Int?
     }
 
     struct Entry: Equatable {
@@ -37,10 +39,10 @@ enum TopShelfCatalog {
     /// The carousel's own cap, and the server's (`PREVIEW_MAX_CHANNELS`).
     static let maxItems = 8
 
-    /// Featured channels first (editorial order), then the most watched; asleep ones never.
+    /// Featured channels first (by the curator's rank, then as listed), then the most watched; asleep ones never.
     static func entries(from channels: [Channel], baseURL: URL) -> [Entry] {
         let awake = channels.filter { $0.sleeping != true && $0.id?.isEmpty == false }
-        let featured = awake.filter { $0.tags?.contains("featured") == true }
+        let featured = FeaturedOrder.ranked(awake.filter { $0.tags?.contains("featured") == true }) { $0.featuredRank }
         let rest = awake.filter { $0.tags?.contains("featured") != true }
             .sorted { ($0.viewers ?? 0) > ($1.viewers ?? 0) }
         return (featured + rest).prefix(maxItems).compactMap { channel in

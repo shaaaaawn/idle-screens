@@ -66,13 +66,16 @@ enum HomeSections {
         // Featured first, then most-recently-steered. Without the first key
         // the curated channels sink below whatever an agent last touched, so
         // the opening impression is whichever scene happened to be freshest.
-        let sorted = channels.sorted { a, b in
+        let byRecency = channels.sorted { a, b in
             let fa = a.isFeatured ? 1 : 0, fb = b.isFeatured ? 1 : 0
             if fa != fb { return fa > fb }
             let la = a.lastEventAt ?? 0, lb = b.lastEventAt ?? 0
             if la != lb { return la > lb }
             return a.id < b.id   // stable: the API's order is not guaranteed
         }
+        // A curator's rank beats recency, among the featured only. The first of
+        // them is the hero, so rank 0 is what the Apple TV opens on.
+        let sorted = FeaturedOrder.ranked(byRecency) { $0.isFeatured ? $0.featuredRank : nil }
 
         var out: [HomeSection] = []
         var taken = Set<String>()

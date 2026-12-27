@@ -8,8 +8,9 @@ final class TopShelfCatalogTests: XCTestCase {
     private let base = URL(string: "https://idlescreens.com")!
 
     private func channel(_ id: String, label: String? = nil, tags: [String]? = nil, viewers: Int? = nil,
-                         sleeping: Bool? = nil, saver: String? = nil) -> TopShelfCatalog.Channel {
-        TopShelfCatalog.Channel(id: id, label: label, tags: tags, viewers: viewers, sleeping: sleeping, saver: saver)
+                         sleeping: Bool? = nil, saver: String? = nil, rank: Int? = nil) -> TopShelfCatalog.Channel {
+        TopShelfCatalog.Channel(id: id, label: label, tags: tags, viewers: viewers, sleeping: sleeping, saver: saver,
+                                featuredRank: rank)
     }
 
     func testFeaturedFirstThenMostWatchedAndNeverAsleep() {
@@ -23,6 +24,18 @@ final class TopShelfCatalogTests: XCTestCase {
         ], baseURL: base)
         XCTAssertEqual(entries.map(\.id), ["lobby", "math", "busy", "quiet"])
         XCTAssertEqual(entries.map(\.context), ["Featured", "Featured", "Live now", "Live now"])
+    }
+
+    func testRankedFeaturedLeadThenTheRestAsListed() {
+        let entries = TopShelfCatalog.entries(from: [
+            channel("listed-1", tags: ["featured"]),
+            channel("second", tags: ["featured"], rank: 3),
+            channel("busy", viewers: 9, rank: 0),
+            channel("listed-2", tags: ["featured"]),
+            channel("first", tags: ["featured"], rank: 0),
+        ], baseURL: base)
+        // "busy" is not featured, so its rank counts for nothing.
+        XCTAssertEqual(entries.map(\.id), ["first", "second", "listed-1", "listed-2", "busy"])
     }
 
     func testCapsAtTheCarouselsEight() {
@@ -55,6 +68,12 @@ final class TopShelfCatalogTests: XCTestCase {
         XCTAssertEqual(TopShelfCatalog.watchingText(e[0].watching), "1 screen")
         XCTAssertEqual(TopShelfCatalog.watchingText(10), "10 screens")
         XCTAssertNil(TopShelfCatalog.watchingText(0))
+    }
+
+    func testDecodesTheFeaturedRankWhenThereIsOne() throws {
+        let json = #"[{"id":"a","featuredRank":2},{"id":"b","featuredRank":null},{"id":"c"}]"#
+        let channels = try JSONDecoder().decode([TopShelfCatalog.Channel].self, from: Data(json.utf8))
+        XCTAssertEqual(channels.map(\.featuredRank), [2, nil, nil])
     }
 
     func testDecodesTheSlimListing() throws {

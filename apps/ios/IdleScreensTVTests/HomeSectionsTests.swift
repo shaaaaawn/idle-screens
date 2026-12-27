@@ -13,9 +13,10 @@ final class HomeSectionsTests: XCTestCase {
     private func channel(_ id: String,
                          tags: [String] = [],
                          created: Int = 0,
-                         steered: Int = 0) -> PublicChannel {
+                         steered: Int = 0,
+                         rank: Int? = nil) -> PublicChannel {
         PublicChannel(channelId: id, label: id, tags: tags, viewers: nil,
-                      createdAt: created, lastEventAt: steered)
+                      createdAt: created, lastEventAt: steered, featuredRank: rank)
     }
 
     func testRunningOrderMatchesTheWeb() {
@@ -42,6 +43,56 @@ final class HomeSectionsTests: XCTestCase {
         ]
         let sections = HomeSections.build(channels: channels, categories: [], now: now)
         XCTAssertEqual(sections.first?.channels.first?.id, "curated")
+    }
+
+    func testRankedFeaturedLeadInRankOrderThenTheRestByRecency() {
+        let channels = [
+            channel("fresh", tags: ["featured"], steered: 9_000),
+            channel("second", tags: ["featured"], steered: 1, rank: 5),
+            channel("older", tags: ["featured"], steered: 10),
+            channel("first", tags: ["featured"], steered: 2, rank: 0),
+        ]
+        let sections = HomeSections.build(channels: channels, categories: [], now: now)
+        XCTAssertEqual(sections[0].channels.map(\.id), ["first", "second", "fresh", "older"])
+        // Rank 0 is the hero, however long ago it was steered.
+        let layout = HomeSections.layout(channels: channels, categories: [], now: now)
+        XCTAssertEqual(layout.hero?.id, "first")
+        XCTAssertEqual(layout.sections.first?.channels.map(\.id), ["second", "fresh", "older"])
+    }
+
+    func testEqualRanksFallBackToRecency() {
+        let channels = [
+            channel("old", tags: ["featured"], steered: 1, rank: 1),
+            channel("new", tags: ["featured"], steered: 2, rank: 1),
+        ]
+        let sections = HomeSections.build(channels: channels, categories: [], now: now)
+        XCTAssertEqual(sections[0].channels.map(\.id), ["new", "old"])
+    }
+
+    func testNoRankAnywhereKeepsRecencyThenId() {
+        let channels = [
+            channel("b", tags: ["featured"], steered: 5),
+            channel("tail-old", steered: 1),
+            channel("a", tags: ["featured"], steered: 5),
+            channel("tail-new", steered: 99),
+            channel("newest", tags: ["featured"], steered: 6),
+        ]
+        let sections = HomeSections.build(channels: channels, categories: [], now: now)
+        XCTAssertEqual(sections.map(\.id), ["featured", "other"])
+        XCTAssertEqual(sections[0].channels.map(\.id), ["newest", "a", "b"])
+        XCTAssertEqual(sections[1].channels.map(\.id), ["tail-new", "tail-old"])
+    }
+
+    func testARankOnAChannelThatIsNotFeaturedChangesNothing() {
+        let channels = [
+            channel("busy", steered: 9),
+            channel("ranked", steered: 1, rank: 0),
+            channel("curated", tags: ["featured"], steered: 2),
+        ]
+        let sections = HomeSections.build(channels: channels, categories: [], now: now)
+        XCTAssertEqual(sections.map(\.id), ["featured", "other"])
+        XCTAssertEqual(sections[0].channels.map(\.id), ["curated"])
+        XCTAssertEqual(sections[1].channels.map(\.id), ["busy", "ranked"])
     }
 
     func testChannelAppearsInExactlyOneSection() {
@@ -178,6 +229,20 @@ final class HomeSectionsTests: XCTestCase {
         """
         let category = try JSONDecoder().decode(ChannelCategory.self, from: Data(json.utf8))
         XCTAssertEqual(category.channelIds, ["a", "b"])
+    }
+
+    func testChannelDecodesItsFeaturedRankAndKeepsItWhenCopied() throws {
+        func decode(_ json: String) throws -> PublicChannel {
+            try JSONDecoder().decode(PublicChannel.self, from: Data(json.utf8))
+        }
+        XCTAssertNil(try decode(#"{"id":"a"}"#).featuredRank)
+        XCTAssertNil(try decode(#"{"id":"a","featuredRank":null}"#).featuredRank)
+        let ranked = try decode(#"{"id":"a","featuredRank":0}"#)
+        XCTAssertEqual(ranked.featuredRank, 0)
+        // Each of these rebuilds the row field by field.
+        XCTAssertEqual(ranked.asListed.featuredRank, 0)
+        XCTAssertEqual(ranked.withIdentity(channelId: "b", label: "B").featuredRank, 0)
+        XCTAssertEqual(ranked.with(ChannelDetail(row: try decode(#"{"id":"a"}"#))).featuredRank, 0)
     }
 
     func testChannelDecodesSortKeys() throws {
