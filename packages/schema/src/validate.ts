@@ -2066,7 +2066,12 @@ function outsideUnitBox(flat: { points: readonly (readonly number[])[]; lines: r
     for (const [x, y] of pts) reach = Math.max(reach, Math.abs(x!), Math.abs(y!));
   }
   const by = Math.ceil(reach * 1000) / 1000;
-  return `must stay inside the -1..1 unit box (curves included) — reaches ${by}: divide the path by ${by} and multiply radius by ${by}`;
+  // Only the path's own numbers are certain to fix it. What keeps the drawing's
+  // size depends on the rest of the sprite: radius also scales stroke width,
+  // gradient and origin share the box, parts share one radius, and a spanned
+  // axis ignores radius. So say what to divide, and what else to check.
+  return `must stay inside the -1..1 unit box (curves included) — reaches ${by}: divide every number in the path by ${by}; ` +
+    `to keep its size, multiply radius by ${by} and divide stroke.width, gradient coordinates and origin by ${by}, the same in every part (a span'd axis ignores radius)`;
 }
 
 function pathGeometryProblem(d: string, rule: PathFillRule, filled: boolean): string | null {
