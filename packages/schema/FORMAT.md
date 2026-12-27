@@ -575,8 +575,9 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     drawing's interior is not.
   - **Refitting a drawing.** A path that leaves the unit box is refused, and
     the error says how far it reaches. To bring it back in and keep it looking
-    the same, take that number (with `parts`, the largest one, for every part)
-    and change these together:
+    the same, take that number (with `parts` or keyed paths, the largest one,
+    for every part and key) and change these together, in the `timeline` keys
+    that set them too:
     - divide each path's coordinates and arc radii, never an arc's rotation or
       its two flags;
     - divide `stroke.width`, `origin`, and a gradient's `from`, `to`, `center`,
