@@ -834,8 +834,9 @@ function geometryFlash(spec: SaverSpec, plan: GeometryPlan, budget: number): { r
  * not depend on the machine.
  */
 function geometryBudget(spec: SaverSpec, spent: number): number {
-  let weight = spec.ghosting === undefined ? 1 : Infinity;
   const tracks = writtenOutTracks(spec);
+  const ghosting = [spec.ghosting, ...tracks.filter(([path]) => path === 'ghosting').flatMap(([, keys]) => keys.map((k) => k.value))];
+  let weight = ghosting.some((g) => typeof g === 'number' && g > 0) ? Infinity : 1;
   spec.layers.forEach((layer, i) => {
     // The layer as it stands, and as every key that sets it whole leaves it.
     const versions = [layer, ...tracks.filter(([path]) => path === `layers.${i}`).flatMap(([, keys]) => keys.map((k) => k.value as Partial<typeof layer> | null))];
