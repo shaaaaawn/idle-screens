@@ -28,10 +28,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      // Hermetic Playwright Chromium (CI caches ~/.cache/ms-playwright).
+      // Hermetic Playwright Chromium (CI installs it in every shard).
       // To skip the browser download entirely and use the Google Chrome that
       // ships on ubuntu-latest runners, set PLAYWRIGHT_CHROME_CHANNEL=chrome
-      // and drop `playwright install` (keep install-deps if needed). Tradeoff:
+      // and drop `playwright install`. Tradeoff:
       // less hermetic — Chrome version tracks the runner image, not PW.
       use: {
         ...devices['Desktop Chrome'],

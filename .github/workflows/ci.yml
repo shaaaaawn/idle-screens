@@ -8,7 +8,7 @@ on:
     branches: [main]
     # No `paths-ignore` here on purpose: a workflow that never starts leaves a
     # required `build` check pending forever. The `changes` job below decides
-    # instead, and a job skipped by `if:` reports as passing.
+    # instead: `build` always runs, and counts the jobs it skipped as passing.
   workflow_call:
     inputs:
       skip_e2e:
@@ -27,7 +27,7 @@ permissions:
 jobs:
   # Cheap gate (~10s): does this PR touch anything the JS build/test/e2e covers?
   # PRs that only touch native apps (their own CI), docs or changelogs skip
-  # `build`. Non-PR runs (workflow_call from release.yml) always build.
+  # `static`, `unit` and `e2e`. Non-PR runs (workflow_call from release.yml) always build.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -109,10 +109,14 @@ jobs:
       # Not cached: a PR cannot read another PR's cache, and main runs no e2e to
       # fill a shared one, so half the runs downloaded it anyway (~7 s).
       # No --with-deps: ubuntu-latest ships Chrome, so the libraries are there.
-      # What --with-deps added was 22 MB of fonts from an apt mirror that twice
-      # took 5 minutes to send them.
+      # It added 22 MB of fonts from an apt mirror that twice took 5 minutes to
+      # send them. The Japanese one is the only one a test needs (X614).
       - name: Install Playwright Chromium
         run: pnpm --filter @idle-screens/playground exec playwright install chromium
+      - name: Install the Japanese font
+        run: |
+          font="sudo apt-get install -y --no-install-recommends fonts-ipafont-gothic"
+          $font || { sudo apt-get update && $font; }
       - name: E2E (element + savers + determinism + config menu)
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
 
