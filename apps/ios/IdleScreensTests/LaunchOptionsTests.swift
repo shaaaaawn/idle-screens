@@ -6,10 +6,11 @@ import XCTest
 /// nothing reads the arguments or environment around that file.
 final class LaunchOptionsTests: XCTestCase {
     func testValueIsTheWordAfterTheFlag() {
-        let args = ["app", "-channel", "lobby", "-report", "-past"]
+        let args = ["app", "-channel", "lobby", "-tab", "-report", "-past"]
         XCTAssertEqual(LaunchOptions.value("-channel", in: args), "lobby")
         XCTAssertNil(LaunchOptions.value("-past", in: args), "a flag at the end has no value")
-        XCTAssertNil(LaunchOptions.value("-tab", in: args))
+        XCTAssertNil(LaunchOptions.value("-tab", in: args), "the next word is a flag, not a value")
+        XCTAssertNil(LaunchOptions.value("-q", in: args))
     }
 
     func testOnlyLaunchOptionsReadsTheArgumentsAndEnvironment() throws {
@@ -23,8 +24,10 @@ final class LaunchOptionsTests: XCTestCase {
                 guard file.pathExtension == "swift", file.lastPathComponent != "LaunchOptions.swift" else { continue }
                 scanned += 1
                 let source = try String(contentsOf: file, encoding: .utf8)
-                if source.contains("processInfo.arguments") || source.contains("processInfo.environment")
-                    || source.contains("CommandLine.") {
+                // Any use of ProcessInfo but these device readings, so an
+                // alias (`let info = ProcessInfo.processInfo`) is caught too.
+                let other = #"ProcessInfo\b(?!\.processInfo\.(physicalMemory|thermalState)\b|\.thermalState|\.ThermalState)|CommandLine\."#
+                if source.range(of: other, options: .regularExpression) != nil {
                     offenders.append(file.lastPathComponent)
                 }
             }

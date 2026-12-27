@@ -76,22 +76,33 @@ enum KeychainHelper {
     /// group, which every target lists first.
     @discardableResult
     static func saveLocal(key: String, data: Data) -> Bool {
+        // Updated in place: deleting first would lose the old value if the
+        // add then failed.
         let query = baseQuery(key: key, synchronizable: false)
-        SecItemDelete(query as CFDictionary)
+        let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        guard updated == errSecItemNotFound else { return updated == errSecSuccess }
         var attrs = query
         attrs[kSecValueData as String] = data
         attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(attrs as CFDictionary, nil) == errSecSuccess
     }
 
-    static func loadLocal(key: String) -> Data? {
+    static func loadLocal(key: String) -> Data? { try? readLocal(key: key) }
+
+    /// nil when there is no such item; throws when there may be one that
+    /// can't be read, for a caller that must not take the two for the same.
+    static func readLocal(key: String) throws -> Data? {
         var query = baseQuery(key: key, synchronizable: false)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? Data
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw ReadError(status: status) }
+        return data
     }
+
+    struct ReadError: Error { let status: OSStatus }
 
     static func delete(key: String) {
         SecItemDelete(baseQuery(key: key, synchronizable: true) as CFDictionary)

@@ -19,7 +19,7 @@ import XCTest
         let deviceId = try XCTUnwrap(collected.first {
             $0["NSPrivacyCollectedDataType"] as? String == "NSPrivacyCollectedDataTypeDeviceID"
         })
-        XCTAssertEqual(deviceId["NSPrivacyCollectedDataTypeLinked"] as? Bool, false)
+        XCTAssertEqual(deviceId["NSPrivacyCollectedDataTypeLinked"] as? Bool, true)
         XCTAssertEqual(deviceId["NSPrivacyCollectedDataTypeTracking"] as? Bool, false)
         XCTAssertEqual(manifest["NSPrivacyTracking"] as? Bool, false)
     }

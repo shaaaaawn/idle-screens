@@ -18,11 +18,13 @@ enum LaunchOptions {
 
     static func has(_ flag: String) -> Bool { arguments.contains(flag) }
 
-    /// The word after `flag`, or nil when the flag or its value is missing.
+    /// The word after `flag`, or nil when the flag or its value is
+    /// missing (the next word is another flag).
     static func value(_ flag: String) -> String? { value(flag, in: arguments) }
 
     static func value(_ flag: String, in arguments: [String]) -> String? {
-        guard let i = arguments.firstIndex(of: flag), arguments.indices.contains(i + 1) else { return nil }
+        guard let i = arguments.firstIndex(of: flag), arguments.indices.contains(i + 1),
+              !arguments[i + 1].hasPrefix("-") else { return nil }
         return arguments[i + 1]
     }
 

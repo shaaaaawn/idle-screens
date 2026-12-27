@@ -47,13 +47,14 @@
 		  The id this app mints on first launch (TVAppState.deviceId, a random
 		  UUID, also under Settings, Diagnostics). It goes to the server with the
 		  channel socket and when pairing, so a paired phone can reach this TV.
-		  Not linked to a person: there are no accounts.
+		  Linked: there are no accounts, but Apple counts data tied to a
+		  device, and the server keeps this id with the pairing.
 		-->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeDeviceID</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
-			<false/>
+			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>

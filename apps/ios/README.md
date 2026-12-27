@@ -142,8 +142,9 @@ The 2D aquarium's unminted-breed icons are rendered from the breed models by
 
 **The Top Shelf leaves out hidden channels.** The app copies its hidden list
 to a device-only Keychain item (`HiddenShelf`) in the access group both targets
-list, as the iPhone's widgets do. No App Group, so no new identifier or
-profiles.
+list, as the iPhone's widgets do. No App Group, so no new identifier. The
+two tvOS App Store profiles must allow that Keychain group; regenerate them if
+signing refuses it.
 
 **The Top Shelf banner is cropped.** tvOS 26 draws the static Top Shelf
 full-bleed behind the app row: the wide banner is scaled to ~1.31× the screen

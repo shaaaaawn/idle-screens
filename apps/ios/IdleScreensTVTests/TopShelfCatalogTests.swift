@@ -56,6 +56,8 @@ final class TopShelfCatalogTests: XCTestCase {
         XCTAssertFalse(HiddenShelf.publish(["new"], key: key), "nothing changed: no shelf refresh")
         hidden.unhide("new")
         XCTAssertEqual(HiddenShelf.load(key: key), [])
+        KeychainHelper.saveLocal(key: key, data: Data("not a list".utf8))
+        XCTAssertNil(HiddenShelf.load(key: key), "unreadable is not the same as nothing hidden")
     }
 
     func testRankedFeaturedLeadThenTheRestAsListed() {

@@ -262,20 +262,19 @@ final class MCPContractTests: XCTestCase {
     /// screen. The raw text stays on the error for a debugger.
     func testNoErrorShowsTheServersText() {
         let raw = "<html>TypeError: undefined at worker.ts:42</html>"
-        let errors: [any Error] = [
-            MCPError.httpError(status: 500, body: raw),
-            MCPError.unparsableResult(tool: "getState", text: raw),
-            MCPError.tool(MCPToolFailure(tool: "setSeed", message: raw)),
-            MCPError.tool(MCPToolFailure(tool: "setSeed", code: "unavailable", message: raw, hint: raw)),
-            GalleryError.httpError(status: 502, body: raw),
-            GalleryError.httpError(status: 418, body: raw),
-            PairError.httpError(status: 400, message: raw),
-            DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: raw)),
+        let trouble = ServerErrorText.forStatus(500)
+        let expected: [(any Error, String)] = [
+            (MCPError.httpError(status: 500, body: raw), trouble),
+            (MCPError.unparsableResult(tool: "getState", text: raw), ServerErrorText.unreadable),
+            (MCPError.tool(MCPToolFailure(tool: "setSeed", message: raw)), ServerErrorText.generic),
+            (MCPError.tool(MCPToolFailure(tool: "setSeed", code: "unavailable", message: raw, hint: raw)), trouble),
+            (GalleryError.httpError(status: 502, body: raw), trouble),
+            (GalleryError.httpError(status: 418, body: raw), ServerErrorText.generic),
+            (PairError.httpError(status: 400, message: raw), ServerErrorText.generic),
+            (DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: raw)), ServerErrorText.generic),
         ]
-        for error in errors {
-            XCTAssertFalse(error.mcpDisplayText.contains("worker.ts"), error.mcpDisplayText)
-            XCTAssertFalse(error.mcpDisplayText.contains("HTTP "), error.mcpDisplayText)
-            XCTAssertFalse(error.mcpDisplayText.isEmpty)
+        for (error, text) in expected {
+            XCTAssertEqual(error.mcpDisplayText, text)
         }
     }
 

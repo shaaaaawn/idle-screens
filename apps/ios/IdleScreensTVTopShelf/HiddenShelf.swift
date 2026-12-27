@@ -18,10 +18,14 @@ enum HiddenShelf {
         return KeychainHelper.saveLocal(key: key, data: data)
     }
 
-    /// Empty when nothing is hidden or the item can't be read.
-    static func load(key: String = keychainKey) -> Set<String> {
-        guard let data = KeychainHelper.loadLocal(key: key),
-              let ids = try? JSONDecoder().decode([String].self, from: data) else { return [] }
-        return Set(ids)
+    /// Empty when nothing is hidden; nil when the list can't be read. The
+    /// shelf then shows nothing of its own, rather than a hidden channel.
+    static func load(key: String = keychainKey) -> Set<String>? {
+        do {
+            guard let data = try KeychainHelper.readLocal(key: key) else { return [] }
+            return Set(try JSONDecoder().decode([String].self, from: data))
+        } catch {
+            return nil
+        }
     }
 }
