@@ -828,13 +828,21 @@ function geometryFlash(spec: SaverSpec, plan: GeometryPlan, budget: number): { r
 
 /**
  * The geometry pass's frames, once the paint check has resolved `spent`: fewer
- * the more there is to draw (entities, and the size of the drawings), so the
- * pass costs about the same for any scene. Counted, never timed: a verdict must
+ * the more there is to draw (entities, at their most under keyed counts, and the
+ * size of the drawings), and the least where each frame draws much more than its
+ * entities once (`links`, `trail`, `ghosting`). Counted, never timed: a verdict must
  * not depend on the machine.
  */
 function geometryBudget(spec: SaverSpec, spent: number): number {
-  let weight = 1;
-  for (const layer of spec.layers) weight += layer.links ? Infinity : (layer.count ?? 1) / 40 + JSON.stringify(layer.sprite).length / 2000;
+  let weight = spec.ghosting === undefined ? 1 : Infinity;
+  const tracks = writtenOutTracks(spec);
+  spec.layers.forEach((layer, i) => {
+    // The layer as it stands, and as every key that sets it whole leaves it.
+    const versions = [layer, ...tracks.filter(([path]) => path === `layers.${i}`).flatMap(([, keys]) => keys.map((k) => k.value as Partial<typeof layer> | null))];
+    const counts = [...versions.map((v) => v?.count), ...tracks.filter(([path]) => path === `layers.${i}.count`).flatMap(([, keys]) => keys.map((k) => k.value))];
+    if (versions.some((v) => v?.links || v?.trail)) weight = Infinity;
+    weight += Math.max(1, ...counts.map((n) => (typeof n === 'number' ? n : 1))) / 40 + JSON.stringify(layer.sprite).length / 2000;
+  });
   return Math.min(Math.max(MIN_GEOMETRY_SAMPLES, Math.floor(MAX_GEOMETRY_SAMPLES / weight)), MAX_TOTAL_SAMPLES - spent);
 }
 

@@ -839,6 +839,14 @@ describe('timelineFlashReport: keyed geometry', () => {
     expect(heavy.geometrySamples).toBe(MIN_GEOMETRY_SAMPLES);
   });
 
+  it.each<[string, SaverSpec]>([
+    ['ghosting', { ...rocking(), ghosting: 0.5 } as SaverSpec],
+    ['a trail', rocking({ layers: [disc('t', '#8090a0', 0.001, { trail: { length: 4 } })] })],
+    ['a count keyed up', rocking({ layers: [disc('n', '#8090a0', 0.001)], keys: [step(0, 'n.count', 400)] })],
+  ])('gives the fewest frames to a scene made heavy by %s', (_name, spec) => {
+    expect(flashSamplingForecast(spec).geometrySamples).toBe(MIN_GEOMETRY_SAMPLES);
+  });
+
   it('still finds a strobe inside such motion, because the densest second goes first', () => {
     const r = checked(rocking({ layers: [disc('a', '#ffffff', 1, { transform: { scale: HIDDEN } })], keys: saw('a.transform.scale', 1, HIDDEN, 9000, 6) }));
     expect(r.fails).toBe(true);
