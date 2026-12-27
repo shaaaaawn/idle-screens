@@ -508,7 +508,7 @@ struct AddExistingChannelSheet: View {
                 dismiss()
             } catch {
                 UINotificationFeedbackGenerator().notificationOccurred(.error)
-                self.error = error.localizedDescription
+                self.error = error.mcpDisplayText
             }
         }
     }

@@ -7,11 +7,9 @@ import Observation
 /// are agent-authored, so the app must let a person report one and get it
 /// out of their sight).
 ///
-/// The report rides the server's existing intake, `submitFeedback`, which a
-/// person reads. That board is public, so a report carries only words the
-/// app wrote — the channel, the reason picked from a fixed list, the device —
-/// and never anything the viewer typed. Swap `MCPClient.reportChannel` for a
-/// private route when the server has one; nothing else needs to change.
+/// The report goes to the server's private route, `POST /api/report`, which
+/// only its operators read. It carries the channel's id, a reason from a fixed
+/// list and which app sent it: never the channel's name, never typed words.
 enum ContentReport {
     enum Reason: String, CaseIterable, Identifiable, Sendable {
         case sexual
@@ -38,34 +36,40 @@ enum ContentReport {
         }
     }
 
-    /// The `submitFeedback` arguments for one report. Pure, so the exact words
-    /// that reach the board are pinned by a test. The channel's label is left
-    /// out on purpose: it is agent-written, and quoting an offensive name on a
-    /// public board would republish it. The id is enough to find it.
-    static func arguments(channelId: String, reason: Reason, surface: String) -> [String: JSONValue] {
-        let body = """
-            A viewer reported the channel \(channelId) from the Idle Screens \(surface) app.
-            Reason: \(reason.title).
-            This is a content report from a person, not an agent finding: review the channel and \
-            unlist or remove it if it breaks the content policy.
-            """
-        return [
-            "kind": .string("other"),
-            "title": .string("Content report: \(channelId) (\(reason.rawValue))"),
-            "body": .string(body),
-            "channelId": .string(channelId),
-        ]
+    /// The body of `POST /api/report`.
+    struct Request: Codable, Equatable {
+        let channelId: String
+        let reason: String
+        /// `ios` or `tvos`.
+        let surface: String
     }
+
+    #if os(tvOS)
+    static let surface = "tvos"
+    #else
+    static let surface = "ios"
+    #endif
 }
 
-extension MCPClient {
+extension GalleryClient {
     /// File a viewer's report on a channel. Throws on any refusal, so the UI
     /// never thanks someone for a report that was not recorded.
     func reportChannel(channelId: String, reason: ContentReport.Reason) async throws {
-        let args = ContentReport.arguments(channelId: channelId, reason: reason, surface: identity.surface)
-        try await callTool("submitFeedback", arguments: args,
-                           intent: "A viewer reported this channel from the Idle Screens \(identity.surface) app")
+        var request = URLRequest(url: baseURL.appendingPathComponent("api/report"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(ContentReport.Request(
+            channelId: channelId, reason: reason.rawValue, surface: ContentReport.surface))
+        let (data, http) = try await transport.data(for: request)
+        guard (200...299).contains(http.statusCode) else {
+            throw GalleryError.httpError(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+        }
+        guard (try? JSONDecoder().decode(ReportReceipt.self, from: data))?.ok == true else {
+            throw GalleryError.invalidResponse
+        }
     }
+
+    private struct ReportReceipt: Decodable { let ok: Bool? }
 }
 
 // MARK: - Hiding a channel

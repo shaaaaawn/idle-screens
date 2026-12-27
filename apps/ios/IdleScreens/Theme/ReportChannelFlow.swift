@@ -3,8 +3,8 @@ import SwiftUI
 /// The Report flow, the same on the phone and the TV: pick a reason from a
 /// fixed list, the report is filed, then the offer to hide the channel.
 ///
-/// Fixed reasons and no text field on purpose — reports reach a public board
-/// (see `ContentReport`), and a remote cannot type anyway.
+/// Fixed reasons and no text field on purpose: a reason is enough to review a
+/// channel (see `ContentReport`), and a remote cannot type anyway.
 struct ReportChannelFlow: ViewModifier {
     @Binding var isPresented: Bool
     let channelLabel: String
@@ -60,7 +60,7 @@ struct ReportChannelFlow: ViewModifier {
             } catch MCPError.cancelled {
                 return
             } catch {
-                outcome = .failed(error.localizedDescription)
+                outcome = .failed(error.mcpDisplayText)
             }
         }
     }

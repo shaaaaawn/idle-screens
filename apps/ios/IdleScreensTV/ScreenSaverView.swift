@@ -23,7 +23,7 @@ struct ScreenSaverView: View {
     struct Banner: Equatable { let kicker: String; let title: String; let symbol: String }
     /// `-options` opens the Info tab (Report / Hide) on arrival and `-report`
     /// the report flow: QA and store shots — simctl cannot press the remote.
-    @State private var showReport = ProcessInfo.processInfo.arguments.contains("-report")
+    @State private var showReport = LaunchOptions.has("-report")
     /// The channel the Report flow is about, pinned when it opens: the
     /// "hide it too?" alert must not follow an auto-rotate to the next one.
     @State private var reportTarget: String?
@@ -264,7 +264,7 @@ struct ScreenSaverView: View {
                            },
                            hide: { if let id = reportTarget { app.hideChannel(id) } })
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("-options") {
+            if LaunchOptions.has("-options") {
                 openPanel(.info)
             } else {
                 // Say what this is on the way in, as the TV app does.

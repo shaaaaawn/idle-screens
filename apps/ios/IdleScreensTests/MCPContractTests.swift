@@ -237,11 +237,11 @@ final class MCPContractTests: XCTestCase {
             XCTAssertEqual(error, .tool(MCPToolFailure(
                 tool: "setSeed", code: "rate_limited", message: "Rate limit: at most 30 changes per minute.",
                 hint: "Wait a minute, then retry once.", retryable: true)))
-            XCTAssertEqual(error.displayText, "Rate limit: at most 30 changes per minute. Wait a minute, then retry once.")
+            XCTAssertEqual(error.displayText, "Too many requests just now. Wait a minute, then try again.")
         }
     }
 
-    func testAttributionRequiredSurfacesTheServerSentence() async throws {
+    func testAnAgentDirectedRefusalReadsAsAPlainSentence() async throws {
         let transport = MockTransport()
         transport.handler = { _ in
             (Self.reply(
@@ -253,12 +253,38 @@ final class MCPContractTests: XCTestCase {
             XCTFail("expected an error")
         } catch let error as MCPError {
             XCTAssertEqual(error.code, "attribution_required")
-            // The sentence, not the agent-directed JSON hint.
-            XCTAssertEqual(error.displayText, "publishScene changes a channel, so it needs `intent`.")
+            // Neither the server's sentence nor its JSON hint: both are for agents.
+            XCTAssertEqual(error.displayText, ServerErrorText.generic)
         }
     }
 
-    func testOldServerTextErrorStillReadsAsASentence() async throws {
+    /// No client puts a response body, a status code or a decoder's dump on
+    /// screen. The raw text stays on the error for a debugger.
+    func testNoErrorShowsTheServersText() {
+        let raw = "<html>TypeError: undefined at worker.ts:42</html>"
+        let errors: [any Error] = [
+            MCPError.httpError(status: 500, body: raw),
+            MCPError.unparsableResult(tool: "getState", text: raw),
+            MCPError.tool(MCPToolFailure(tool: "setSeed", message: raw)),
+            MCPError.tool(MCPToolFailure(tool: "setSeed", code: "unavailable", message: raw, hint: raw)),
+            GalleryError.httpError(status: 502, body: raw),
+            GalleryError.httpError(status: 418, body: raw),
+            PairError.httpError(status: 400, message: raw),
+            DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: raw)),
+        ]
+        for error in errors {
+            XCTAssertFalse(error.mcpDisplayText.contains("worker.ts"), error.mcpDisplayText)
+            XCTAssertFalse(error.mcpDisplayText.contains("HTTP "), error.mcpDisplayText)
+            XCTAssertFalse(error.mcpDisplayText.isEmpty)
+        }
+    }
+
+    func testAppWrittenErrorsKeepTheirWords() {
+        XCTAssertEqual(AppState.TermsError.notAccepted.mcpDisplayText, AppState.TermsError.notAccepted.errorDescription)
+        XCTAssertEqual(PairError.noScreenKey.mcpDisplayText, PairError.noScreenKey.errorDescription)
+    }
+
+    func testOldServerTextErrorIsStillParsed() async throws {
         let transport = MockTransport()
         transport.handler = { _ in
             (Self.reply(text: #"{"error":"This channel is protected."}"#, isError: true), 200)

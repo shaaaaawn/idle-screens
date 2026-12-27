@@ -254,7 +254,7 @@ struct FeedPage: View {
         }
         .reportChannelFlow(isPresented: $showReport, channelLabel: channel.displayLabel,
                            report: { reason in
-                               try await app.mcp.reportChannel(channelId: channelId, reason: reason)
+                               try await app.gallery.reportChannel(channelId: channelId, reason: reason)
                            },
                            hide: { app.hideChannel(channelId) })
         .sheet(isPresented: $showAddKey, onDismiss: {
@@ -1101,12 +1101,8 @@ struct FeedPage: View {
         }
     }
 
-    private static var launchReportChannel: String? = {
-        let args = ProcessInfo.processInfo.arguments
-        guard args.contains("-report"), let i = args.firstIndex(of: "-channel"),
-              args.indices.contains(i + 1) else { return nil }
-        return args[i + 1]
-    }()
+    private static var launchReportChannel: String? =
+        LaunchOptions.has("-report") ? LaunchOptions.value("-channel") : nil
 
     /// Report and Hide: rare, so behind one ⋯ rather than two rail buttons.
     private var moreMenu: some View {

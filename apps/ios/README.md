@@ -92,7 +92,8 @@ xcrun simctl launch "$UDID" com.hermosalabs.idlescreens -channel lobby
 xcrun simctl io "$UDID" screenshot /tmp/shot.png    # output is in pixels, not points
 ```
 
-Debug launch arguments jump straight to one surface instead of walking there
+Debug launch arguments (Debug builds only; a Release build ignores them, and
+`IDLE_SCREENS_BASE_URL` too) jump straight to one surface instead of walking there
 with the remote: `-channel <id>` (add `-past <n>` to step n scenes into its history),
 `-classic <warp|rainstorm|metaquarium>`, `-poster <id>`, `-pair`, `-settings`,
 `-search [-q <query>]`, `-fallback`; with `-channel`, `-options` / `-report`

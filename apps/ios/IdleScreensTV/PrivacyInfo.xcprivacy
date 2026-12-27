@@ -43,6 +43,24 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!--
+		  The id this app mints on first launch (TVAppState.deviceId, a random
+		  UUID, also under Settings, Diagnostics). It goes to the server with the
+		  channel socket and when pairing, so a paired phone can reach this TV.
+		  Not linked to a person: there are no accounts.
+		-->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 	</array>
 	<!--
 	  CA92.1 — app-owned defaults only. NOT 1C8F.1: that code is for defaults

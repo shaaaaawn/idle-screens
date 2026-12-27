@@ -155,7 +155,7 @@ struct ChannelGridView: View {
         .task {
             if app.channels.isEmpty { await app.loadGallery() }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-probeswipes") { await probeSwipes() }
+            if LaunchOptions.has("-probeswipes") { await probeSwipes() }
             #endif
         }
     }
