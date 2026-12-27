@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { analyzeFlashes } from '@idle-screens/validator';
-import { flashSamplingForecast, lumaKeyTimes, MAX_GEOMETRY_SAMPLES, MAX_TOTAL_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
+import { flashSamplingForecast, lumaKeyTimes, MAX_GEOMETRY_SAMPLES, MAX_TOTAL_SAMPLES, MIN_GEOMETRY_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
 import { EXAMPLE_SPECS } from './examples';
 import { sweptBox, transformPoint, type TransformRange } from './paint';
 import { luminanceGrid } from './perceive';
@@ -776,6 +776,16 @@ describe('timelineFlashReport: keyed geometry', () => {
     expect(checked(spec).fails).toBe(true);
   });
 
+  it.each([[125, 125], [130, 60], [135, 135], [140, 0], [140, 60], [140, 140]])('refuses covers %i ms apart that take %i ms: just past 3 a second', (every, dur) => {
+    const r = checked(stack((i) => `d${i}.transform.scale`, every, dur));
+    expect(r.fails).toBe(true);
+    expect(r.flashesPerSecond).toBe(4);
+  });
+
+  it('passes the same covers 150 ms apart (3 a second)', () => {
+    expect(checked(stack((i) => `d${i}.transform.scale`, 150, 150)).fails).toBe(false);
+  });
+
   const calm: Array<[string, SaverSpec, number]> = [
     ['one scale at the floor (2.5 a second)', scene('#000000', [disc('a', '#ffffff', 1, { transform: { scale: 1 } })], Array.from({ length: 10 }, (_, i) => step(i * 200, 'a.transform.scale', i % 2 ? 1 : HIDDEN)), 2000), 0],
     ['the same strobe over a small part of the frame', scene('#000000', [disc('a', '#ffffff', 0.1, { transform: { scale: HIDDEN } })], saw('a.transform.scale', 1, HIDDEN), 2000), 0],
@@ -787,6 +797,23 @@ describe('timelineFlashReport: keyed geometry', () => {
   it.each(calm)('passes %s', (_name, spec, most) => {
     expect(checked(spec)).toEqual({ fails: false, flashesPerSecond: 0, flashingArea: 0, at: null });
     expect(grids.mock.calls.length).toBeLessThanOrEqual(most);
+  });
+
+  it('forecasts the frame a burst starts from, when an earlier key stands apart from it', () => {
+    const burst = stack((i) => `d${i}.transform.scale`, 100);
+    const keys = burst.timeline!.keys.map((k) => ({ ...k, t: k.t + 2000, value: k.value === 1 ? 0.5 : HIDDEN }));
+    const dim = burst.layers.map((l) => ({ ...l, sprite: { ...l.sprite, color: '#151515' } }));
+    // Too dim to flash, so every frame of the burst is resolved; checked() holds them to the forecast.
+    const r = checked({ ...burst, layers: dim, timeline: { duration: 6000, keys: [step(0, 'd0.transform.scale', 0.02), ...keys] } } as unknown as SaverSpec);
+    expect(r.fails).toBe(false);
+    expect(grids).toHaveBeenCalled();
+  });
+
+  it('takes a transform rewritten with its fields in another order for no change', () => {
+    const keys = Array.from({ length: 10 }, (_, i) => [0, 100].map((o) => step(i * 200 + o, o ? 'a.transform' : 'b.transform', i % 2 ? { x: 0, scale: 1 } : { scale: 1, x: 0 }))).flat();
+    const spec = scene('#000000', ['a', 'b'].map((k) => disc(k, '#ffffff', 1, { transform: { scale: 1, x: 0 } })), keys, 2000);
+    expect(checked(spec).fails).toBe(false);
+    expect(grids).not.toHaveBeenCalled();
   });
 
   // Nine full-width bars rocking out of step for a minute: every second is dense
@@ -804,7 +831,12 @@ describe('timelineFlashReport: keyed geometry', () => {
     const r = checked(rocking());
     expect(r).toEqual({ fails: false, flashesPerSecond: 0, flashingArea: 0, at: null, geometryUnsettled: true });
     expect(grids.mock.calls.length).toBeLessThanOrEqual(MAX_GEOMETRY_SAMPLES);
-    expect(flashSamplingForecast(rocking())).toMatchObject({ exhausted: false, samples: 0, geometrySamples: MAX_GEOMETRY_SAMPLES });
+    const f = flashSamplingForecast(rocking());
+    expect(f).toMatchObject({ exhausted: false, samples: 0 });
+    // The heavier the drawing, the fewer frames, down to a floor.
+    const heavy = flashSamplingForecast(rocking({ layers: [disc('crowd', '#8090a0', 0.001, { count: 400 })] }));
+    expect(f.geometrySamples).toBeGreaterThan(heavy.geometrySamples!);
+    expect(heavy.geometrySamples).toBe(MIN_GEOMETRY_SAMPLES);
   });
 
   it('still finds a strobe inside such motion, because the densest second goes first', () => {

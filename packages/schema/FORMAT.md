@@ -1166,11 +1166,13 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   says the timeline is too dense to verify: put fewer paint keys in that
   second, or align them to shared times. That case is known without
   resolving a frame (`flashSamplingForecast`). **Geometry keys**
-  (`transform.*`, `sprite.radius`, `count`, a part's `path`, …) are judged with
+  (`transform.*`, `sprite.radius`, `count`, a drawing's `path`, …; they
+  move or reshape ink rather than recolour it) are judged with
   the paint keys in a second, smaller pass: a shape that covers the frame and
   leaves it again flashes like an opacity key does. It looks only at seconds in
-  which a quarter of the cells can each change 7 times, resolves at most 48
-  frames, densest second first, and never refuses a scene for being too busy to
+  which a quarter of the cells can each change 7 times, resolves at most
+  256 frames (down to 48 for a scene that is heavy to draw), densest second
+  first, and never refuses a scene for being too busy to
   follow (the report then carries `geometryUnsettled`). A key on all of `groups` or
   `layers` counts once per key time however many of them it changes, and not at
   all for the ones it only restates.

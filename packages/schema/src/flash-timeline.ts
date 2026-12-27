@@ -43,8 +43,9 @@
 import { analyzeFlashes } from '@idle-screens/validator';
 import { gradientPosition, layerCellFootprints, luminanceGrid } from './perceive';
 import { TRANSFORM_FIELDS, transformRangeOf, type TransformField, type TransformRange } from './paint';
+import { scenePeriod } from './period';
 import { readSpecPath } from './steer';
-import { DEFAULT_KEY_DUR, evalTrack, withoutTimeline, writtenOutTracks } from './timeline';
+import { DEFAULT_KEY_DUR, evalTrack, sameValue, withoutTimeline, writtenOutTracks } from './timeline';
 import type { LayerTransform, PathGradient, SaverSpec, TimelineKey } from './types';
 
 export interface TimelineFlashReport {
@@ -68,7 +69,7 @@ export interface TimelineFlashReport {
   boundariesPerSecond?: number;
   /**
    * The motion of keyed geometry was too busy to follow all the way
-   * ({@link MAX_GEOMETRY_SAMPLES}); no flash turned up in the densest part, which
+   * within its frame budget (`geometryBudget`); no flash turned up in the densest part, which
    * was looked at first. Informational: it never sets `fails`.
    */
   geometryUnsettled?: true;
@@ -105,8 +106,8 @@ const COLS = 16;
 const ROWS = 9;
 const AREA_THRESHOLD = 0.25;
 
-/** `jumps`: the times that count twice (see {@link lumaTracks}). `snaps`: every time the value jumps. */
-interface Track { path: string; times: number[]; jumps: number[]; snaps: number[] }
+/** `jumps`: the times that count twice (see {@link lumaTracks}). `snaps`: every time the value jumps. `glides`: every [start, end] it runs between. */
+interface Track { path: string; times: number[]; jumps: number[]; snaps: number[]; glides: Array<[number, number]> }
 
 /** `ts` repeated over the laps {@link lumaTracks} walks (themselves without `loop`). */
 function overLaps(ts: number[], lap: number): number[] {
@@ -146,6 +147,7 @@ function keyTracks(spec: SaverSpec, watched: (path: string) => boolean, changesO
     const bounds: number[] = [];
     const owners = new Map<number, Set<number>>();
     const jumpAt: Array<[number, number]> = [];
+    const glides: Array<[number, number]> = [];
     keys.forEach((k, i) => {
       const dur = k.dur ?? DEFAULT_KEY_DUR;
       const own = (t: number): void => { bounds.push(t); owners.set(t, (owners.get(t) ?? new Set()).add(i)); };
@@ -153,11 +155,12 @@ function keyTracks(spec: SaverSpec, watched: (path: string) => boolean, changesO
       if (dur > 0) own(k.t + dur);
       if (dur <= 0) jumpAt.push([k.t, i]);
       else if (k.ease === 'step') jumpAt.push([k.t + dur, i]);
+      else glides.push([k.t, k.t + dur]);
     });
     // Under `loop` the wrap is a boundary too: a key at 0 meets the lap's last glide ending at `lap`.
     const shared = (t: number, i: number): boolean => [...(owners.get(t) ?? []), ...(lap && t === 0 ? owners.get(lap) ?? [] : [])].some((j) => j !== i);
     const jumps = [...new Set(jumpAt.filter(([t, i]) => shared(t, i)).map(([t]) => t))];
-    tracks.push({ path, times: laps(bounds), jumps: laps(jumps), snaps: laps(jumpAt.map(([t]) => t)) });
+    tracks.push({ path, times: laps(bounds), jumps: laps(jumps), snaps: laps(jumpAt.map(([t]) => t)), glides: overLaps([0], lap).flatMap((o) => glides.map(([a, b]): [number, number] => [a + o, b + o])) });
   }
   return { tracks, lap };
 }
@@ -170,12 +173,11 @@ function keyTracks(spec: SaverSpec, watched: (path: string) => boolean, changesO
 function changingKeys(spec: SaverSpec, path: string, keys: TimelineKey[], lap: number): TimelineKey[] {
   const end = (k: TimelineKey): number => k.t + (k.dur ?? DEFAULT_KEY_DUR);
   const last = keys[keys.length - 1]!;
-  let value = JSON.stringify(lap ? last.value : readSpecPath(withoutTimeline(spec), path));
+  let value = lap ? last.value : readSpecPath(withoutTimeline(spec), path);
   let lands = lap && end(last) > lap ? Infinity : -Infinity;
   return keys.filter((k) => {
-    const next = JSON.stringify(k.value);
-    if (next === value && lands <= k.t) return false;
-    value = next;
+    if (lands <= k.t && sameValue(k.value, value)) return false;
+    value = k.value;
     lands = end(k);
     return true;
   });
@@ -576,7 +578,7 @@ function* flashSampleChunks(spec: SaverSpec): Generator<SampleChunk> {
   const sweeps = gradientSweeps(spec, lap);
   // What one point of the frame sees: the keys' own boundaries, plus the bands
   // moving gradients carry past it. One view, of the keys alone, without any.
-  const views: Track[][] = sweeps.length === 0 ? [tracks] : PROBES.map((_, q) => [...tracks, ...sweeps.map((s) => ({ path: s.path, times: s.passes[q]!, jumps: [], snaps: [] }))]);
+  const views: Track[][] = sweeps.length === 0 ? [tracks] : PROBES.map((_, q) => [...tracks, ...sweeps.map((s) => ({ path: s.path, times: s.passes[q]!, jumps: [], snaps: [], glides: [] }))]);
 
   // Dense windows (by changes, not distinct times), densest first, merged where they overlap.
   const found: Array<{ from: number; to: number; n: number }> = [];
@@ -640,11 +642,13 @@ const failClosed = (worst: TimelineFlashReport, c: SampleChunk): TimelineFlashRe
   ({ ...worst, fails: true, at: c.at, incomplete: true, boundariesPerSecond: c.n });
 
 /**
- * Frames the geometry pass resolves per scene, at most (and never past what the
- * paint check left of {@link MAX_TOTAL_SAMPLES}). A frame of a heavy scene costs
- * milliseconds, and this pass runs on calm scenes too, so it is far smaller.
+ * Frames the geometry pass resolves for a scene that is light to draw, at most.
+ * It runs on calm scenes too, so a heavier scene gets fewer, down to
+ * {@link MIN_GEOMETRY_SAMPLES}: see `geometryBudget`.
  */
-export const MAX_GEOMETRY_SAMPLES = 48;
+export const MAX_GEOMETRY_SAMPLES = 256;
+/** The same for the heaviest scenes, whose frames cost milliseconds each. */
+export const MIN_GEOMETRY_SAMPLES = 48;
 /** Cells that must flash for the frame to fail. */
 const FLASHING_CELLS = Math.ceil(AREA_THRESHOLD * COLS * ROWS);
 /** The luminance swing the analyzer counts as a change. */
@@ -666,7 +670,7 @@ interface GeometryPlan {
   lap: number;
   /** Distinct boundary times of every changing key, paint and geometry. */
   times: number[];
-  /** Per time, the changes it can bring each cell (0, 1, or 2 where a path jumps on its own boundary). */
+  /** Per time, the changes it can bring each cell (0, 1, or 2 where a path jumps while one is gliding). */
   reach: Uint8Array[];
   /** Per time, whether a key jumps there: it then takes a frame on each side. */
   jumps: boolean[];
@@ -684,23 +688,39 @@ interface GeometryPlan {
 function geometryPlan(spec: SaverSpec): GeometryPlan | null {
   if (!writtenOutTracks(spec).some(([path]) => !LUMA_PATH.test(path))) return null;
   const { tracks, lap } = keyTracks(spec, () => true, true);
-  const { times, weight } = weighted(tracks);
-  if (denseRun(times, weight, WINDOW) === null) return null;
+  const { times } = weighted(tracks);
+  const jumpAt = new Set(tracks.flatMap((tr) => tr.snaps));
+  if (denseRun(times, (t) => (jumpAt.has(t) ? 2 : 1), WINDOW) === null) return null;
   const cellsOf = pathCells(spec, () => true);
   const everyCell = Array.from({ length: COLS * ROWS }, (_, i) => i);
   const index = new Map(times.map((t, i) => [t, i]));
   const reach = times.map(() => new Uint8Array(COLS * ROWS));
-  const jumps = times.map(() => false);
+  const jumps = times.map((t) => jumpAt.has(t));
   const moves = new Uint8Array(times.length);
+  // Per time, the cells some path jumps in, and (as steps up and down) those some glide is still changing.
+  const jumped = times.map(() => new Uint8Array(COLS * ROWS));
+  const gliding = Array.from({ length: times.length + 1 }, () => new Int16Array(COLS * ROWS));
   for (const tr of tracks) {
     const cells = cellsOf?.get(tr.path) ?? everyCell;
-    const doubled = new Set(tr.jumps);
-    for (const t of tr.snaps) jumps[index.get(t)!] = true;
     for (const t of tr.times) {
       const i = index.get(t)!;
       if (!LUMA_PATH.test(tr.path)) moves[i] = 1;
-      const w = doubled.has(t) ? 2 : 1;
-      for (const c of cells) if (reach[i]![c]! < w) reach[i]![c] = w;
+      for (const c of cells) reach[i]![c] = 1;
+    }
+    for (const t of tr.snaps) for (const c of cells) jumped[index.get(t)!]![c] = 1;
+    for (const [start, end] of tr.glides) {
+      for (const c of cells) {
+        gliding[index.get(start)! + 1]![c]!++;
+        gliding[index.get(end)! + 1]![c]!--;
+      }
+    }
+  }
+  // A jump while something else is on its way there is two changes: the way up to it, and the jump.
+  const under = new Int16Array(COLS * ROWS);
+  for (let i = 0; i < times.length; i++) {
+    for (let c = 0; c < under.length; c++) {
+      under[c]! += gliding[i]![c]!;
+      if (jumped[i]![c] && under[c]! > 0) reach[i]![c] = 2;
     }
   }
   const seconds: GeometryPlan['seconds'] = [];
@@ -727,7 +747,7 @@ function geometryPlan(spec: SaverSpec): GeometryPlan | null {
 function geometryFrames(plan: GeometryPlan | null, budget: number): number {
   if (!plan) return 0;
   const used = new Set<number>();
-  for (const s of plan.seconds) for (let i = s.from; i < s.to; i++) used.add(i);
+  for (const s of plan.seconds) for (let i = Math.max(0, s.from - 1); i < s.to; i++) used.add(i); // and the frame its first change starts from
   let n = 0;
   for (const i of used) n += plan.jumps[i] ? 2 : 1;
   return Math.min(n, budget);
@@ -748,15 +768,21 @@ function geometryFrames(plan: GeometryPlan | null, budget: number): number {
  * away good scenes.
  */
 function geometryFlash(spec: SaverSpec, plan: GeometryPlan, budget: number): { report: TimelineFlashReport | null; unsettled: boolean } {
-  const { times, reach, jumps } = plan;
+  const { lap, times, reach, jumps } = plan;
+  // Nothing moves but on the lap: a frame one lap on is the same frame.
+  const repeats = lap > 0 && scenePeriod(spec).period === lap;
   const frames = new Map<number, number[]>();
+  let drawn = 0;
   const frame = (t: number): number[] => {
-    let f = frames.get(t);
-    if (!f) frames.set(t, f = luminanceGrid(spec, { t, cols: COLS, rows: ROWS }, 200, true).cells);
+    let f = frames.get(t) ?? (repeats ? frames.get(t - lap) ?? frames.get(t + lap) : undefined);
+    if (!f) {
+      f = luminanceGrid(spec, { t, cols: COLS, rows: ROWS }, 200, true).cells;
+      drawn++;
+    }
+    frames.set(t, f);
     return f;
   };
   const sides = (i: number): number[] => (jumps[i] ? [times[i]! - 1, times[i]! + 1] : [times[i]!]);
-  const cost = (ts: number[]): number => ts.filter((t) => !frames.has(t)).length;
   const measured = new Map<number, Float64Array>();
   for (const { from, to } of plan.seconds) {
     const seen = new Float64Array(COLS * ROWS);
@@ -766,10 +792,24 @@ function geometryFlash(spec: SaverSpec, plan: GeometryPlan, budget: number): { r
       add(most, measured.get(i) ?? reach[i]!);
       if (measured.has(i)) add(seen, measured.get(i)!);
     }
+    // The frame the second's first change starts from: without it the analyzer misses that change.
+    const before = (i: number): number[] => (i > 0 ? sides(i - 1).slice(-1) : []);
+    const since = before(from)[0] ?? times[from]! - 1;
+    const flashes = (): TimelineFlashReport | null => {
+      if (changesOverArea(seen) < FAILING_CHANGES) return null;
+      const samples = [...frames].filter(([t]) => t >= since && t <= times[to - 1]! + 1).sort(([a], [b]) => a - b).map(([t, lum]) => ({ t, lum }));
+      const { general } = analyzeFlashes(samples);
+      if (!general.fails) return null;
+      const at = Math.max(0, plan.lap ? times[from]! % plan.lap : times[from]!);
+      return { fails: true, flashesPerSecond: general.worstTileFlashesPerSecond, flashingArea: general.flashingAreaFraction, at };
+    };
+    // Its neighbours may have measured all of it already.
+    const known = flashes();
+    if (known) return { report: known, unsettled: false };
     for (let i = from; i < to && changesOverArea(most) >= MIN_BOUNDARIES; i++) {
       if (measured.has(i)) continue;
-      const ts = [...(i > 0 ? sides(i - 1).slice(-1) : []), ...sides(i)];
-      if (frames.size + cost(ts) > budget) return { report: null, unsettled: true };
+      const ts = [...before(i), ...sides(i)];
+      if (drawn + ts.filter((t) => !frames.has(t)).length > budget) return { report: null, unsettled: true };
       const swing = new Float64Array(COLS * ROWS);
       for (let k = 1; k < ts.length; k++) {
         const [a, b] = [frame(ts[k - 1]!), frame(ts[k]!)];
@@ -779,20 +819,24 @@ function geometryFlash(spec: SaverSpec, plan: GeometryPlan, budget: number): { r
       add(most, reach[i]!, -1);
       add(most, swing);
       add(seen, swing);
-      if (changesOverArea(seen) < FAILING_CHANGES) continue;
-      const samples = [...frames].filter(([t]) => t >= times[from]! - 1 && t <= times[i]! + 1).sort(([a], [b]) => a - b).map(([t, lum]) => ({ t, lum }));
-      const { general } = analyzeFlashes(samples);
-      if (general.fails) {
-        const at = Math.max(0, plan.lap ? times[from]! % plan.lap : times[from]!);
-        return { report: { fails: true, flashesPerSecond: general.worstTileFlashesPerSecond, flashingArea: general.flashingAreaFraction, at }, unsettled: false };
-      }
+      const report = flashes();
+      if (report) return { report, unsettled: false };
     }
   }
   return { report: null, unsettled: false };
 }
 
-/** The geometry pass's frames, once the paint check has resolved `spent`. */
-const geometryBudget = (spent: number): number => Math.min(MAX_GEOMETRY_SAMPLES, MAX_TOTAL_SAMPLES - spent);
+/**
+ * The geometry pass's frames, once the paint check has resolved `spent`: fewer
+ * the more there is to draw (entities, and the size of the drawings), so the
+ * pass costs about the same for any scene. Counted, never timed: a verdict must
+ * not depend on the machine.
+ */
+function geometryBudget(spec: SaverSpec, spent: number): number {
+  let weight = 1;
+  for (const layer of spec.layers) weight += layer.links ? Infinity : (layer.count ?? 1) / 40 + JSON.stringify(layer.sprite).length / 2000;
+  return Math.min(Math.max(MIN_GEOMETRY_SAMPLES, Math.floor(MAX_GEOMETRY_SAMPLES / weight)), MAX_TOTAL_SAMPLES - spent);
+}
 
 export function timelineFlashReport(spec: SaverSpec): TimelineFlashReport {
   let worst: TimelineFlashReport = { ...PASS };
@@ -816,7 +860,7 @@ export function timelineFlashReport(spec: SaverSpec): TimelineFlashReport {
   }
   const plan = geometryPlan(spec);
   if (!plan) return worst;
-  const { report, unsettled } = geometryFlash(spec, plan, geometryBudget(spent));
+  const { report, unsettled } = geometryFlash(spec, plan, geometryBudget(spec, spent));
   return report ?? (unsettled ? { ...worst, geometryUnsettled: true } : worst);
 }
 
@@ -837,7 +881,7 @@ export interface FlashSamplingForecast {
   samples: number;
   /**
    * On top of `samples`, the most frames the check may resolve for keyed geometry
-   * (at most {@link MAX_GEOMETRY_SAMPLES}, and within `budget` together). An upper
+   * (at most {@link MAX_GEOMETRY_SAMPLES}, fewer for a heavy scene, and within `budget` together). An upper
    * limit: that pass stops as soon as the motion proves calm. Left out when none.
    */
   geometrySamples?: number;
@@ -872,7 +916,7 @@ export function flashSamplingForecast(spec: SaverSpec): FlashSamplingForecast {
   }
   const base = { samples, needed, budget: MAX_TOTAL_SAMPLES };
   if (!first) {
-    const geometry = geometryFrames(geometryPlan(spec), geometryBudget(samples));
+    const geometry = geometryFrames(geometryPlan(spec), geometryBudget(spec, samples));
     return { exhausted: false, at: null, ...base, ...(geometry > 0 && { geometrySamples: geometry }), report: { ...PASS } };
   }
   return { exhausted: true, at: first.at, boundariesPerSecond: first.n, ...base, report: failClosed({ ...PASS }, first) };
