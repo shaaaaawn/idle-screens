@@ -376,4 +376,23 @@ final class KeyringRowsTests: XCTestCase {
         let failed = Dictionary(uniqueKeysWithValues: app.remoteChannels().map { ($0.id, $0.isPrivate) })
         XCTAssertEqual(failed["mine-open"], true, "a failed read fails closed")
     }
+
+    /// The widget's quick list fills from Featured in the curator's order,
+    /// after what you follow, and before the merely busy.
+    func testTheQuickListFollowsTheCuratorsOrder() {
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        let transport = MockTransport()
+        let app = AppState(mcp: MCPClient(baseURL: baseURL, transport: transport),
+                           gallery: GalleryClient(baseURL: baseURL, transport: transport),
+                           store: CredentialStore(userDefaults: defaults))
+        func row(_ id: String, featured: Bool = true, viewers: Int = 0, rank: Int? = nil) -> PublicChannel {
+            PublicChannel(channelId: id, label: nil, tags: featured ? ["featured"] : nil,
+                          viewers: viewers, featuredRank: rank)
+        }
+        app.channels = [row("quick-unplaced"), row("quick-second", rank: 2),
+                        row("quick-busy", featured: false, viewers: 9, rank: 1), row("quick-first", rank: 1)]
+        let listed = app.remoteChannels().map(\.id).filter { $0.hasPrefix("quick-") }
+        XCTAssertEqual(listed, ["quick-first", "quick-second", "quick-unplaced", "quick-busy"])
+    }
 }

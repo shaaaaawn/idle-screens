@@ -49,7 +49,8 @@ extension AppState {
     }
 
     /// The quick list, best first: your follows, your own channels, then the
-    /// wall's featured and busiest — de-duplicated, hidden channels left out.
+    /// wall's featured (in the curator's order) and busiest — de-duplicated,
+    /// hidden channels left out.
     func remoteChannels() -> [RemoteSnapshot.Channel] {
         var seen = Set<String>()
         var out: [RemoteSnapshot.Channel] = []
@@ -66,7 +67,7 @@ extension AppState {
         for id in follows.followed.sorted() { add(id, nil) }
         for credential in credentials { add(credential.channelId, credential.label) }
         let wall = channels.filter { $0.access != "private" }
-        let featured = wall.filter { $0.tags?.contains("featured") == true }
+        let featured = FeaturedOrder.ranked(wall.filter(\.isFeatured)) { $0.featuredRank }
         let busiest = wall.sorted { ($0.viewers ?? 0) > ($1.viewers ?? 0) }
         for row in featured + busiest where out.count < Self.remoteChannelLimit { add(row.id, row.label) }
         return Array(out.prefix(Self.remoteChannelLimit))

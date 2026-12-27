@@ -74,7 +74,7 @@ enum HomeSections {
             return a.id < b.id   // stable: the API's order is not guaranteed
         }
         // A curator's rank beats recency, among the featured only. The first of
-        // them is the hero, so rank 0 is what the Apple TV opens on.
+        // them is the hero, so the lowest rank is what the Apple TV opens on.
         let sorted = FeaturedOrder.ranked(byRecency) { $0.isFeatured ? $0.featuredRank : nil }
 
         var out: [HomeSection] = []
