@@ -372,7 +372,7 @@ on the sprite tier (the `basic` tier rule).
 | `sprite` | SpriteSpec | — | what each entity looks like |
 | `motion` | MotionSpec | — | how entities move |
 | `size` | `[min,max]` > 0 | sprite-dependent | font size for emoji/text; ignored for shaped sprites. On a `text` sprite whose `font` carries a px size it does not set the glyph size (that px size does; the validator warns `no-effect`) — it is left setting only a `bounce` / `rise` layer's edge margin. A **layer** field: it goes next to `count`, never inside `sprite` |
-| `wrap` | boolean | `true` | wrap to the opposite edge when leaving the viewport |
+| `wrap` | boolean | `true` | wrap to the opposite edge when leaving the viewport. The start position wraps too: for a drifting layer placed outside the frame on purpose (a source below the edge, an `emit`), set `wrap: false` |
 | `flip` | boolean | `false` | mirror the sprite to face its heading |
 | `alpha` | `[min,max]` 0..1 | `[1,1]` | per-entity opacity range |
 | `blend` | `lighter` \| `screen` \| `multiply` | none (normal paint) | additive glow / gentle additive / darkening. Omit it for normal paint: `"normal"` and `"source-over"` are not values, and the validator refuses them |
