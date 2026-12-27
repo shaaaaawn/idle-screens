@@ -75,8 +75,8 @@ final class AppState {
     /// Failure claiming a pair code. Separate from `pairPushError` so a failed
     /// push doesn't surface as a stale error inside "Add a screen".
     var pairClaimError: String?
-    /// Codes from pairing links being asked about or claimed, so one link
-    /// delivered twice asks once.
+    /// Codes from pairing links being asked about, and those already claimed,
+    /// so one link delivered twice asks once.
     @ObservationIgnored var openPairLinks: Set<String> = []
 
     init() {

@@ -214,13 +214,19 @@ extension AppState {
     @discardableResult
     func openPairLink(_ rawCode: String, prompt: PairLinkPrompt = .alerts) async -> Bool {
         guard let code = PairCodeFormat.normalize(rawCode), PairCodeFormat.isComplete(code) else {
+            pairClaimError = nil
             await prompt.failed(Self.notAPairCode)
             return false
         }
         guard openPairLinks.insert(code).inserted else { return false }
-        defer { openPairLinks.remove(code) }
-        guard await prompt.pair(code) else { return false }
+        guard await prompt.pair(code) else {
+            openPairLinks.remove(code)
+            return false
+        }
+        // A claimed code stays in `openPairLinks`: it works once, so the same
+        // link again has nothing to ask.
         if await claimPairCode(code, confirmKey: prompt.shareKey) { return true }
+        openPairLinks.remove(code)
         // Said here, so it is not left behind as a stale line under the code
         // field in "Add a screen".
         let message = pairClaimError ?? "Try again."
@@ -325,6 +331,11 @@ extension AppState {
         if let confirmKey {
             guard case .send? = await keyPlan(channelId: channelId, for: screen)?.plan,
                   await confirmKey(screen, channelName(channelId)) else { return nil }
+            // The screen may have moved on while the question was up. The key
+            // goes with a push of its channel, and that must not switch it back.
+            if let token = token(forScreen: screen.deviceId),
+               let now = (try? await pairClient.status(pairToken: token))?.channelId,
+               now != channelId { return nil }
         }
         return try? await sealedViewerKey(channelId: channelId, for: screen)
     }

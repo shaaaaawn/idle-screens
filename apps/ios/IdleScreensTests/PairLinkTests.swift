@@ -14,14 +14,19 @@ final class PairLinkTests: XCTestCase {
     private let owner = "isk_0123456789abcdef0123456789abcdef"
     private var deviceId = ""
     private var publicKey = ""
-    /// Pairings live in `UserDefaults.standard`; put them back as found.
+    /// A pairing also writes the shared defaults and the widgets' snapshot;
+    /// put them back as found.
     private var screensBefore: Any?
+    private var castBefore: Any?
+    private var snapshotBefore: Data?
 
     override func setUp() {
         super.setUp()
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
         screensBefore = UserDefaults.standard.object(forKey: AppState.pairedScreensKey)
+        castBefore = UserDefaults.standard.object(forKey: AppState.castScreensKey)
+        snapshotBefore = KeychainHelper.loadLocal(key: RemoteSnapshot.keychainKey)
         UserDefaults.standard.removeObject(forKey: AppState.pairedScreensKey)
         deviceId = UUID().uuidString
         publicKey = Base64URL.encode(Curve25519.KeyAgreement.PrivateKey().publicKey.rawRepresentation)
@@ -32,6 +37,12 @@ final class PairLinkTests: XCTestCase {
         KeychainHelper.delete(key: AppState.screenViewerKeyKey(deviceId: deviceId, channelId: channelId))
         KeychainHelper.delete(key: CredentialStore.tokenKey(for: channelId))
         UserDefaults.standard.set(screensBefore, forKey: AppState.pairedScreensKey)
+        UserDefaults.standard.set(castBefore, forKey: AppState.castScreensKey)
+        if let snapshotBefore {
+            _ = KeychainHelper.saveLocal(key: RemoteSnapshot.keychainKey, data: snapshotBefore)
+        } else {
+            KeychainHelper.delete(key: RemoteSnapshot.keychainKey)
+        }
         defaults.removePersistentDomain(forName: suiteName)
         super.tearDown()
     }
@@ -68,7 +79,7 @@ final class PairLinkTests: XCTestCase {
 
     /// An app holding a key for the private channel the screen is on.
     private func makeApp(role: ChannelRole = .viewer, access: String = "private",
-                         claim: (String, Int)? = nil) -> (AppState, MockTransport) {
+                         claim: (String, Int)? = nil, nowOn: String? = nil) -> (AppState, MockTransport) {
         let transport = MockTransport()
         let claimed = claim ?? (#"{"ok":true,"pairToken":"isp_x","deviceId":"\#(deviceId)","channelId":"\#(channelId)","publicKey":"\#(publicKey)"}"#, 200)
         let minted = MockTransport.mcpEnvelope(resultText: #"{"id":"feedfacecafe","token":"\#(viewer)","role":"viewer"}"#)
@@ -76,6 +87,9 @@ final class PairLinkTests: XCTestCase {
             let path = request.url?.path ?? ""
             if path == "/api/pair/claim" { return (Data(claimed.0.utf8), claimed.1) }
             if path == "/api/pair/push" { return (Data(#"{"ok":true,"delivered":1}"#.utf8), 200) }
+            if path == "/api/pair/status", let nowOn {
+                return (Data(#"{"deviceId":"x","channelId":"\#(nowOn)","lastSeenAt":1}"#.utf8), 200)
+            }
             if path == "/mcp" { return (minted, 200) }
             if path.hasSuffix("/verify") {
                 return (Data(#"{"valid":true,"role":"viewer","access":"\#(access)"}"#.utf8), 200)
@@ -198,6 +212,28 @@ final class PairLinkTests: XCTestCase {
         XCTAssertNil(sent.first?["sealedKey"])
         XCTAssertEqual(answers.shares.count, 1)
         XCTAssertTrue(requests(transport, "/mcp").isEmpty, "no viewer key is made for a screen that was refused one")
+    }
+
+    func testAScreenThatMovedOnIsNotSwitchedBackByTheAnswer() async throws {
+        let (app, transport) = makeApp(role: .owner, nowOn: "another-chan")
+        let answers = Answers()
+        _ = await app.openPairLink("K7M2PW", prompt: answers.prompt(pair: true, share: true))
+        let sent = try await pushes(transport, count: 1)
+        XCTAssertNil(sent.first?["sealedKey"])
+        XCTAssertEqual(answers.shares.count, 1)
+        XCTAssertTrue(requests(transport, "/mcp").isEmpty)
+    }
+
+    func testTheSameLinkAfterPairingAsksNothing() async throws {
+        let (app, transport) = makeApp(access: "public")
+        let answers = Answers()
+        _ = await app.openPairLink("K7M2PW", prompt: answers.prompt(pair: true))
+        let again = await app.openPairLink("K7M2PW", prompt: answers.prompt(pair: true))
+        XCTAssertFalse(again)
+        XCTAssertEqual(answers.codes, ["K7M2PW"])
+        XCTAssertTrue(answers.failures.isEmpty)
+        XCTAssertEqual(requests(transport, "/api/pair/claim").count, 1)
+        _ = try await pushes(transport, count: 1)
     }
 
     // MARK: Pairing started in the app

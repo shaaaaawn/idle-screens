@@ -99,10 +99,10 @@ enum MCPConfirmPrompt {
 
     /// The topmost view controller once it can present. A link that launches
     /// the app arrives before its window is up, and UIKit drops an alert
-    /// presented then or while a sheet is still moving.
+    /// presented then or while a sheet is still moving. Gives up after 30 s.
     @MainActor
     private static func readyPresenter() async -> UIViewController? {
-        for _ in 0..<50 {
+        for _ in 0..<300 {
             if let top = topViewController(), top.viewIfLoaded?.window != nil,
                !top.isBeingPresented, !top.isBeingDismissed, top.presentedViewController == nil {
                 return top
