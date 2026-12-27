@@ -14,7 +14,9 @@ const PORT = Number(process.env.PLAYGROUND_PORT) || 5188;
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
-  fullyParallel: false,
+  // Tests share nothing (each has its own page), and CI's shards can only cut
+  // between files unless this is on: metaquarium.spec.ts alone is a third of the run.
+  fullyParallel: true,
   // 1 retry absorbs the Vite cold-start "504 Outdated Optimize Dep" race: the first
   // attempt warms the optimize cache, the retry runs against a warm server.
   retries: 1,

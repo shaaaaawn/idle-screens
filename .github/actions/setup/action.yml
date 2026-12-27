@@ -1,0 +1,16 @@
+name: Set up the workspace
+description: pnpm, Node, dependencies, and every package built (packages resolve each other through dist/).
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    # Build FIRST: packages typecheck, test and serve against each other's
+    # emitted dist/, so a clean checkout must build before anything else.
+    - run: pnpm build
+      shell: bash
