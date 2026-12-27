@@ -18,6 +18,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
     /// Editorial category (`/api/categories` catalog) and position within it.
     let categoryId: String?
     let categorySort: Int?
+    /// A curator's place for this channel within Featured, lowest first. Nil
+    /// for a channel nobody has placed (`FeaturedOrder`).
+    let featuredRank: Int?
     /// The scene's own name ("Warp Tunnel", "Constellation") — what a viewer
     /// sees on screen, and so what they search for. Distinct from `label`,
     /// which names the channel that happens to be showing it.
@@ -74,7 +77,7 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       classicSaverId: classicSaverId, classicParams: classicParams,
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
-                      detailLoaded: detailLoaded)
+                      featuredRank: featuredRank, detailLoaded: detailLoaded)
     }
 
     /// A row from the public listing, which never carries a private channel
@@ -90,7 +93,7 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                              classicSaverId: classicSaverId, classicParams: classicParams,
                              createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                              lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: "public",
-                             detailLoaded: detailLoaded)
+                             featuredRank: featuredRank, detailLoaded: detailLoaded)
     }
 
     /// This row with its scene half from `detail` (a channel's `/state`).
@@ -103,12 +106,12 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       classicSaverId: detail.classicSaverId, classicParams: detail.classicParams,
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
-                      detailLoaded: true)
+                      featuredRank: featuredRank, detailLoaded: true)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, channelId, label, tags, viewers, sleeping, scene, resolvedSpec
-        case categoryId, categorySort, createdAt, lastEvent, saver
+        case categoryId, categorySort, featuredRank, createdAt, lastEvent, saver
         case protected, remixOf, access
     }
 
@@ -154,7 +157,7 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
          saverLabel: String? = nil,
          lastSteer: Steer? = nil, isProtected: Bool? = nil,
          remixOf: String? = nil, access: String? = nil,
-         detailLoaded: Bool? = nil) {
+         featuredRank: Int? = nil, detailLoaded: Bool? = nil) {
         self.channelId = channelId
         self.label = label
         self.tags = tags
@@ -164,6 +167,7 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         self.rawSpec = rawSpec
         self.categoryId = categoryId
         self.categorySort = categorySort
+        self.featuredRank = featuredRank
         self.classicSaverId = classicSaverId
         self.classicParams = classicParams
         self.createdAt = createdAt
@@ -190,6 +194,7 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         sleeping = try? c.decodeIfPresent(Bool.self, forKey: .sleeping)
         categoryId = try? c.decodeIfPresent(String.self, forKey: .categoryId)
         categorySort = try? c.decodeIfPresent(Int.self, forKey: .categorySort)
+        featuredRank = try? c.decodeIfPresent(Int.self, forKey: .featuredRank)
         saverLabel = try? c.decodeIfPresent(String.self, forKey: .saver)
         createdAt = try? c.decodeIfPresent(Int.self, forKey: .createdAt)
         let lastEvent = (try? c.decodeIfPresent(LastEvent.self, forKey: .lastEvent)) ?? nil

@@ -12,15 +12,18 @@ enum ChannelCatalog {
     let id: String
     let label: String?
     let tags: [String]?
+    /// The curator's place in Featured, 1 first. Nil for an unplaced channel,
+    /// and in a cache written before this field.
+    var featuredRank: Int? = nil
 
     var displayLabel: String { (label?.isEmpty == false ? label! : id) }
     var isFeatured: Bool { tags?.contains("featured") == true }
   }
 
   /// The menu shows a short list, not all 40+ channels: whatever this Mac
-  /// played recently, then featured ones to fill. Everything else is one click
-  /// away behind "All Channels…", which is why the menu list can be short
-  /// without hiding anything.
+  /// played recently, then featured ones in the curator's order. Everything
+  /// else is one click away behind "All Channels…", which is why the menu list
+  /// can be short without hiding anything.
   static func menuList(recent: [String], limit: Int = 8) -> [Entry] {
     menuList(all: cached, recent: recent, limit: limit)
   }
@@ -31,7 +34,12 @@ enum ChannelCatalog {
       guard let entry = all.first(where: { $0.id == id }) else { continue }
       picked.append(entry)
     }
-    for entry in all where entry.isFeatured && !picked.contains(where: { $0.id == entry.id }) {
+    // The rule the phone and Apple TV share (apps/ios FeaturedOrder): placed
+    // channels first, lowest rank leading, the rest in list order.
+    let featured = all.enumerated().filter { $0.element.isFeatured }.sorted {
+      ($0.element.featuredRank ?? .max, $0.offset) < ($1.element.featuredRank ?? .max, $1.offset)
+    }.map(\.element)
+    for entry in featured where !picked.contains(where: { $0.id == entry.id }) {
       picked.append(entry)
     }
     // Still short (nothing played, nothing featured) — fall back to list order.

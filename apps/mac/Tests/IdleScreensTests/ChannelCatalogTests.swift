@@ -6,8 +6,8 @@ import XCTest
 /// whole design: recently played first, featured to fill, never more than the
 /// limit (the rest live behind "All Channels…").
 final class ChannelCatalogTests: XCTestCase {
-  private func entry(_ id: String, featured: Bool = false) -> ChannelCatalog.Entry {
-    ChannelCatalog.Entry(id: id, label: nil, tags: featured ? ["featured"] : [])
+  private func entry(_ id: String, featured: Bool = false, rank: Int? = nil) -> ChannelCatalog.Entry {
+    ChannelCatalog.Entry(id: id, label: nil, tags: featured ? ["featured"] : [], featuredRank: rank)
   }
 
   private var catalog: [ChannelCatalog.Entry] {
@@ -27,6 +27,20 @@ final class ChannelCatalogTests: XCTestCase {
     let list = ChannelCatalog.menuList(all: catalog, recent: [], limit: 3)
     XCTAssertEqual(list.prefix(2).map(\.id), ["lobby", "default"])
     XCTAssertEqual(list.count, 3)
+  }
+
+  func testFeaturedFollowTheCuratorsOrder() {
+    let all = [
+      entry("unplaced-a", featured: true), entry("third", featured: true, rank: 3),
+      entry("not-featured", rank: 1), entry("unplaced-b", featured: true),
+      entry("first", featured: true, rank: 1), entry("second", featured: true, rank: 2),
+    ]
+    let list = ChannelCatalog.menuList(all: all, recent: [], limit: 6)
+    XCTAssertEqual(
+      list.map(\.id), ["first", "second", "third", "unplaced-a", "unplaced-b", "not-featured"])
+    // What this Mac played still leads, and more featured than fit are cut from the end.
+    let short = ChannelCatalog.menuList(all: all, recent: ["third"], limit: 3)
+    XCTAssertEqual(short.map(\.id), ["third", "first", "second"])
   }
 
   func testNoDuplicatesWhenARecentIsAlsoFeatured() {
@@ -75,5 +89,15 @@ final class ChannelCatalogTests: XCTestCase {
     XCTAssertEqual(entries.map(\.isFeatured), [true, true, false])
     let menu = ChannelCatalog.menuList(all: entries, recent: [], limit: 8)
     XCTAssertEqual(menu.map(\.id), ["default", "fishtank", "swan-lake"])
+    XCTAssertEqual(entries.map(\.featuredRank), [nil, nil, nil], "rows without a rank still decode")
+  }
+
+  func testTheRankSurvivesTheCache() throws {
+    let json = #"[{"id":"the-funhouse","label":null,"tags":["featured"],"featuredRank":1},{"id":"b","featuredRank":null}]"#
+    let entries = try JSONDecoder().decode([ChannelCatalog.Entry].self, from: Data(json.utf8))
+    XCTAssertEqual(entries.map(\.featuredRank), [1, nil])
+    let cached = try JSONDecoder().decode(
+      [ChannelCatalog.Entry].self, from: JSONEncoder().encode(entries))
+    XCTAssertEqual(cached, entries)
   }
 }
