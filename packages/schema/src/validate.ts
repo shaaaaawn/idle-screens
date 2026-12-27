@@ -2059,6 +2059,21 @@ function pathNumberProblem(d: string): string | null {
   return null;
 }
 
+/**
+ * The unit-box refusal: how far the path reaches, and the step that always
+ * fixes it (X1520). What else keeps the drawing looking the same depends on the
+ * rest of the sprite, so that recipe lives in FORMAT.md, not in this sentence.
+ */
+function outsideUnitBox(flat: { points: readonly (readonly number[])[]; lines: readonly { points: readonly (readonly number[])[] }[] }): string {
+  let reach = 0;
+  for (const pts of [flat.points, ...flat.lines.map((l) => l.points)]) {
+    for (const [x, y] of pts) reach = Math.max(reach, Math.abs(x!), Math.abs(y!));
+  }
+  const by = Math.ceil(reach * 1000) / 1000;
+  return `must stay inside the -1..1 unit box (curves included) — reaches ${by}: divide its coordinates and arc radii by ${by}, but not an arc's rotation or flags. ` +
+    `That shrinks the drawing: multiply radius by ${by} to keep its size, and if it has a stroke, gradient, origin, span, soft or parts, see "Refitting a drawing" in FORMAT.md`;
+}
+
 function pathGeometryProblem(d: string, rule: PathFillRule, filled: boolean): string | null {
   const key = `${rule}|${filled ? 1 : 0}|${d}`;
   const hit = pathVerdicts.get(key);
@@ -2068,7 +2083,7 @@ function pathGeometryProblem(d: string, rule: PathFillRule, filled: boolean): st
   const problem = pathNumberProblem(d) ?? (flat.error ? `not a usable path: ${flat.error}`
     : flat.points.length > MAX_PATH_POINTS ? `flattens to ${flat.points.length} points; at most ${MAX_PATH_POINTS}`
     // Bounds first: a keyed path may collapse (NO_AREA/NO_LINE are waived), but its stroke must still stay in the box.
-    : !flat.points.every(inBox) || !flat.lines.every((l) => l.points.every(inBox)) ? 'must stay inside the -1..1 unit box (curves included)'
+    : !flat.points.every(inBox) || !flat.lines.every((l) => l.points.every(inBox)) ? outsideUnitBox(flat)
     : filled && flat.points.length < 3 ? NO_AREA
     : !filled && flat.lines.length === 0 ? NO_LINE
     : null);
@@ -2208,7 +2223,10 @@ function validateDraw(d: unknown, path: string, err: (p: string, m: string) => v
 /** `points` for polygon/stroke: 2..24 (or 3..24) unit pairs inside the −1..1 box. */
 function validateShapePoints(points: unknown, path: string, min: number, err: (p: string, m: string) => void): void {
   if (!Array.isArray(points) || points.length < min || points.length > LIMITS.maxShapePoints) {
-    return err(path, `must be ${min}..${LIMITS.maxShapePoints} [x, y] pairs in unit coordinates (-1..1)`);
+    // Only a polygon (3 points or more) has a `path` to move to.
+    const more = min === 3 && Array.isArray(points) && points.length > LIMITS.maxShapePoints
+      ? ` — got ${points.length}; for more points write the outline as \`path\`` : '';
+    return err(path, `must be ${min}..${LIMITS.maxShapePoints} [x, y] pairs in unit coordinates (-1..1)${more}`);
   }
   for (let i = 0; i < points.length; i++) {
     const pt: unknown = points[i]; // by index, so a sparse array's holes are rejected too

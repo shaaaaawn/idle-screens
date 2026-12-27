@@ -372,7 +372,7 @@ on the sprite tier (the `basic` tier rule).
 | `sprite` | SpriteSpec | — | what each entity looks like |
 | `motion` | MotionSpec | — | how entities move |
 | `size` | `[min,max]` > 0 | sprite-dependent | font size for emoji/text; ignored for shaped sprites. On a `text` sprite whose `font` carries a px size it does not set the glyph size (that px size does; the validator warns `no-effect`) — it is left setting only a `bounce` / `rise` layer's edge margin. A **layer** field: it goes next to `count`, never inside `sprite` |
-| `wrap` | boolean | `true` | wrap to the opposite edge when leaving the viewport |
+| `wrap` | boolean | `true` | wrap to the opposite edge when leaving the viewport. The start position wraps too: for a drifting layer whose `position` (`dx`/`dy`) starts it outside the frame on purpose (a source below the edge), set `wrap: false` |
 | `flip` | boolean | `false` | mirror the sprite to face its heading |
 | `alpha` | `[min,max]` 0..1 | `[1,1]` | per-entity opacity range |
 | `blend` | `lighter` \| `screen` \| `multiply` | none (normal paint) | additive glow / gentle additive / darkening. Omit it for normal paint: `"normal"` and `"source-over"` are not values, and the validator refuses them |
@@ -573,6 +573,21 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     at a screen position (a moon beside its glow) is its own layer, not a
     part of a big centred drawing — positions are screen fractions, a
     drawing's interior is not.
+  - **Refitting a drawing.** A path that leaves the unit box is refused, and
+    the error says how far it reaches. To bring it back in and keep it looking
+    the same, take that number (with `parts` or keyed paths, the largest one,
+    for every part and key) and change these together, in the `timeline` keys
+    that set them too:
+    - divide each path's coordinates and arc radii, never an arc's rotation or
+      its two flags;
+    - divide `stroke.width`, `origin`, and a gradient's `from`, `to`, `center`,
+      `focus` and `radius` — but leave a `"units": "part"` gradient alone, it
+      follows the part's own box;
+    - multiply the sprite's `radius`, both ends of the range.
+
+    Two things cannot be kept: an axis that `span` stretches ignores `radius`,
+    so the drawing gets smaller along it, and a `soft` fill fades out over the
+    whole box, so its falloff gets wider.
   - **Budget.** A path flattens to at most 4096 points; a scene's path
     outlines total at most 16384 (flattened points, strokes included, ×
     `count`). Curves cost points; straight segments and gentle curves are
