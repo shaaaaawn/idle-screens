@@ -27,9 +27,9 @@
     "@idle-screens/schema": "workspace:*",
     "@idle-screens/validator": "workspace:*",
     "@preact/signals-core": "^1.15.0",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
-    "@types/three": "^0.187.0"
+    "@types/three": "^0.188.0"
   }
 }
