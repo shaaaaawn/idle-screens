@@ -65,8 +65,8 @@
 	<!--
 	  CA92.1 — app-owned defaults only. NOT 1C8F.1: that code is for defaults
 	  shared through an App Group, and there is no App Group in this project
-	  (IdleScreens.entitlements carries associated-domains and nothing else, and
-	  the Top Shelf extension reads no defaults at all). Re-check this code if an
+	  (the app and its Top Shelf extension share the hidden channels through the
+	  Keychain, and the extension reads no defaults at all). Re-check this code if an
 	  App Group is ever added.
 	-->
 	<key>NSPrivacyAccessedAPITypes</key>

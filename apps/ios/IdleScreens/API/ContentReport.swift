@@ -124,6 +124,22 @@ extension HiddenChannels.Storage {
         )
     }
 
+    /// The same storage, also copying the list to `mirror`: on every change,
+    /// and on load, which catches up a list saved before the copy existed.
+    func mirrored(to mirror: @escaping ([String]) -> Void) -> HiddenChannels.Storage {
+        HiddenChannels.Storage(
+            load: {
+                let ids = load()
+                mirror(ids ?? [])
+                return ids
+            },
+            save: { ids in
+                save(ids)
+                mirror(ids)
+            }
+        )
+    }
+
     /// For tests and previews.
     static var inMemory: HiddenChannels.Storage {
         let box = Locked<[String]>([])

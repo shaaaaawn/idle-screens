@@ -15,7 +15,7 @@ final class ContentProvider: TVTopShelfContentProvider {
 
     override func loadTopShelfContent() async -> (any TVTopShelfContent)? {
         guard let channels = try? await fetchChannels() else { return nil }
-        let entries = TopShelfCatalog.entries(from: channels, baseURL: Self.baseURL)
+        let entries = TopShelfCatalog.entries(from: channels, hidden: HiddenShelf.load(), baseURL: Self.baseURL)
         guard !entries.isEmpty else { return nil }
         let clips = await availableClips(entries)
 

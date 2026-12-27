@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import TVServices
 
 /// Root state for the tvOS viewer: gallery, channel selection, WS lifecycle,
 /// capability tier, and the latest scene data.
@@ -210,7 +211,10 @@ final class TVAppState {
             ws: ChannelWSClient(),
             pair: PairClient(baseURL: baseURL, transport: transport),
             baseURL: baseURL,
-            hidden: HiddenChannels(),
+            // The Top Shelf leaves out what is hidden here.
+            hidden: HiddenChannels(storage: .userDefaults.mirrored { ids in
+                if HiddenShelf.publish(ids) { TVTopShelfContentProvider.topShelfContentDidChange() }
+            }),
             keys: keys
         )
     }

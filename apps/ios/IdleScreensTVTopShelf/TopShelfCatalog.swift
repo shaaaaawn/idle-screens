@@ -39,9 +39,13 @@ enum TopShelfCatalog {
     /// The carousel's own cap, and the server's (`PREVIEW_MAX_CHANNELS`).
     static let maxItems = 8
 
-    /// Featured channels first (by the curator's rank, then as listed), then the most watched; asleep ones never.
-    static func entries(from channels: [Channel], baseURL: URL) -> [Entry] {
-        let awake = channels.filter { $0.sleeping != true && $0.id?.isEmpty == false }
+    /// Featured channels first (by the curator's rank, then as listed), then the most watched; asleep ones never,
+    /// nor the ones this viewer hid (the next in line takes the place).
+    static func entries(from channels: [Channel], hidden: Set<String> = [], baseURL: URL) -> [Entry] {
+        let awake = channels.filter { channel in
+            guard let id = channel.id, !id.isEmpty else { return false }
+            return channel.sleeping != true && !hidden.contains(id)
+        }
         let featured = FeaturedOrder.ranked(awake.filter { $0.tags?.contains("featured") == true }) { $0.featuredRank }
         let rest = awake.filter { $0.tags?.contains("featured") != true }
             .sorted { ($0.viewers ?? 0) > ($1.viewers ?? 0) }

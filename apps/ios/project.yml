@@ -137,6 +137,8 @@ targets:
       - path: IdleScreens/Theme
       - path: IdleScreens/Render
       - path: IdleScreens/Assets.xcassets
+      # The app writes the hidden channels the Top Shelf reads.
+      - path: IdleScreensTVTopShelf/HiddenShelf.swift
     dependencies:
       - target: IdleScreensTVTopShelf
     settings:
@@ -152,6 +154,7 @@ targets:
         DEVELOPMENT_TEAM: Z4P3N45225
         TARGETED_DEVICE_FAMILY: "3"
         ASSETCATALOG_COMPILER_APPICON_NAME: App Icon & Top Shelf Image
+        CODE_SIGN_ENTITLEMENTS: IdleScreensTV/IdleScreensTV.entitlements
       configs:
         Release:
           CODE_SIGN_STYLE: Manual
@@ -182,6 +185,8 @@ targets:
       - IdleScreensTVTopShelf
       # The order within Featured, shared with the apps (no models in it).
       - path: IdleScreens/API/FeaturedOrder.swift
+      # Reads the hidden channels the app shares (HiddenShelf.swift).
+      - path: IdleScreens/API/KeychainHelper.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hermosalabs.idlescreens.topshelf
@@ -194,6 +199,7 @@ targets:
         SWIFT_STRICT_CONCURRENCY: minimal
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: Z4P3N45225
+        CODE_SIGN_ENTITLEMENTS: IdleScreensTVTopShelf/IdleScreensTVTopShelf.entitlements
         # Embedded in IdleScreensTV.app: archive it there, never as its own product.
         SKIP_INSTALL: YES
       configs:

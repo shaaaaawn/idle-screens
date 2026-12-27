@@ -140,6 +140,11 @@ tiers, the web engine's render-once cache.
 The 2D aquarium's unminted-breed icons are rendered from the breed models by
 `packages/saver-metaquarium/breeds/icons/` and ship to both sides.
 
+**The Top Shelf leaves out hidden channels.** The app copies its hidden list
+to a device-only Keychain item (`HiddenShelf`) in the access group both targets
+list, as the iPhone's widgets do. No App Group, so no new identifier or
+profiles.
+
 **The Top Shelf banner is cropped.** tvOS 26 draws the static Top Shelf
 full-bleed behind the app row: the wide banner is scaled to ~1.31× the screen
 width and centred, so only the middle 77% of it is ever seen (an earlier
