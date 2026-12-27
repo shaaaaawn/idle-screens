@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { analyzeFlashes } from '@idle-screens/validator';
-import { flashSamplingForecast, lumaKeyTimes, MAX_TOTAL_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
+import { flashSamplingForecast, lumaKeyTimes, MAX_GEOMETRY_SAMPLES, MAX_TOTAL_SAMPLES, MIN_GEOMETRY_SAMPLES, pathCells, timelineFlashReport, type FlashSamplingForecast } from './flash-timeline';
+import { EXAMPLE_SPECS } from './examples';
 import { sweptBox, transformPoint, type TransformRange } from './paint';
 import { luminanceGrid } from './perceive';
 import { timelineTracks, writtenOutTracks } from './timeline';
@@ -98,8 +99,11 @@ function checked(spec: SaverSpec): ReturnType<typeof timelineFlashReport> {
     expect(f.at).toBeNull();
     expect(f.report.fails).toBe(false);
     expect(f.report.incomplete).toBeUndefined();
-    if (r.fails) expect(drawn).toBeLessThanOrEqual(f.samples);
-    else expect(drawn).toBe(f.samples); // a pass resolves exactly the forecast's frames
+    const most = f.samples + (f.geometrySamples ?? 0);
+    expect(most).toBeLessThanOrEqual(f.budget);
+    expect(drawn).toBeLessThanOrEqual(most);
+    // A pass resolves exactly the paint frames forecast, and some of the geometry ones.
+    if (!r.fails) expect(drawn).toBeGreaterThanOrEqual(f.samples);
   }
   if (f.exhausted) met.exhausted++;
   if (drawn > 0) met.resolved++;
@@ -212,7 +216,7 @@ describe('timelineFlashReport', () => {
       { t: 21000, path: 'dark.opacity', value: 0.86, dur: 280 },
     ], 24000);
     expect(checked(closet)).toEqual({ fails: false, flashesPerSecond: 0, flashingArea: 0, at: null });
-    // Fast keys on a non-paint path are not a flash candidate at all.
+    // Fast keys that move full-frame shapes without uncovering the ground: looked at, and calm.
     const moves = [];
     for (let i = 0; i < 15; i++) moves.push(step(i * 200, 'a.position.x', i % 2 ? 0.4 : 0.6), step(i * 200 + 100, 'b.position.x', i % 2 ? 0.4 : 0.6));
     expect(checked(scene('#000000', [fullFrame('a', '#ffffff'), fullFrame('b', '#ffffff')], moves)).at).toBeNull();
@@ -718,5 +722,145 @@ describe('flashSamplingForecast', () => {
     timelineFlashReport(spec);
     expect(grids.mock.calls.length).toBe(f.samples); // positive control: the mock does count
     expect(f.samples).toBeGreaterThan(0);
+  });
+});
+
+describe('timelineFlashReport: keyed geometry', () => {
+  const HIDDEN = 0.01;
+  const disc = (key: string, color: string, radius: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    key, count: 1, position: { x: 0.5, y: 0.5 }, motion: { type: 'static' }, sprite: { kind: 'circle', radius: [radius, radius], color }, ...extra,
+  });
+  /** Snaps to `hi` and glides back to `lo`, five times a second: two changes per key time. */
+  const saw = (path: string, hi: unknown, lo: unknown, from = 0, n = 10): Array<Record<string, unknown>> =>
+    Array.from({ length: n }, (_, i) => [step(from + i * 200, path, hi), { t: from + i * 200, path, value: lo, dur: 200 }]).flat();
+  /** Eight layers, white and black in turn, each covering the last 100 ms later: no layer blinks fast, the frame does. */
+  const stack = (path: (i: number) => string, every: number, dur = 0): SaverSpec => {
+    const layers = Array.from({ length: 8 }, (_, i) => disc(`d${i}`, i % 2 ? '#000000' : '#ffffff', 1, { opacity: path(i).endsWith('opacity') ? HIDDEN : 1, transform: { scale: path(i).endsWith('scale') ? HIDDEN : 1 } }));
+    const keys = layers.flatMap((_, i) => [
+      { t: i * every, path: path(i), value: 1, dur },
+      { t: i < 7 ? Math.max(i * every + 200, 7 * every + dur) : 8 * every + 200, path: path(i), value: HIDDEN, dur },
+    ]);
+    return scene('#000000', layers, keys, 8 * every + 500);
+  };
+  const strobes: Array<[string, SaverSpec]> = [
+    ['transform.scale', scene('#000000', [disc('a', '#ffffff', 1, { transform: { scale: HIDDEN } })], saw('a.transform.scale', 1, HIDDEN), 2000)],
+    ['sprite.radius', scene('#000000', [disc('a', '#ffffff', 1)], saw('a.sprite.radius', [1, 1], [HIDDEN, HIDDEN]), 2000)],
+    ['transform.x', scene('#000000', [disc('a', '#ffffff', 1, { transform: { x: 2 } })], saw('a.transform.x', 0, 2), 2000)],
+    ['a group\'s scale', { ...scene('#000000', [disc('a', '#ffffff', 1, { group: 'g' })], saw('groups.g.transform.scale', 1, HIDDEN), 2000), groups: { g: { transform: { scale: HIDDEN } } } } as SaverSpec],
+    ['several layers\' scales, stepped', stack((i) => `d${i}.transform.scale`, 100)],
+    ['several layers\' scales, gliding', stack((i) => `d${i}.transform.scale`, 100, 60)],
+    ['scale and opacity between them', stack((i) => `d${i}.${i % 2 ? 'transform.scale' : 'opacity'}`, 100)],
+  ];
+
+  it.each(strobes)('refuses a full-frame strobe made with %s', (_name, spec) => {
+    expect(validateSpec(structuredClone(spec)).valid).toBe(true); // legal path by path
+    const r = checked(spec);
+    expect(r.fails).toBe(true);
+    expect(r.incomplete).toBeUndefined();
+    expect(r.flashesPerSecond).toBeGreaterThan(3);
+    expect(r.flashingArea).toBeGreaterThanOrEqual(0.25);
+    expect(r.at).not.toBeNull();
+    // The same frames, 120 a second, say so too.
+    const frames = Array.from({ length: 360 }, (_, i) => ({ t: (i * 1000) / 120, lum: luminanceGrid(spec, { t: (i * 1000) / 120, cols: 16, rows: 9 }, 200, true).cells }));
+    expect(analyzeFlashes(frames).general.fails).toBe(true);
+  });
+
+  it('counts a key that restates a value its path has not reached yet', () => {
+    // Each cover starts as a glide too slow to see and is cut short by a key with the same value.
+    const keys = Array.from({ length: 5 }, (_, i) => [
+      { t: i * 600, path: 'a.transform.scale', value: 1, dur: 10000 }, step(i * 600 + 200, 'a.transform.scale', 1), { t: i * 600 + 200, path: 'a.transform.scale', value: HIDDEN, dur: 200 },
+      { t: i * 600 + 300, path: 'b.transform.scale', value: 1, dur: 10000 }, step(i * 600 + 500, 'b.transform.scale', 1), { t: i * 600 + 500, path: 'b.transform.scale', value: HIDDEN, dur: 200 },
+      step(i * 600, 'c.transform.scale', 1), { t: i * 600, path: 'c.transform.scale', value: HIDDEN, dur: 200 },
+    ]).flat();
+    const spec = scene('#000000', ['a', 'b', 'c'].map((k) => disc(k, '#ffffff', 1, { transform: { scale: HIDDEN } })), keys, 3000);
+    expect(checked(spec).fails).toBe(true);
+  });
+
+  it.each([[125, 125], [130, 60], [135, 135], [140, 0], [140, 60], [140, 140]])('refuses covers %i ms apart that take %i ms: just past 3 a second', (every, dur) => {
+    const r = checked(stack((i) => `d${i}.transform.scale`, every, dur));
+    expect(r.fails).toBe(true);
+    expect(r.flashesPerSecond).toBe(4);
+  });
+
+  it('passes the same covers 150 ms apart (3 a second)', () => {
+    expect(checked(stack((i) => `d${i}.transform.scale`, 150, 150)).fails).toBe(false);
+  });
+
+  const calm: Array<[string, SaverSpec, number]> = [
+    ['one scale at the floor (2.5 a second)', scene('#000000', [disc('a', '#ffffff', 1, { transform: { scale: 1 } })], Array.from({ length: 10 }, (_, i) => step(i * 200, 'a.transform.scale', i % 2 ? 1 : HIDDEN)), 2000), 0],
+    ['the same strobe over a small part of the frame', scene('#000000', [disc('a', '#ffffff', 0.1, { transform: { scale: HIDDEN } })], saw('a.transform.scale', 1, HIDDEN), 2000), 0],
+    ['the same strobe too dim to flash', scene('#000000', [disc('a', '#151515', 1, { transform: { scale: HIDDEN } })], saw('a.transform.scale', 1, HIDDEN), 2000), MAX_GEOMETRY_SAMPLES],
+    ['the stack at a slower beat', stack((i) => `d${i}.transform.scale`, 200), 0],
+    ['keys that restate their value', scene('#000000', [disc('a', '#ffffff', 1, { transform: { scale: 1 } })], saw('a.transform.scale', 1, 1), 2000), 0],
+  ];
+
+  it.each(calm)('passes %s', (_name, spec, most) => {
+    expect(checked(spec)).toEqual({ fails: false, flashesPerSecond: 0, flashingArea: 0, at: null });
+    expect(grids.mock.calls.length).toBeLessThanOrEqual(most);
+  });
+
+  it('forecasts the frame a burst starts from, when an earlier key stands apart from it', () => {
+    const burst = stack((i) => `d${i}.transform.scale`, 100);
+    const keys = burst.timeline!.keys.map((k) => ({ ...k, t: k.t + 2000, value: k.value === 1 ? 0.5 : HIDDEN }));
+    const dim = burst.layers.map((l) => ({ ...l, sprite: { ...l.sprite, color: '#151515' } }));
+    // Too dim to flash, so every frame of the burst is resolved; checked() holds them to the forecast.
+    const r = checked({ ...burst, layers: dim, timeline: { duration: 6000, keys: [step(0, 'd0.transform.scale', 0.02), ...keys] } } as unknown as SaverSpec);
+    expect(r.fails).toBe(false);
+    expect(grids).toHaveBeenCalled();
+  });
+
+  it('takes a transform rewritten with its fields in another order for no change', () => {
+    const keys = Array.from({ length: 10 }, (_, i) => [0, 100].map((o) => step(i * 200 + o, o ? 'a.transform' : 'b.transform', i % 2 ? { x: 0, scale: 1 } : { scale: 1, x: 0 }))).flat();
+    const spec = scene('#000000', ['a', 'b'].map((k) => disc(k, '#ffffff', 1, { transform: { scale: 1, x: 0 } })), keys, 2000);
+    expect(checked(spec).fails).toBe(false);
+    expect(grids).not.toHaveBeenCalled();
+  });
+
+  // Nine full-width bars rocking out of step for a minute: every second is dense
+  // over the whole frame, far more of them than the pass resolves.
+  const rocking = (extra: { layers?: unknown[]; keys?: unknown[] } = {}): SaverSpec => {
+    const layers = Array.from({ length: 9 }, (_, i) => ({
+      key: `bar${i}`, count: 1, position: { x: 0.5, y: (i + 0.5) / 9 }, motion: { type: 'static' }, transform: { rotate: -3 },
+      sprite: { kind: 'rect', width: [2, 2], height: [0.03, 0.03], color: '#8090a0' },
+    }));
+    const keys = layers.flatMap((_, i) => Array.from({ length: 20 }, (_, k) => ({ t: i * 90 + k * 1000, path: `bar${i}.transform.rotate`, value: k % 2 ? -3 : 3, dur: 900 })));
+    return scene('#101820', [...layers, ...(extra.layers ?? [])], [...keys, ...(extra.keys ?? [])], 22000);
+  };
+
+  it('never refuses motion too busy to follow: it stops at its budget and says so', () => {
+    const r = checked(rocking());
+    expect(r).toEqual({ fails: false, flashesPerSecond: 0, flashingArea: 0, at: null, geometryUnsettled: true });
+    expect(grids.mock.calls.length).toBeLessThanOrEqual(MAX_GEOMETRY_SAMPLES);
+    const f = flashSamplingForecast(rocking());
+    expect(f).toMatchObject({ exhausted: false, samples: 0 });
+    // The heavier the drawing, the fewer frames, down to a floor.
+    const heavy = flashSamplingForecast(rocking({ layers: [disc('crowd', '#8090a0', 0.001, { count: 400 })] }));
+    expect(f.geometrySamples).toBeGreaterThan(heavy.geometrySamples!);
+    expect(heavy.geometrySamples).toBe(MIN_GEOMETRY_SAMPLES);
+  });
+
+  it.each<[string, SaverSpec]>([
+    ['ghosting', { ...rocking(), ghosting: 0.5 } as SaverSpec],
+    ['ghosting keyed on', { ...rocking({ keys: [step(0, 'ghosting', 0.5)] }), ghosting: 0 } as SaverSpec],
+    ['a trail', rocking({ layers: [disc('t', '#8090a0', 0.001, { trail: { length: 4 } })] })],
+    ['a count keyed up', rocking({ layers: [disc('n', '#8090a0', 0.001)], keys: [step(0, 'n.count', 400)] })],
+  ])('gives the fewest frames to a scene made heavy by %s', (_name, spec) => {
+    expect(flashSamplingForecast(spec).geometrySamples).toBe(MIN_GEOMETRY_SAMPLES);
+  });
+
+  it('takes ghosting set to 0 for none', () => {
+    const off = { ...rocking(), ghosting: 0 } as SaverSpec;
+    expect(flashSamplingForecast(off).geometrySamples).toBe(flashSamplingForecast(rocking()).geometrySamples);
+  });
+
+  it('still finds a strobe inside such motion, because the densest second goes first', () => {
+    const r = checked(rocking({ layers: [disc('a', '#ffffff', 1, { transform: { scale: HIDDEN } })], keys: saw('a.transform.scale', 1, HIDDEN, 9000, 6) }));
+    expect(r.fails).toBe(true);
+    expect(r.at).toBeGreaterThan(8000);
+    expect(r.at).toBeLessThan(10500);
+  });
+
+  it('passes every shipped example', () => {
+    for (const spec of EXAMPLE_SPECS) if (spec.timeline) expect(checked(spec).fails, spec.id).toBe(false);
   });
 });

@@ -65,7 +65,7 @@ export function timelineTracks(spec: SaverSpec): Tracks {
 type WrittenOut = Array<[path: string, keys: TimelineKey[]]>;
 const writtenOutCache = new WeakMap<Timeline, { spec: SaverSpec; tracks: WrittenOut }>();
 /** Whether two JSON values are the same, whatever order their fields are written in. */
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
   const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];

@@ -101,9 +101,9 @@ runs before it accepts a scene, and refuses on; none is part of
 `validateSpec` or `compileSaver`, which run on every screen. A spec drawn
 without them carries none of these guarantees.
 
-6. **Timeline flashes** (`timelineFlashReport`, WCAG 2.3.1): paint keys on
-   several paths that combine into more than 3 flashes a second over a
-   quarter of the screen. See Timeline for the method and its sample budget.
+6. **Timeline flashes** (`timelineFlashReport`, WCAG 2.3.1): timeline keys,
+   on paint or on geometry (a scale, a radius, a position), that combine into
+   more than 3 flashes a second over a quarter of the screen. See Timeline for the method and its sample budget.
 7. **Spatial patterns** (`patternHazardReport`, ITU-R BT.1702-3 Annex 1):
    more than five light-dark pairs of regular stripes (parallel, radial,
    curved, or rows of repeated elements such as dots) whose light and dark
@@ -127,8 +127,8 @@ without them carries none of these guarantees.
 **Not checked.** Nothing measures these; an author has to:
 
 - Fast motion of large shapes other than regular stripes. Speeds are capped,
-  but a big, bright shape sweeping across a dark frame is not analysed for
-  flashes (the flash check reads timeline paint keys only).
+  but a layer's own `motion` is not analysed for flashes, and the timeline
+  check counts what keys change, not everything a shape crosses on the way.
 - Stripes finer than about 8 px at 1080p (1/135 of the short side), which
   the pattern raster averages to grey, and stripes coarser than 0.15 of the
   short side, which it does not count as a pattern. Text (`text`,
@@ -1165,7 +1165,15 @@ its drift, orbit and pulse run on (from mount; a sequence segment's `localT`):
   glide covers the cells it sweeps). Past 512 frames to resolve, publishing refuses and
   says the timeline is too dense to verify: put fewer paint keys in that
   second, or align them to shared times. That case is known without
-  resolving a frame (`flashSamplingForecast`). A key on all of `groups` or
+  resolving a frame (`flashSamplingForecast`). **Geometry keys**
+  (`transform.*`, `sprite.radius`, `count`, a drawing's `path`, …; they
+  move or reshape ink rather than recolour it) are judged with
+  the paint keys in a second, smaller pass: a shape that covers the frame and
+  leaves it again flashes like an opacity key does. It looks only at seconds in
+  which a quarter of the cells can each change 7 times, resolves at most
+  256 frames (down to 48 for a scene that is heavy to draw, and never past what the
+  paint keys left of the 512), densest second first, and never refuses a scene for being too busy to
+  follow (the report then carries `geometryUnsettled`). A key on all of `groups` or
   `layers` counts once per key time however many of them it changes, and not at
   all for the ones it only restates.
 - **Path drawings: what a key can address.** Every field of a path
