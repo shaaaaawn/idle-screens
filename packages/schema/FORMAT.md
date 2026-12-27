@@ -573,6 +573,20 @@ for `"nearest"` and `"random"`; a `"chain"` may omit both, except that
     at a screen position (a moon beside its glow) is its own layer, not a
     part of a big centred drawing — positions are screen fractions, a
     drawing's interior is not.
+  - **Refitting a drawing.** A path that leaves the unit box is refused, and
+    the error says how far it reaches. To bring it back in and keep it looking
+    the same, take that number (with `parts`, the largest one, for every part)
+    and change these together:
+    - divide each path's coordinates and arc radii, never an arc's rotation or
+      its two flags;
+    - divide `stroke.width`, `origin`, and a gradient's `from`, `to`, `center`,
+      `focus` and `radius` — but leave a `"units": "part"` gradient alone, it
+      follows the part's own box;
+    - multiply the sprite's `radius`, both ends of the range.
+
+    Two things cannot be kept: an axis that `span` stretches ignores `radius`,
+    so the drawing gets smaller along it, and a `soft` fill fades out over the
+    whole box, so its falloff gets wider.
   - **Budget.** A path flattens to at most 4096 points; a scene's path
     outlines total at most 16384 (flattened points, strokes included, ×
     `count`). Curves cost points; straight segments and gentle curves are

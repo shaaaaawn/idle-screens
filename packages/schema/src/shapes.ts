@@ -612,9 +612,11 @@ const pathCache = { auto: new Map<string, FlattenedPath>(), nonzero: new Map<str
 const pathCacheBytes = { auto: 0, nonzero: 0, evenodd: 0 };
 // Both bounds sit above what one scene holds: a cache smaller than the scene's
 // distinct paths is cleared on every pass, and each frame or sampled key then
-// flattens every path again (X1517: ~7x slower past 256).
+// flattens every path again (X1517: ~7x slower past 256). Every drawn path
+// costs at least two of the scene's points, so half that budget is the most a
+// scene can draw. The bytes are what limit memory; entries alone hold ~4 MB.
 const MAX_PATH_CACHE_BYTES = 6_000_000;
-const MAX_PATH_CACHE_ENTRIES = 4096;
+const MAX_PATH_CACHE_ENTRIES = MAX_SCENE_PATH_POINTS / 2;
 // Parse-time ceilings that keep one path's flattening bounded (the O(n²)
 // simplify and the O(rings²) containment pass in joinRings/bridge). Set well
 // above real drawings: across ~13.5k distinct paths in shipped presets and eval
