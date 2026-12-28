@@ -238,6 +238,16 @@ export interface Timeline {
   keys: TimelineKey[];
 }
 
+/** What one entity stands for — see `LayerSpec.info`. */
+export interface LayerInfo {
+  /** Short name, up to 120 characters. */
+  title: string;
+  /** A sentence or two, up to 400 characters. */
+  detail?: string;
+  /** Where to go for more: `https://…` or a root-relative `/path`. A host decides whether to follow it; nothing here does. */
+  href?: string;
+}
+
 export interface LayerSpec {
   count: number;
   sprite: SpriteSpec;
@@ -305,6 +315,15 @@ export interface LayerSpec {
    * instead of `layers.N.field` indices. Also makes specs self-documenting.
    */
   key?: string;
+  /**
+   * What the layer's entities stand for, for a host that lets a person point at
+   * them (a dashboard, a heads-up display): see `LayerInfo`. One object speaks
+   * for every entity; an array is read in entity order, like `list` strings, and
+   * an entity past its end has none. Data only: it draws nothing, is never part
+   * of the structural signature (so new data does not re-seed the layer), and
+   * a host that does not ask (`hitTest`) never sees it. **Native:** ignored.
+   */
+  info?: LayerInfo | LayerInfo[];
   /**
    * Exact fractional position {x, y} for a single entity (0 = left/top, 1 = right/bottom).
    * Only valid when `count` is 1 — or, with a `list` / `table` layout, as the

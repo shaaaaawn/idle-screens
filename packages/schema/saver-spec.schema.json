@@ -12,6 +12,16 @@
     }
   ],
   "definitions": {
+    "layerInfo": {
+      "type": "object",
+      "required": ["title"],
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "href": { "type": "string", "maxLength": 2000, "pattern": "^(https://[^\\s\\\\]+|/(?![/\\\\])[^\\s\\\\]*)$" }
+      }
+    },
     "pathD": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "An SVG path d string (M L H V C S Q T A Z, absolute or relative) in the -1..1 unit box; flattens to at most 4096 points." },
     "pathFillRule": { "enum": ["auto", "nonzero", "evenodd"], "description": "auto (default): a subpath entirely inside another is a hole, overlaps merge; nonzero / evenodd: SVG's rules." },
     "pathPoint": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number", "minimum": -2, "maximum": 2 } },
@@ -803,6 +813,13 @@
               "maxItems": 2
             }
           ]
+        },
+        "info": {
+          "oneOf": [
+            { "$ref": "#/definitions/layerInfo" },
+            { "type": "array", "maxItems": 400, "items": { "$ref": "#/definitions/layerInfo" } }
+          ],
+          "description": "What the layer's entities stand for, for a host that lets a person point at them. One object for all, or an array in entity order. Draws nothing. Native: ignored."
         },
         "rock": {
           "type": "object",

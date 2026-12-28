@@ -23,9 +23,9 @@ import {
   textStringsDiffer,
   type SteerDelta,
 } from './steer';
-import { transformOrigin } from './paint';
+import { paintMap, paintStretch, transformOrigin } from './paint';
 import { nextKeyAfter, resolveTimelineAt, timelineSampleTimesAfter } from './timeline';
-import type { FieldBackground, IdleSequence, LayerSpec, LayerTransform, PathGradient, SaverSpec, SpriteSpec, TextNumber, WipeTransition } from './types';
+import type { FieldBackground, IdleSequence, LayerInfo, LayerSpec, LayerTransform, PathGradient, SaverSpec, SpriteSpec, TextNumber, WipeTransition } from './types';
 import { LIMITS } from './types';
 import { FIELD_RASTER_SHORT_SIDE, FIELD_RASTER_SHORT_SIDE_LOW, fieldRgbAt, fieldSampleTime } from './field';
 import { createFinishPass, createSceneCanvas, presentWithFinish, type FinishPass } from './finish';
@@ -212,6 +212,29 @@ interface SpecInstanceOptions {
 }
 
 const clamp01 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : v);
+
+/** One pointable entity: its `info`, and where it was in the last painted frame (CSS px of the mount). */
+export interface Hotspot {
+  layer: number;
+  key: string | undefined;
+  entity: number;
+  info: LayerInfo;
+  x: number;
+  y: number;
+  halfWidth: number;
+  halfHeight: number;
+}
+
+/** A compiled scene whose entities can be pointed at — see `LayerSpec.info`. A sequence does not offer this yet. */
+export interface InteractiveSaverInstance extends SaverInstance {
+  hotspots(): Hotspot[];
+  /** The topmost hotspot within `slop` px of (x, y), or null. */
+  hitTest(x: number, y: number, slop?: number): Hotspot | null;
+}
+
+export function hasHotspots(inst: SaverInstance): inst is InteractiveSaverInstance {
+  return typeof (inst as Partial<InteractiveSaverInstance>).hitTest === 'function';
+}
 
 /** A live steer held on a timeline scene — see `SpecInstance.overrides`. */
 interface TimelineOverride {
@@ -2066,6 +2089,44 @@ class SpecInstance implements SaverInstance {
    * accumulated smear at time t is identical on every run — the determinism proof
    * survives statefulness because the "state" is reconstructed from pure history.
    */
+  hotspots(): Hotspot[] {
+    const t = this.sceneNow();
+    const unit = this.effSpec.units === 'px' ? 1 : Math.min(this.w, this.h);
+    const out: Hotspot[] = [];
+    this.layers.forEach((built, li) => {
+      const layer = built.layer;
+      const info = layer.info;
+      if (!info) return;
+      const group = layer.group === undefined ? undefined : this.effSpec.groups?.[layer.group];
+      const lifeA = lifeAlphaAt(layer.life, t) * clamp01(layer.opacity ?? 1) * clamp01(group?.opacity ?? 1);
+      if (lifeA <= 0) return;
+      const parentE = this.parentEntityFor(built);
+      const map = paintMap(this.effSpec, layer, this.w, this.h, unit);
+      const stretch = map ? paintStretch(this.effSpec, layer) : 1;
+      built.entities.forEach((e, ei) => {
+        const own = Array.isArray(info) ? info[ei] : info;
+        if (!own) return;
+        if (layer.life?.stagger && lifeStaggerAt(layer.life, t, ei) <= 0) return;
+        const at = this.entityPos(e, t, parentE);
+        const box = entityExtent(layer.sprite, e, sizeAt(e, t), unit);
+        const centre = { x: at.x + box.dx, y: at.y + box.dy };
+        const p = map ? map(centre) : centre;
+        out.push({ layer: li, key: layer.key, entity: ei, info: own, x: p.x, y: p.y, halfWidth: box.halfX * stretch, halfHeight: box.halfY * stretch });
+      });
+    });
+    return out;
+  }
+
+  hitTest(x: number, y: number, slop = 6): Hotspot | null {
+    const all = this.hotspots();
+    // Painted last is on top, so it wins.
+    for (let i = all.length - 1; i >= 0; i--) {
+      const h = all[i]!;
+      if (Math.abs(x - h.x) <= h.halfWidth + slop && Math.abs(y - h.y) <= h.halfHeight + slop) return h;
+    }
+    return null;
+  }
+
   renderFrame(t: number, _seed: number): void {
     this.stepTransition(t);
     const g = this.transparent ? 0 : (this.effSpec.ghosting ?? 0);
@@ -2217,6 +2278,34 @@ class SpecInstance implements SaverInstance {
     this.finishPass = null;
     if (this.ownsCanvas && typeof HTMLCanvasElement !== 'undefined' && visible instanceof HTMLCanvasElement) visible.remove();
   }
+}
+
+/** Where an entity's mark is, about its position: an axis-aligned box, ignoring its own rotation. */
+function entityExtent(sprite: SpriteSpec, e: Entity, sz: number, unit: number): { dx: number; dy: number; halfX: number; halfY: number } {
+  const half = { dx: 0, dy: 0, halfX: sz / 2, halfY: sz / 2 };
+  const tall = e.size2 !== undefined && e.size > 0 ? e.size2 * (sz / e.size) : undefined;
+  if (sprite.kind === 'rect') return { ...half, halfY: (tall ?? sz) / 2 };
+  if (sprite.kind === 'bar') {
+    const box = barBox(sprite.direction ?? 'right', sz * barFraction(sprite, e.barIndex ?? 0), tall ?? sz * 0.2);
+    return { dx: box.cx, dy: box.cy, halfX: box.halfX, halfY: box.halfY };
+  }
+  if (sprite.kind === 'textBlock') {
+    const fs = sprite.fontSize * unit;
+    const lines = breakTextBlock(textBlockText(sprite), (sprite.maxWidth * unit) / fs, textMetricsClassFor(sprite.font));
+    const width = sprite.maxWidth * unit;
+    const height = lines.length * (sprite.lineHeight ?? 1.4) * fs;
+    // With an anchor `position` names a point of the text; without, the box's top-left.
+    const off = textBlockAnchorOffset(sprite, width, width, height);
+    return { dx: off.dx + width / 2, dy: off.dy + height / 2, halfX: width / 2, halfY: height / 2 };
+  }
+  if (sprite.kind === 'text') {
+    // Real glyph widths are the platform's; a pointer only needs an estimate.
+    const width = Math.max(...sprite.strings.map((x) => x.length)) * sz * 0.55;
+    const dx = sprite.align === 'left' ? width / 2 : sprite.align === 'right' ? -width / 2 : 0;
+    const dy = sprite.baseline === 'top' ? sz / 2 : sprite.baseline === 'bottom' ? -sz / 2 : 0;
+    return { dx, dy, halfX: width / 2, halfY: sz / 2 };
+  }
+  return half;
 }
 
 /**
