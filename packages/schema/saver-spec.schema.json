@@ -751,7 +751,8 @@
                 },
                 "width": {
                   "type": "number",
-                  "exclusiveMinimum": 0
+                  "exclusiveMinimum": 0,
+                  "maximum": 21.6
                 },
                 "color": {
                   "$ref": "#/definitions/hexColor"

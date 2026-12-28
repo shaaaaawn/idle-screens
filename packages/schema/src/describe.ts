@@ -80,7 +80,8 @@ export function describeScene(
       let isolatedNodes: number | null = null;
       if (layer.links) {
         const n = entities.length;
-        const toLayer = layer.links.to === undefined ? undefined : builtLayers.find((b) => b.layer.key === layer.links!.to);
+        const to = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+        const toLayer = to === undefined ? undefined : builtLayers.find((b) => b.layer.key === to);
         const targets = toLayer?.entities.map((e) => positionAt(e, t, w, h));
         const pairs = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h, targets)
           .map(({ i, j }) => [i, j] as const);
@@ -99,7 +100,7 @@ export function describeScene(
           return x;
         };
         // Wires into another layer say nothing about how this layer hangs together.
-        const own = layer.links.to === undefined ? pairs : [];
+        const own = to === undefined ? pairs : [];
         for (const [a, b] of own) {
           const ra = find(a); const rb = find(b);
           if (ra !== rb) parent[ra] = rb;
@@ -109,7 +110,7 @@ export function describeScene(
         // Isolated = nodes with zero edges
         const degree = new Uint16Array(entities.length);
         for (const [a, b] of own) { degree[a]!++; degree[b]!++; }
-        if (layer.links.to !== undefined) for (const [a] of pairs) degree[a]!++;
+        if (to !== undefined) for (const [a] of pairs) degree[a]!++;
         isolatedNodes = degree.filter((d) => d === 0).length;
       }
 

@@ -139,8 +139,8 @@ function buildScene(spec: SaverSpec, opts: PerceiveOptions): BuiltScene {
 }
 
 /** Where the marks `links.to` names are, for `pairs` links that leave their layer. */
-function linkTargets(scene: BuiltScene, key: string | undefined, t: number): Array<{ x: number; y: number }> | undefined {
-  return key === undefined ? undefined : scene.byKey.get(key)?.map((e) => posOf(scene, e, t));
+function linkTargets(scene: BuiltScene, links: { mode?: string; to?: string }, t: number): Array<{ x: number; y: number }> | undefined {
+  return links.mode !== 'pairs' || links.to === undefined ? undefined : scene.byKey.get(links.to)?.map((e) => posOf(scene, e, t));
 }
 
 /** Position with layer-parented-orbit resolution (matches the renderer). */
@@ -1197,7 +1197,7 @@ export function luminanceGrid(
     if (layer.links) {
       const positions = entities.map((e) => posOf(scene, e, tPass));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const targets = linkTargets(scene, layer.links.to, tPass);
+      const targets = linkTargets(scene, layer.links, tPass);
       const ends = targets ?? positions;
       const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, targets);
       const la = Math.min(1, (layer.links.alpha ?? 0.6) * lifeA);
@@ -1205,6 +1205,16 @@ export function luminanceGrid(
       const lrgb = linear ? (layer.links.color ? hexRgb(layer.links.color) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const wgt = Math.min(1, ((layer.links.width ?? defaultWidth) * scale) / cellH) * la * alphaScale;
+      // Flow dashes are light of their own: the wire's path again, at their
+      // colour and width, for the share of its length they cover.
+      const flow = layer.links.flow;
+      const flowW = flow
+        ? Math.min(1, ((flow.width ?? (layer.links.width ?? defaultWidth) * 2) * scale) / cellH)
+          * Math.min(1, (flow.length ?? flow.spacing / 4) / flow.spacing) * (flow.alpha ?? 1) * Math.min(1, lifeA) * alphaScale
+        : 0;
+      const flowColor = flow?.color ?? layer.links.color;
+      const flowLum = flowColor ? hexLuma(flowColor) : 0.7;
+      const flowRgb = linear ? (flowColor ? hexRgb(flowColor) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       for (const edge of edges) {
         const pi = positions[edge.i]!;
         const pj = ends[edge.j]!;
@@ -1229,6 +1239,7 @@ export function luminanceGrid(
           const r = Math.floor(pt.y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
           compose(r * cols + c, lum, wgt * env, layer.blend, lrgb);
+          if (flowW > 0) compose(r * cols + c, flowLum, flowW * env, layer.blend, flowRgb);
         }
       }
     }
@@ -1956,10 +1967,10 @@ function rawDominance(spec: SaverSpec, opts: PerceiveOptions = {}): RawDominance
       }
       lumAcc += spriteLuma(layer, e);
     }
-    if (layer.links && entities.length > 1) {
+    if (layer.links && (entities.length > 1 || layer.links.mode === 'pairs')) {
       const positions = entities.map((e) => posOf(scene, e, t));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, linkTargets(scene, layer.links.to, t));
+      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, linkTargets(scene, layer.links, t));
       const la = (layer.links.alpha ?? 0.6) * lifeA;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const lw = (layer.links.width ?? defaultWidth) * scale;

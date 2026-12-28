@@ -2,6 +2,7 @@
 import { createRng, type SaverInstance } from '@idle-screens/core';
 import { describe, expect, it } from 'vitest';
 import { compileSaver, hasHotspots } from './compile';
+import { luminanceGrid } from './perceive';
 import { linkEdges, linkPoint } from './simulate';
 import type { SaverSpec } from './types';
 import { validateSpec } from './validate';
@@ -99,5 +100,32 @@ describe('links: pairs', () => {
     clear();
     instance.focus(null);
     expect(strokes.filter((s) => !s.dashed).map((s) => s.alpha)).toEqual([1, 1]);
+  });
+
+  it('reads `to` only in pairs mode, so other modes never index another layer', () => {
+    const spec = wired({ mode: 'chain' });
+    const { strokes, instance, clear } = mount(spec);
+    clear();
+    instance.renderFrame!(100, 1);
+    // Two marks in this layer chain to each other; nothing runs to the other one.
+    expect(strokes.filter((s) => !s.dashed)).toHaveLength(1);
+  });
+
+  it('stops the traffic to a mark that is not showing', () => {
+    const spec = wired();
+    spec.layers[1]!.opacity = 0;
+    const { strokes, instance, clear } = mount(spec);
+    clear();
+    instance.renderFrame!(100, 1);
+    expect(strokes.every((s) => s.alpha === 0)).toBe(true);
+  });
+
+  it('counts the dashes as light, where the flash check looks', () => {
+    const bright = (flow?: object) => {
+      const grid = luminanceGrid(wired({ color: '#101010', width: 0.001, flow }), { t: 100, viewport: { width: 320, height: 320 } });
+      return grid.cells.reduce((n, v) => n + v, 0);
+    };
+    expect(bright({ speed: 0.1, spacing: 0.1, length: 0.1, width: 0.02, color: '#ffffff' })).toBeGreaterThan(bright() * 1.05);
+    expect(validateSpec(wired({ flow: { speed: 0, spacing: 0.1, width: 0.5 } })).errors.map((e) => e.path)).toContain('layers[0].links.flow.width');
   });
 });

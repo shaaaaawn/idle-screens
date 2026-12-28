@@ -450,7 +450,7 @@ export function adviseSpec(
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {
         const positions = entities.map((e) => positionAt(e, 0, w, h));
-        const to = layer.links.to;
+        const to = layer.links.mode === 'pairs' ? layer.links.to : undefined;
         const targets = to === undefined ? undefined : allEntities[at.layers.findIndex((l) => l.key === to)]?.map((e) => positionAt(e, 0, w, h));
         const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h, targets);
         const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
@@ -1317,7 +1317,9 @@ function brightestAdditivePlate(
     // in each line's start entity's colour (`compile.ts` `drawLinks`). Like a
     // sprite, a line lights the plate only when it is at least a glyph tall.
     const links = layer.links;
-    if (!links || entities.length < 2) continue;
+    if (!links || (entities.length < 2 && links.mode !== 'pairs')) continue;
+    const linkTo = links.mode === 'pairs' ? links.to : undefined;
+    const targets = linkTo === undefined ? undefined : allEntities[spec.layers.findIndex((l) => l.key === linkTo)]?.map((e) => positionAt(e, 0, w, h));
     const lw = (links.width ?? (unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport)) * unitScale;
     if (lw < box.fs) continue;
     const sprite = layer.sprite;
@@ -1330,12 +1332,13 @@ function brightestAdditivePlate(
     // anything that moves may sweep a line across the box.
     // A static line also keeps its own `falloff` fade (`drawLinks`); a moving
     // one can close to any length, so it is judged unfaded.
-    const still = !moved && entities.every((e) => e.motion === 'static');
+    // A far end in another layer may move on its own, so only a self-contained wire is judged in place.
+    const still = !moved && linkTo === undefined && entities.every((e) => e.motion === 'static');
     let starts: Array<{ e: Entity; fade: number }>;
     if (still) {
       const positions = entities.map((e) => positionAt(e, 0, w, h));
       const maxDistPx = linkMaxDistPx(links, unitScale);
-      const edges = linkEdges(links, positions, maxDistPx, false, w, h);
+      const edges = linkEdges(links, positions, maxDistPx, false, w, h, targets);
       starts = edges
         .filter(({ i, j }) => segmentReachesBox(positions[i]!, positions[j]!, lw / 2, box))
         .map(({ i, dist }) => ({ e: entities[i]!, fade: links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1 }));

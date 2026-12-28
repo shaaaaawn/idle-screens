@@ -1734,12 +1734,15 @@ class SpecInstance implements SaverInstance {
     const positions = built.entities.map((e) => this.entityPos(e, t, parentE));
     const unitScale = this.effSpec.units === 'px' ? 1 : Math.min(this.w, this.h);
     const maxDistPx = linkMaxDistPx(links, unitScale);
-    const other = links.to === undefined ? undefined : this.layers.find((b) => b.layer.key === links.to);
+    // `to` is read only by `pairs`: every other mode's indices are this layer's own.
+    const other = links.mode !== 'pairs' || links.to === undefined ? undefined : this.layers.find((b) => b.layer.key === links.to);
     const otherParent = other ? this.parentEntityFor(other) : null;
     const targets = other?.entities.map((e) => this.entityPos(e, t, otherParent));
     const ends = targets ?? positions;
     const toLayer = other ?? built;
     const edges = linkEdges(links, positions, maxDistPx, links.mode === 'pairs' ? false : wrap, this.w, this.h, targets);
+    const otherGroup = other?.layer.group === undefined ? undefined : this.effSpec.groups?.[other.layer.group];
+    const otherA = other ? lifeAlphaAt(other.layer.life, t) * clamp01(other.layer.opacity ?? 1) * clamp01(otherGroup?.opacity ?? 1) : 1;
     const defaultWidth = unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport;
     const lw = (links.width ?? defaultWidth) * unitScale;
     ctx.lineWidth = lw;
@@ -1759,8 +1762,10 @@ class SpecInstance implements SaverInstance {
       let a = links.alpha ?? alphaAt(ei, t);
       // A staggered layer's lifeA is only its gate; a link lives as long as both its ends.
       if (life?.stagger) a *= Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j));
-      // A wire to another layer is there only while the mark at its far end is.
-      if (other) a *= lifeAlphaAt(other.layer.life, t) * clamp01(other.layer.opacity ?? 1) * (other.layer.life?.stagger ? lifeStaggerAt(other.layer.life, t, j) : 1);
+      // A wire to another layer is there only while the mark at its far end is,
+      // and so is the traffic on it.
+      const far = other ? otherA * (other.layer.life?.stagger ? lifeStaggerAt(other.layer.life, t, j) : 1) : 1;
+      a *= far;
       const focus = Math.min(this.focusFactor(built, i), this.focusFactor(toLayer, j));
       a *= focus;
       if (links.falloff && Number.isFinite(maxDistPx)) a *= Math.max(0, 1 - dist / maxDistPx);
@@ -1790,7 +1795,7 @@ class SpecInstance implements SaverInstance {
         ctx.lineDashOffset = -(((flow.speed * unitScale * t) / 1000) % spacing);
         ctx.lineWidth = flow.width !== undefined ? flow.width * unitScale : lw * 2;
         ctx.strokeStyle = flow.color ?? resolvedColor;
-        ctx.globalAlpha = (flow.alpha ?? 1) * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
+        ctx.globalAlpha = (flow.alpha ?? 1) * far * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.lineWidth = lw;

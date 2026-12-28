@@ -1175,6 +1175,7 @@ function validateFieldBackground(bg: Record<string, unknown>, err: (p: string, m
   }
 }
 
+const MAX_FLOW_WIDTH = 0.02;
 const KNOWN_FLOW = new Set(['speed', 'spacing', 'length', 'width', 'color', 'alpha']);
 const KNOWN_INFO = new Set(['title', 'detail', 'href', 'tags']);
 /** `https://host…` or `/path`: never `javascript:`, `data:`, `//host` or a backslash a browser would read as a slash. */
@@ -1403,7 +1404,12 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
             err(`${path}.links.flow.speed`, `must be at most 2 × spacing (${flow.spacing * 2}) either way, so dashes pass a point no more than twice a second`);
           }
           if (flow.length !== undefined) positiveScalar(flow.length, `${path}.links.flow.length`, err);
-          if (flow.width !== undefined) positiveScalar(flow.width, `${path}.links.flow.width`, err);
+          if (flow.width !== undefined) {
+            positiveScalar(flow.width, `${path}.links.flow.width`, err);
+            // Dashes are traffic, not a wash: kept too thin to flash an area.
+            const max = isObj(spec) && spec.units === 'px' ? MAX_FLOW_WIDTH * LIMITS.referenceViewport : MAX_FLOW_WIDTH;
+            if (isNum(flow.width) && flow.width > max) err(`${path}.links.flow.width`, `must be at most ${max}`);
+          }
           if (flow.color !== undefined) color(flow.color, `${path}.links.flow.color`, err);
           if (flow.alpha !== undefined && (!isNum(flow.alpha) || flow.alpha < 0 || flow.alpha > 1)) err(`${path}.links.flow.alpha`, 'must be 0..1');
         }
