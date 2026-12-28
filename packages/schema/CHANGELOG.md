@@ -1,5 +1,11 @@
 # @idle-screens/schema
 
+## 3.24.0
+
+### Minor Changes
+
+- 007dc0b: Pointable marks: an optional layer `info` (title, detail, href) and `hotspots()` / `hitTest(x, y)` on a compiled scene, for dashboards and heads-up displays. Draws nothing and changes no existing spec.
+
 ## 3.23.0
 
 ### Minor Changes
