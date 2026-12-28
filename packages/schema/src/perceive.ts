@@ -1247,7 +1247,8 @@ export function luminanceGrid(
           const c = Math.floor(pt.x / cellW);
           const r = Math.floor(pt.y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-          compose(r * cols + c, lum, wgt * env * far, layer.blend, lrgb);
+          // Falloff fades a wire as drawn; the older modes keep their unfaded reading.
+          compose(r * cols + c, lum, wgt * env * far * (layer.links.mode === 'pairs' ? faded : 1), layer.blend, lrgb);
           if (flowW > 0) compose(r * cols + c, flowLum, flowW * env * far * faded, layer.blend, flowRgb);
         }
       }
@@ -1983,9 +1984,14 @@ function rawDominance(spec: SaverSpec, opts: PerceiveOptions = {}): RawDominance
       const la = (layer.links.alpha ?? 0.6) * lifeA;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const lw = (layer.links.width ?? defaultWidth) * scale;
+      const toKey = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+      const other = toKey === undefined ? undefined : spec.layers.find((l) => l.key === toKey);
+      const otherA = !other ? 1 : lifeAlphaAt(other.life, t) * (other.opacity === undefined && other.group === undefined ? 1 : paintOpacity(spec, other));
       for (const edge of edges) {
-        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, t, edge.i), lifeStaggerAt(layer.life, t, edge.j)) : 1;
-        area += edge.dist * lw * la * LINE_SALIENCE * env;
+        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, t, edge.i), other ? 1 : lifeStaggerAt(layer.life, t, edge.j)) : 1;
+        const farMark = other ? scene.byKey.get(toKey!)?.[edge.j] : undefined;
+        const far = !other ? 1 : farMark && alphaAt(farMark, t) > 0 ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, t, edge.j) : 1) : 0;
+        area += edge.dist * lw * la * LINE_SALIENCE * env * far;
       }
     }
     const meanLuma = entities.length ? lumAcc / entities.length : 0;
