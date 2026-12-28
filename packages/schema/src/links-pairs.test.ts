@@ -142,6 +142,10 @@ describe('links: pairs', () => {
     };
     const path = (field: string) => expect.arrayContaining([expect.stringContaining(field)]);
     expect(errorsFor((links, layer) => { links.to = layer.key; })).toEqual(path('links.to'));
+    const twice = structuredClone(wired()) as unknown as { layers: Array<Record<string, unknown>> };
+    const to = twice.layers.map((l) => (l.links as { to?: string } | undefined)?.to).find(Boolean);
+    twice.layers.push(structuredClone(twice.layers.find((l) => l.key === to)!));
+    expect(validateSpec(twice).errors.map((e) => e.path)).toEqual(path('links.to'));
     expect(errorsFor((links) => { links.pairs = new Array(2); })).toEqual(path('links.pairs'));
     expect(errorsFor((_, layer) => { layer.transform = { rotate: 10 }; })).toEqual(path('links.to'));
   });

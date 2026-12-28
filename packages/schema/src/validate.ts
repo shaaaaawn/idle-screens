@@ -1382,6 +1382,7 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
           const layers = isObj(spec) && Array.isArray(spec.layers) ? spec.layers : [];
           const target = layers.find((l) => isObj(l) && l.key === (layer.links as Record<string, unknown>).to) as Record<string, unknown> | undefined;
           if (!isStr(layer.links.to) || !target) err(`${path}.links.to`, `no layer with key '${String(layer.links.to)}'`);
+          else if (layers.filter((l) => isObj(l) && l.key === (layer.links as Record<string, unknown>).to).length > 1) err(`${path}.links.to`, `more than one layer has the key '${layer.links.to}'`);
           else if (layer.links.to === layer.key) err(`${path}.links.to`, "names its own layer — leave 'to' out for wires within a layer");
           else if (target.transform !== undefined || target.group !== undefined || layer.transform !== undefined || layer.group !== undefined) {
             err(`${path}.links.to`, "a link between layers can't follow a transform or group — place both layers without one");

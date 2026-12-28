@@ -1987,11 +1987,14 @@ function rawDominance(spec: SaverSpec, opts: PerceiveOptions = {}): RawDominance
       const toKey = layer.links.mode === 'pairs' ? layer.links.to : undefined;
       const other = toKey === undefined ? undefined : spec.layers.find((l) => l.key === toKey);
       const otherA = !other ? 1 : lifeAlphaAt(other.life, t) * (other.opacity === undefined && other.group === undefined ? 1 : paintOpacity(spec, other));
+      const maxDistPx = linkMaxDistPx(layer.links, scale);
+      const falls = layer.links.mode === 'pairs' && layer.links.falloff && Number.isFinite(maxDistPx);
       for (const edge of edges) {
+        const faded = falls ? Math.max(0, 1 - edge.dist / maxDistPx) : 1;
         const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, t, edge.i), other ? 1 : lifeStaggerAt(layer.life, t, edge.j)) : 1;
         const farMark = other ? scene.byKey.get(toKey!)?.[edge.j] : undefined;
         const far = !other ? 1 : farMark && alphaAt(farMark, t) > 0 ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, t, edge.j) : 1) : 0;
-        area += edge.dist * lw * la * LINE_SALIENCE * env * far;
+        area += edge.dist * lw * la * LINE_SALIENCE * env * far * faded;
       }
     }
     const meanLuma = entities.length ? lumAcc / entities.length : 0;
