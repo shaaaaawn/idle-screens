@@ -100,10 +100,10 @@ jobs:
       # One machine's failure must not hide what the others would have said.
       fail-fast: false
       matrix:
-        # The fish tank has a machine to itself: a third of the run, and MQ3
-        # (18 WebGL mounts in one page) is ~90 s alone, so nothing beats that.
-        # Everything else is split evenly over three. --grep reads the file name
-        # too, and the two patterns are complements, so a new spec always runs.
+        # The fish tank has a machine to itself: it is WebGL on a CPU, slow
+        # enough to hold up whatever shares with it. Everything else is split
+        # evenly over three. --grep reads the file name too, and the two patterns
+        # are complements, so a new spec always runs.
         include:
           - { name: fish tank, args: --grep metaquarium.spec.ts }
           - { name: 1/3, args: --grep-invert metaquarium.spec.ts --shard=1/3 }

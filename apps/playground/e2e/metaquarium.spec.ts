@@ -95,40 +95,50 @@ test('MQ2: school variant spawns at least 6 fish', async ({ page }) => {
 
 /**
  * Workbench-churn stability: browsers cap live WebGL contexts (~16) and kill
- * the oldest past the cap. Every mount creates a context, so 18 mount/dispose
- * cycles crash unless dispose() force-releases via forceContextLoss().
+ * the oldest past the cap, so a mount that leaves one alive breaks the page
+ * after enough mounts. Rather than mount past the cap, record every context the
+ * page makes and check that a mount's own are lost once it is disposed. Two
+ * mounts, to cover a remount.
  */
-test('MQ3: 18 mount/dispose cycles never exhaust the GL context pool', async ({ page }) => {
-  // fishLighting defaults to 'lit' (studio.ts), so every one of the 18 mounts
-  // now also builds a fresh PMREMGenerator environment — real per-mount GPU
-  // work that cannot be cached across cycles (each cycle gets its own
-  // WebGLRenderer/context, which is the whole point of this test). Measured
-  // ~60-70s for the loop alone on an idle runner; under a loaded CI runner
-  // running other WebGL-heavy specs concurrently that leaves too little
-  // margin against the old 90s budget.
-  test.setTimeout(150_000);
+test('MQ3: a disposed tank leaves no live GL context behind', async ({ page }) => {
+  // Three tanks on a CPU renderer: ~10 s on CI, and the polls alone may take longer.
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const made = new Set<WebGLRenderingContext>();
+    (window as unknown as { __gl: typeof made }).__gl = made;
+    for (const C of [HTMLCanvasElement, OffscreenCanvas]) {
+      const proto = C.prototype as unknown as { getContext(...a: unknown[]): unknown };
+      const getContext = proto.getContext;
+      proto.getContext = function (this: unknown, ...a: unknown[]) {
+        const ctx = getContext.apply(this, a);
+        if (ctx && String(a[0]).startsWith('webgl')) made.add(ctx as WebGLRenderingContext);
+        return ctx;
+      };
+    }
+  });
+  const liveContexts = () =>
+    page.evaluate(() => {
+      const made = [...(window as unknown as { __gl: Set<WebGLRenderingContext> }).__gl];
+      return made.filter((gl) => !gl.isContextLost()).length;
+    });
   const pageErrors: string[] = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
-  const contextErrors: string[] = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error' && /context/i.test(m.text())) contextErrors.push(m.text());
-  });
 
   await page.goto('/?saver=metaquarium');
   await page.waitForFunction(() => !!window.__idleScreens);
-  for (let i = 0; i < 18; i++) {
+  // The playground's own inline stage shows the selected saver, so one tank is
+  // up the whole time. Everything beyond it must be gone after each wake.
+  await expect.poll(liveContexts, { timeout: 15_000 }).toBe(1);
+  for (let i = 0; i < 2; i++) {
     await page.evaluate(() => window.__idleScreens!.sleep());
     await expect
-      .poll(async () => (await surfaceDataset(page)).backend, { timeout: 15_000 })
-      .not.toBe('');
+      .poll(async () => (await surfaceDataset(page)).fish, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(1);
+    // The recorder saw this mount's context, so "only one" below means something.
+    expect(await liveContexts()).toBe(2);
     await page.evaluate(() => window.__idleScreens!.wake());
-    await page.waitForTimeout(100);
+    await expect.poll(liveContexts).toBe(1);
   }
-  await page.evaluate(() => window.__idleScreens!.sleep());
-  await expect
-    .poll(async () => (await surfaceDataset(page)).fish, { timeout: 15_000 })
-    .toBeGreaterThanOrEqual(1);
-  expect(contextErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
 
