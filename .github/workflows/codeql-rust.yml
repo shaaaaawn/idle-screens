@@ -1,0 +1,43 @@
+name: CodeQL (Rust)
+
+# Split from codeql.yml because it is the slowest scan and the Linux app is the
+# only Rust here: it runs when that app changes, and weekly for new queries.
+# New Rust code outside apps/linux needs its path added below.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/linux/**'
+      - '.github/workflows/codeql-rust.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'apps/linux/**'
+      - '.github/workflows/codeql-rust.yml'
+  schedule:
+    - cron: '43 9 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-rust-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (rust)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: rust
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:rust

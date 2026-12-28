@@ -8,7 +8,7 @@ on:
     branches: [main]
     # No `paths-ignore` here on purpose: a workflow that never starts leaves a
     # required `build` check pending forever. The `changes` job below decides
-    # instead: `build` always runs, and counts the jobs it skipped as passing.
+    # instead: `build` still runs, and counts the jobs it skipped as passing.
   workflow_call:
     inputs:
       skip_e2e:
