@@ -2099,8 +2099,20 @@ class SpecInstance implements SaverInstance {
         if (layer.life?.stagger && lifeStaggerAt(layer.life, t, ei) <= 0) return;
         // Between its `emit` events, or with no alpha at all, there's nothing to point at.
         if (alphaAt(e, t) <= 0) return;
+        if (layer.sprite.kind === 'textBlock' && (layer.sprite.opacity ?? 1) <= 0) return;
         const at = this.entityPos(e, t, parentE);
-        const ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale());
+        let ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale());
+        if (layer.sprite.kind === 'streak') {
+          // A streak trails behind its position, along the way it's heading.
+          const along = (headingAt(e, t, this.w, this.h) ?? 0) + rotationAt(e, t);
+          const dx = (-Math.cos(along) * sizeAt(e, t)) / 2;
+          const dy = (-Math.sin(along) * sizeAt(e, t)) / 2;
+          ext = { dx, dy, halfX: Math.abs(dx), halfY: Math.abs(dy) };
+        } else if (layer.sprite.kind === 'polygon' && isPathPolygon(layer.sprite)) {
+          // A drawing's unit box, as `span` stretches it and `origin` shifts it.
+          const fr = pathFrame(layer.sprite, sizeAt(e, t) / 2, this.w, this.h);
+          ext = { dx: -fr.ox * fr.sx, dy: -fr.oy * fr.sy, halfX: fr.sx, halfY: fr.sy };
+        }
         const cx = at.x + ext.dx;
         const cy = at.y + ext.dy;
         let box = { x0: cx - ext.halfX, y0: cy - ext.halfY, x1: cx + ext.halfX, y1: cy + ext.halfY };

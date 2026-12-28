@@ -73,6 +73,13 @@ describe('layer info', () => {
     expect(h!.halfWidth).toBeCloseTo(55);
   });
 
+  it('covers a streak behind its head, and a drawing as wide as it spans', () => {
+    const streak = dot({ info: { title: 's' }, sprite: { kind: 'streak', length: [0.2, 0.2], color: '#ffffff' } });
+    expect(mount(scene(streak)).hitTest(420, 250, 0)?.info.title).toBe('s');
+    const wide = dot({ info: { title: 'w' }, sprite: { kind: 'polygon', radius: [0.05, 0.05], color: '#ffffff', path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z', span: 'width' } });
+    expect(mount(scene(wide)).hotspots()[0]!.halfWidth).toBeCloseTo(500);
+  });
+
   it('keeps info out of colour glides and morph visibility', () => {
     const a = scene(dot({ info: { title: '#517' } }));
     const b = scene(dot({ info: { title: '#517' }, opacity: 0.5 }));
