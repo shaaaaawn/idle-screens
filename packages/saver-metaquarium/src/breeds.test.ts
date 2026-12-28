@@ -190,13 +190,16 @@ describe('bundled breeds (breeds/README.md)', () => {
           for (const v of c) verts.set(v.map((x) => x.toFixed(3)).join(','), v);
         }
       }
+      // Every edge against every vertex, millions of pairs: plain numbers, no array per pair.
+      const pts = Float64Array.from([...verts.values()].flat());
       let n = 0;
       for (const c of tris) for (let e = 0; e < 3; e++) {
-        const a = c[e]!, b = c[(e + 1) % 3]!, ab = a.map((x, i) => b[i]! - x), L2 = ab.reduce((s, x) => s + x * x, 0);
-        for (const v of verts.values()) {
-          const av = v.map((x, i) => x - a[i]!), u = av.reduce((s, x, i) => s + x * ab[i]!, 0) / L2;
+        const [ax, ay, az] = c[e]! as [number, number, number], [bx, by, bz] = c[(e + 1) % 3]! as [number, number, number];
+        const dx = bx - ax, dy = by - ay, dz = bz - az, L2 = dx * dx + dy * dy + dz * dz;
+        for (let k = 0; k < pts.length; k += 3) {
+          const x = pts[k]! - ax, y = pts[k + 1]! - ay, z = pts[k + 2]! - az, u = (x * dx + y * dy + z * dz) / L2;
           if (u <= 1e-4 || u >= 1 - 1e-4) continue;
-          if (av.reduce((s, x, i) => s + (x - u * ab[i]!) ** 2, 0) < 1e-6) n++;
+          if ((x - u * dx) ** 2 + (y - u * dy) ** 2 + (z - u * dz) ** 2 < 1e-6) n++;
         }
       }
       return n;

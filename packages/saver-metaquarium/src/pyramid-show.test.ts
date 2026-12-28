@@ -3,20 +3,21 @@ import { Color } from 'three';
 import { PYRAMID_MATERIALS } from './pyramid-mix';
 import { describe, expect, it } from 'vitest';
 import {
-  BEAT_LIFT, lampColor, lampLevel, lampLightIn, MAX_BPM, pyramidGlowLevel, soloState, parsePyramidShow, PYRAMID_SHOWS, SHOW_FADE, SHOW_GLSL, SHOW_HOLD, showLamp, showState, showTime, smallShow,
+  BEAT_LIFT, lampColor, lampLevel, lampLightIn, MAX_BPM, pyramidGlowLevel, parsePyramidShow, PYRAMID_SHOWS, SHOW_FADE, SHOW_GLSL, SHOW_HOLD, showLamp, showState, showTime, smallShow,
   type ShowPlan,
 } from './pyramid-show';
 
-/** Lamps on a pyramid of `top` layers: every face, every height, the edges and the middles. */
+/** Lamps on a pyramid of `top` layers: every face, every height, the edges and the middles, each once. */
 function lampsOf(top: number): Array<[number, number, number]> {
-  const out: Array<[number, number, number]> = [];
+  const out = new Map<string, [number, number, number]>();
   for (let y = 0; y <= top; y++) {
     const w = top - y;
     for (const along of [0, Math.floor(w / 2), w]) {
-      out.push([w, y, along], [-w, y, -along], [along, y, w], [-along, y, -w]);
+      // `+ 0` so a -0 is the same lamp as a 0.
+      for (const [x, z] of [[w, along], [-w, -along], [along, w], [-along, -w]] as const) out.set(`${x + 0},${y},${z + 0}`, [x + 0, y, z + 0]);
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 /** A stone's palette, linear, as the shader has it (three's Color takes the hex as sRGB). */
@@ -34,10 +35,9 @@ const toSrgb8 = (c: number): number => 255 * (c <= 0.0031308 ? 12.92 * c : 1.055
 function displayedFlashes(plan: ShowPlan, bpm: number, top: number, seconds: number, stone: 'led' | 'neon'): ReturnType<typeof analyzeFlashes> {
   const lamps = lampsOf(top), samples: FlashSample[] = [], pal = paletteOf(stone), led = stone === 'led' ? 1 : 2;
   for (let t = 0; t < seconds; t += 1 / 30) {
-    const lum: number[] = [], red: number[] = [];
+    const lum: number[] = [], red: number[] = [], st = showState(plan, t);
     for (const [x, y, z] of lamps) {
-      const st = plan.mode === 'solo' ? soloState(0.61, t) : showState(plan, t);
-      const [level, hueA, hueB, mix] = lampLightIn(plan.mode === 'solo' ? { a: -1, b: -1, mix: 0 } : st, bpm, 0.37, 0.61, x, y, z, top, t);
+      const [level, hueA, hueB, mix] = lampLightIn(st, bpm, 0.37, 0.61, x, y, z, top, t);
       const [r, g, b] = lampColor(level, hueA, led, pal, 1, hueB, mix).map(toSrgb8) as [number, number, number];
       lum.push(relativeLuminance(r, g, b)); red.push(redness(r, g, b));
     }
