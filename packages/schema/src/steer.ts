@@ -302,7 +302,8 @@ export function lerpValue(from: unknown, to: unknown, k: number, specRoot = fals
       for (const kName of Object.keys(b as Record<string, unknown>)) {
         const av = (a as Record<string, unknown>)[kName];
         const bv = (b as Record<string, unknown>)[kName];
-        out[kName] = root && kName === 'timeline' ? (kk > 0 ? bv : av) : kName === 'transform' ? walk(...alignTransform(av, bv), kName) : walk(av, bv, kName);
+        // A layer's `info` is words, not paint: it steps whole, so a title like '#517' is never read as a colour.
+        out[kName] = (root && kName === 'timeline') || (kName === 'info' && 'sprite' in (b as object)) ? (kk > 0 ? bv : av) : kName === 'transform' ? walk(...alignTransform(av, bv), kName) : walk(av, bv, kName);
       }
       // A polygon may go without a `color` when nothing paints it, and a part
       // without one inherits the sprite's. The target's own paint only steps
@@ -432,6 +433,8 @@ export function morphNothingMorphable(a: SaverSpec, b: SaverSpec, opts: { textCr
     if (x && y && typeof x === 'object' && typeof y === 'object' && !Array.isArray(x) && !Array.isArray(y)) {
       const keys = new Set([...Object.keys(x as Record<string, unknown>), ...Object.keys(y as Record<string, unknown>)]);
       for (const k of keys) {
+        // A layer's `info` draws nothing, so it can't make a morph visible.
+        if (k === 'info' && 'sprite' in x) continue;
         walk((x as Record<string, unknown>)[k], (y as Record<string, unknown>)[k], k);
       }
       return;

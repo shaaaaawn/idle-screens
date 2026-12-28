@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { createRng, type SaverInstance } from '@idle-screens/core';
 import { compileSaver, hasHotspots } from './compile';
-import { structuralSignature } from './steer';
+import { lerpSpec, morphNothingMorphable, structuralSignature } from './steer';
 import type { SaverSpec } from './types';
 import { validateSpec } from './validate';
 
@@ -50,6 +50,34 @@ describe('layer info', () => {
 
   it('is not structural, so new data does not re-seed the layer', () => {
     expect(structuralSignature(scene(dot({ info: { title: 'a' } })))).toBe(structuralSignature(scene(dot({ info: { title: 'b' } }))));
+  });
+
+  it('leaves out what is not on screen', () => {
+    const between = dot({ info: { title: 'between pings' }, emit: { every: 10000, life: 500, jitter: 0 }, count: 2 });
+    delete (between as Record<string, unknown>).position;
+    expect(mount(scene(between)).hotspots().length).toBeLessThan(2);
+    expect(mount(scene(dot({ info: { title: 'clear' }, alpha: [0, 0] }))).hotspots()).toEqual([]);
+  });
+
+  it('turns the box with the layer', () => {
+    const bar = dot({ info: { title: 'wide' }, sprite: { kind: 'rect', width: [0.2, 0.2], aspect: [0.25, 0.25], color: '#ffffff' }, transform: { rotate: 90, origin: 'anchor' } });
+    const [h] = mount(scene(bar)).hotspots();
+    expect(h!.halfHeight).toBeGreaterThan(h!.halfWidth * 3);
+  });
+
+  it('sizes text by the px in its font and the string showing', () => {
+    const text = dot({ info: { title: 't' }, sprite: { kind: 'text', strings: ['abcd'], font: '108px monospace' } });
+    const [h] = mount(scene(text)).hotspots();
+    // 108px at 1080 is 50px on a 500px-tall screen.
+    expect(h!.halfHeight).toBeCloseTo(25);
+    expect(h!.halfWidth).toBeCloseTo(55);
+  });
+
+  it('keeps info out of colour glides and morph visibility', () => {
+    const a = scene(dot({ info: { title: '#517' } }));
+    const b = scene(dot({ info: { title: '#517' }, opacity: 0.5 }));
+    expect(lerpSpec(a, b, 0.5).layers[0]!.info).toEqual({ title: '#517' });
+    expect(morphNothingMorphable(a, scene(dot({ info: { title: 'other' } })))).toBe(morphNothingMorphable(a, a));
   });
 
   it('refuses a link that could run script or leave the site by stealth', () => {

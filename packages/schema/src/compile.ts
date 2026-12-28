@@ -23,7 +23,7 @@ import {
   textStringsDiffer,
   type SteerDelta,
 } from './steer';
-import { paintMap, paintStretch, transformOrigin } from './paint';
+import { mapBox, paintMap, transformOrigin } from './paint';
 import { nextKeyAfter, resolveTimelineAt, timelineSampleTimesAfter } from './timeline';
 import type { FieldBackground, IdleSequence, LayerInfo, LayerSpec, LayerTransform, PathGradient, SaverSpec, SpriteSpec, TextNumber, WipeTransition } from './types';
 import { LIMITS } from './types';
@@ -2080,15 +2080,6 @@ class SpecInstance implements SaverInstance {
     return this.effSpec;
   }
 
-  /**
-   * Deterministic, frame-addressable render (shared by the rAF loop).
-   *
-   * With `ghosting` set, contiguous frames composite over the previous frame with a
-   * refresh-rate-normalized fade. A non-contiguous seek (pause render, e2e frame
-   * addressing) replays a bounded fixed-step warm-up from a full clear, so the
-   * accumulated smear at time t is identical on every run — the determinism proof
-   * survives statefulness because the "state" is reconstructed from pure history.
-   */
   hotspots(): Hotspot[] {
     const t = this.sceneNow();
     const unit = this.effSpec.units === 'px' ? 1 : Math.min(this.w, this.h);
@@ -2102,16 +2093,20 @@ class SpecInstance implements SaverInstance {
       if (lifeA <= 0) return;
       const parentE = this.parentEntityFor(built);
       const map = paintMap(this.effSpec, layer, this.w, this.h, unit);
-      const stretch = map ? paintStretch(this.effSpec, layer) : 1;
       built.entities.forEach((e, ei) => {
         const own = Array.isArray(info) ? info[ei] : info;
         if (!own) return;
         if (layer.life?.stagger && lifeStaggerAt(layer.life, t, ei) <= 0) return;
+        // Between its `emit` events, or with no alpha at all, there's nothing to point at.
+        if (alphaAt(e, t) <= 0) return;
         const at = this.entityPos(e, t, parentE);
-        const box = entityExtent(layer.sprite, e, sizeAt(e, t), unit);
-        const centre = { x: at.x + box.dx, y: at.y + box.dy };
-        const p = map ? map(centre) : centre;
-        out.push({ layer: li, key: layer.key, entity: ei, info: own, x: p.x, y: p.y, halfWidth: box.halfX * stretch, halfHeight: box.halfY * stretch });
+        const ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale());
+        const cx = at.x + ext.dx;
+        const cy = at.y + ext.dy;
+        let box = { x0: cx - ext.halfX, y0: cy - ext.halfY, x1: cx + ext.halfX, y1: cy + ext.halfY };
+        // All four corners, so a turned or one-axis-stretched layer keeps the shape it paints.
+        if (map) box = mapBox(map, box);
+        out.push({ layer: li, key: layer.key, entity: ei, info: own, x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, halfWidth: (box.x1 - box.x0) / 2, halfHeight: (box.y1 - box.y0) / 2 });
       });
     });
     return out;
@@ -2127,6 +2122,15 @@ class SpecInstance implements SaverInstance {
     return null;
   }
 
+  /**
+   * Deterministic, frame-addressable render (shared by the rAF loop).
+   *
+   * With `ghosting` set, contiguous frames composite over the previous frame with a
+   * refresh-rate-normalized fade. A non-contiguous seek (pause render, e2e frame
+   * addressing) replays a bounded fixed-step warm-up from a full clear, so the
+   * accumulated smear at time t is identical on every run — the determinism proof
+   * survives statefulness because the "state" is reconstructed from pure history.
+   */
   renderFrame(t: number, _seed: number): void {
     this.stepTransition(t);
     const g = this.transparent ? 0 : (this.effSpec.ghosting ?? 0);
@@ -2281,7 +2285,7 @@ class SpecInstance implements SaverInstance {
 }
 
 /** Where an entity's mark is, about its position: an axis-aligned box, ignoring its own rotation. */
-function entityExtent(sprite: SpriteSpec, e: Entity, sz: number, unit: number): { dx: number; dy: number; halfX: number; halfY: number } {
+function entityExtent(sprite: SpriteSpec, e: Entity, t: number, sz: number, unit: number, fontScale: number): { dx: number; dy: number; halfX: number; halfY: number } {
   const half = { dx: 0, dy: 0, halfX: sz / 2, halfY: sz / 2 };
   const tall = e.size2 !== undefined && e.size > 0 ? e.size2 * (sz / e.size) : undefined;
   if (sprite.kind === 'rect') return { ...half, halfY: (tall ?? sz) / 2 };
@@ -2300,10 +2304,15 @@ function entityExtent(sprite: SpriteSpec, e: Entity, sz: number, unit: number): 
   }
   if (sprite.kind === 'text') {
     // Real glyph widths are the platform's; a pointer only needs an estimate.
-    const width = Math.max(...sprite.strings.map((x) => x.length)) * sz * 0.55;
+    // As the painter reads it: the string showing now, at a px `font`'s own size if it names one, squeezed to `maxWidth`.
+    const px = sprite.font ? FONT_PX_RE.exec(sprite.font)?.[1] : undefined;
+    const size = px === undefined ? sz : Number(px) * fontScale;
+    const shown = sprite.strings[spriteIndexAt(e, t, sprite.strings.length)] ?? sprite.strings[0]!;
+    const natural = shown.length * size * 0.55;
+    const width = sprite.maxWidth ? Math.min(natural, sprite.maxWidth * unit) : natural;
     const dx = sprite.align === 'left' ? width / 2 : sprite.align === 'right' ? -width / 2 : 0;
-    const dy = sprite.baseline === 'top' ? sz / 2 : sprite.baseline === 'bottom' ? -sz / 2 : 0;
-    return { dx, dy, halfX: width / 2, halfY: sz / 2 };
+    const dy = sprite.baseline === 'top' ? size / 2 : sprite.baseline === 'bottom' ? -size / 2 : 0;
+    return { dx, dy, halfX: width / 2, halfY: size / 2 };
   }
   return half;
 }
