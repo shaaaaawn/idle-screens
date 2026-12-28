@@ -128,9 +128,10 @@ jobs:
       - name: E2E (element + savers + determinism + config menu)
         run: pnpm test:e2e ${{ matrix.args }}
 
-  # The one check to require: it passes when every job above passed or was
+  # One result for the whole run: it passes when every job above passed or was
   # skipped on purpose, and fails when one failed or was cancelled. !cancelled()
-  # and not always(): a run that a newer push replaced is cancelled, not red.
+  # keeps a run that a newer push replaced from showing red. Before making this a
+  # required check, change it to always(): GitHub counts a skipped one as passed.
   build:
     needs: [changes, static, unit, e2e]
     if: ${{ !cancelled() }}
