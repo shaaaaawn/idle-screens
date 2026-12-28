@@ -34,6 +34,7 @@ apps/
   ios/               Native iOS client + VJ remote (Swift, XcodeGen, not published to npm)
   linux/             Native Wayland layer-shell overlay (Rust + WebKitGTK 6; wlroots/KDE
                      compositors, x86_64 + aarch64; not npm)
+brand/               The icon: masters and generate.py, which draws every app icon and favicon
 docs/                Design docs (specs, research)
 ```
 

@@ -45,6 +45,8 @@ for p in "${prefixes[@]}"; do
   rm_path "$p/share/idle-screens/web"
   rmdir "$p/share/idle-screens" 2>/dev/null && echo "  removed $p/share/idle-screens (empty)" || true
   rm_path "$p/share/applications/idle-screens-tray.desktop"
+  rm_path "$p/share/icons/hicolor/scalable/apps/idle-screens.svg"
+  rm_path "$p/share/icons/hicolor/256x256/apps/idle-screens.png"
   rm_path "$p/share/doc/idle-screens"
 done
 

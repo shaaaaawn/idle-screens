@@ -41,6 +41,10 @@ package() {
   #   cp /usr/share/applications/idle-screens-tray.desktop ~/.config/autostart/
   install -Dm644 packaging/omarchy/idle-screens-tray.desktop \
     "$pkgdir/usr/share/applications/idle-screens-tray.desktop"
+  install -Dm644 packaging/icons/idle-screens.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/idle-screens.svg"
+  install -Dm644 packaging/icons/idle-screens.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/idle-screens.png"
 
   # Omarchy wiring, run post-install by the user (they touch ~/.config).
   install -Dm755 packaging/omarchy/install-omarchy.sh \

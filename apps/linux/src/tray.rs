@@ -178,8 +178,10 @@ impl Tray for IdleScreensTray {
         "idle-screens".into()
     }
 
-    fn icon_name(&self) -> String {
-        "preferences-desktop-screensaver".into()
+    /// Sent as pixels, with no icon name: a name only resolves once the icon is
+    /// installed in the theme, and a bar that prefers the name shows a blank.
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        [22, 32, 64].into_iter().map(brand_icon).collect()
     }
 
     /// Left click: the thing you opened the tray for.
@@ -205,8 +207,8 @@ impl Tray for IdleScreensTray {
         ksni::ToolTip {
             title: "idle screens".into(),
             description: format!("{state}\nClick to show the saver now"),
-            icon_name: self.icon_name(),
-            icon_pixmap: Vec::new(),
+            icon_name: String::new(),
+            icon_pixmap: self.icon_pixmap(),
         }
     }
 
@@ -521,6 +523,41 @@ pub fn run(cli: &crate::cli::Cli) -> anyhow::Result<()> {
 
 /// How long to keep waiting for a StatusNotifierWatcher to appear.
 const REGISTER_DEADLINE: Duration = Duration::from_secs(300);
+/// The seven test-card bars, as in `brand/generate.py`.
+const BARS: [[u8; 3]; 7] = [
+    [0xc0, 0xc0, 0xc0],
+    [0xc0, 0xc0, 0x00],
+    [0x00, 0xc0, 0xc0],
+    [0x00, 0xc0, 0x00],
+    [0xc0, 0x00, 0xc0],
+    [0xc0, 0x00, 0x00],
+    [0x00, 0x00, 0xc0],
+];
+
+/// The brand icon at `size` pixels square: colour bars with rounded corners, in
+/// the ARGB32 (network byte order) that StatusNotifier asks for.
+fn brand_icon(size: i32) -> ksni::Icon {
+    let side = size as f32;
+    let radius = side * 10.0 / 56.0;
+    let mut data = Vec::with_capacity((size * size * 4) as usize);
+    for y in 0..size {
+        for x in 0..size {
+            let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+            // Distance past the corner arc; zero along the straight edges.
+            let dx = (radius - px).max(px - (side - radius)).max(0.0);
+            let dy = (radius - py).max(py - (side - radius)).max(0.0);
+            let cover = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+            let [r, g, b] = BARS[(px * 7.0 / side) as usize];
+            data.extend([(cover * 255.0).round() as u8, r, g, b]);
+        }
+    }
+    ksni::Icon {
+        width: size,
+        height: size,
+        data,
+    }
+}
+
 /// Backoff bounds between registration attempts.
 const RETRY_START: Duration = Duration::from_millis(250);
 const RETRY_MAX: Duration = Duration::from_secs(15);
@@ -558,6 +595,27 @@ async fn spawn_with_retry(tray: IdleScreensTray) -> anyhow::Result<ksni::Handle<
                     REGISTER_DEADLINE.as_secs()
                 ));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn brand_icon_is_argb_bars_with_clear_corners() {
+        for size in [22, 32, 64] {
+            let icon = brand_icon(size);
+            assert_eq!(icon.data.len(), (size * size * 4) as usize);
+            let px = |x: i32, y: i32| {
+                let at = ((y * size + x) * 4) as usize;
+                &icon.data[at..at + 4]
+            };
+            assert_eq!(px(0, 0)[0], 0, "corner is transparent");
+            assert_eq!(px(0, size / 2), [255, 0xc0, 0xc0, 0xc0]);
+            assert_eq!(px(size / 2, size / 2), [255, 0x00, 0xc0, 0x00]);
+            assert_eq!(px(size - 1, size / 2), [255, 0x00, 0x00, 0xc0]);
         }
     }
 }
