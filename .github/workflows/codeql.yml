@@ -5,7 +5,7 @@ name: CodeQL
 # cannot be on together: GitHub rejects these uploads while default setup is on.
 on:
   push:
-    branches: [main, claude/project-thread-6wdlcd]
+    branches: [main]
   pull_request:
     branches: [main]
   schedule:
@@ -38,5 +38,4 @@ jobs:
           build-mode: none
       - uses: github/codeql-action/analyze@v4
         with:
-          upload: never
           category: /language:${{ matrix.language }}

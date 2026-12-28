@@ -5,7 +5,7 @@ name: CodeQL (Rust)
 # New Rust code outside apps/linux needs its path added below.
 on:
   push:
-    branches: [main, claude/project-thread-6wdlcd]
+    branches: [main]
     paths:
       - 'apps/linux/**'
       - '.github/workflows/codeql-rust.yml'
@@ -40,5 +40,4 @@ jobs:
           build-mode: none
       - uses: github/codeql-action/analyze@v4
         with:
-          upload: never
           category: /language:rust
