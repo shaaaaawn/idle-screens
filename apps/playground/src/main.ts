@@ -30,7 +30,7 @@ const createMetaquarium: typeof createMetaquariumBase = (opts = {}) =>
     ? { ...opts, params: { ...(opts.params ?? {}), ...MQ_URL_PARAMS } as NonNullable<typeof opts.params> }
     : opts);
 import { CLASSIC_SAVERS } from '@idle-screens/savers-classic';
-import { AURORA_SPEC, COMETS_SPEC, compileSaver, CONSTELLATION_SPEC, DASHBOARD_SPEC, FACETS_SPEC, HAIKU_SPEC, LANTERNS_SPEC, MATRIX_RAIN_SPEC, NOSTALGHIA_CANDLE_SPEC, PINGS_SPEC, POLYGONS_SPEC, ORRERY_SPEC, PROCESSION_SPEC, RELAY_BOARD_SPEC, SAKURA_SPEC, SNOWFALL_SPEC, WARP_TUNNEL_SPEC } from '@idle-screens/schema';
+import { AURORA_SPEC, COMETS_SPEC, compileSaver, CONSTELLATION_SPEC, DASHBOARD_SPEC, FACETS_SPEC, HAIKU_SPEC, LANTERNS_SPEC, MATRIX_RAIN_SPEC, NOSTALGHIA_CANDLE_SPEC, PINGS_SPEC, POLYGONS_SPEC, ORRERY_SPEC, PROCESSION_SPEC, RELAY_BOARD_SPEC, SAKURA_SPEC, SNOWFALL_SPEC, WARP_TUNNEL_SPEC, WIRING_SPEC } from '@idle-screens/schema';
 import type { FlashReport } from '@idle-screens/validator';
 import { sampleSaver, sampleStrobe, type ValidateResult } from './validate';
 import { buildDevDocs } from './dev-docs';
@@ -51,7 +51,7 @@ import { wirePerceptionHarness } from './frame-perception';
 // lives with the breed intake's sources rather than in public/.
 import dracoShark from '../../../packages/saver-metaquarium/breeds/source/shark.glb?url';
 
-const SCHEMA_IDS = new Set(['aquarium', 'rain', 'snowfall', 'lanterns', 'sakura', 'dev-dashboard', 'orrery', 'constellation', 'comets', 'aurora', 'warp-tunnel', 'polygons', 'matrix-rain', 'procession', 'nostalghia-candle', 'haiku', 'pings', 'facets', 'relay-board']);
+const SCHEMA_IDS = new Set(['aquarium', 'rain', 'snowfall', 'lanterns', 'sakura', 'dev-dashboard', 'orrery', 'constellation', 'comets', 'aurora', 'warp-tunnel', 'polygons', 'matrix-rain', 'procession', 'nostalghia-candle', 'haiku', 'pings', 'facets', 'relay-board', 'wiring']);
 
 interface SaverGroup {
   id: string;
@@ -125,6 +125,7 @@ const SAVER_GROUPS: SaverGroup[] = [
       compileSaver(PINGS_SPEC),
       compileSaver(FACETS_SPEC),
       compileSaver(RELAY_BOARD_SPEC),
+      compileSaver(WIRING_SPEC),
     ],
   },
 ];

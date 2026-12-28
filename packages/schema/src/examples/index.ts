@@ -30,11 +30,13 @@ import { THERMAL_FIELD_SPEC } from './thermal-field';
 import { WARP_TUNNEL_SPEC } from './warp-tunnel';
 import { TYPED_CUE_SPEC } from './typed-cue';
 import { INK_TIDE_SPEC } from './ink-tide';
+import { WIRING_SPEC } from './wiring';
 
 export { AQUARIUM_SPEC } from './aquarium';
 export { COMETS_SPEC } from './comets';
 export { CONSTELLATION_SPEC } from './constellation';
 export { RAIN_SPEC } from './rain';
+export { WIRING_SPEC } from './wiring';
 export { SNOWFALL_SPEC } from './snowfall';
 export { LANTERNS_SPEC } from './lanterns';
 export { LOBBY_TALK_SPEC } from './lobby-talk';
@@ -89,6 +91,7 @@ export const SCHEMA_EXAMPLES: readonly SchemaExample[] = [
   { id: 'pings', label: 'Pings', spec: PINGS_SPEC },
   { id: 'facets', label: 'Facets', spec: FACETS_SPEC },
   { id: 'relay-board', label: 'Relay Board', spec: RELAY_BOARD_SPEC },
+  { id: 'wiring', label: 'Wiring', spec: WIRING_SPEC },
   { id: 'lobby-talk', label: 'Lobby Talk', spec: LOBBY_TALK_SPEC },
   { id: 'thermal-field', label: 'Thermal Field', spec: THERMAL_FIELD_SPEC },
   { id: 'sparse-night', label: 'Sparse Night', spec: SPARSE_NIGHT_SPEC },

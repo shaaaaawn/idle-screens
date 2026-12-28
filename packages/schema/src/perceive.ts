@@ -28,6 +28,8 @@ import {
   lifeAlphaAt,
   lifeStaggerAt,
   linkEdges,
+  linkPoint,
+  linkFlowWidth,
   linkMaxDistPx,
   positionAt,
   revealState,
@@ -135,6 +137,11 @@ function buildScene(spec: SaverSpec, opts: PerceiveOptions): BuiltScene {
     for (const e of entities) transforms.set(e, map);
   }
   return { w, h, scale, seed, layers, byKey, transforms };
+}
+
+/** Where the marks `links.to` names are, for `pairs` links that leave their layer. */
+function linkTargets(scene: BuiltScene, links: { mode?: string; to?: string }, t: number): Array<{ x: number; y: number }> | undefined {
+  return links.mode !== 'pairs' || links.to === undefined ? undefined : scene.byKey.get(links.to)?.map((e) => posOf(scene, e, t));
 }
 
 /** Position with layer-parented-orbit resolution (matches the renderer). */
@@ -1191,19 +1198,41 @@ export function luminanceGrid(
     if (layer.links) {
       const positions = entities.map((e) => posOf(scene, e, tPass));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h);
+      const targets = linkTargets(scene, layer.links, tPass);
+      const ends = targets ?? positions;
+      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, targets);
       const la = Math.min(1, (layer.links.alpha ?? 0.6) * lifeA);
       const lum = layer.links.color ? hexLuma(layer.links.color) : 0.7;
       const lrgb = linear ? (layer.links.color ? hexRgb(layer.links.color) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const wgt = Math.min(1, ((layer.links.width ?? defaultWidth) * scale) / cellH) * la * alphaScale;
+      // As the renderer: a wire into another layer shows only while that layer does.
+      const toKey = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+      const other = toKey === undefined ? undefined : spec.layers.find((l) => l.key === toKey);
+      const otherA = !other ? 1 : lifeAlphaAt(other.life, tPass) * (other.opacity === undefined && other.group === undefined ? 1 : paintOpacity(spec, other));
+      const maxDistPx = linkMaxDistPx(layer.links, scale);
+      // Flow dashes are light of their own: the wire's path again, at their
+      // colour and width, for the share of its length they cover.
+      const flow = layer.links.flow;
+      const flowW = flow
+        ? Math.min(1, (linkFlowWidth(layer.links, defaultWidth, spec.units) * scale) / cellH)
+          * Math.min(1, (flow.length ?? flow.spacing / 4) / flow.spacing) * (flow.alpha ?? 1) * Math.min(1, lifeA) * alphaScale
+        : 0;
+      const flowColor = flow?.color ?? layer.links.color;
+      const flowLum = flowColor ? hexLuma(flowColor) : 0.7;
+      const flowRgb = linear ? (flowColor ? hexRgb(flowColor) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       for (const edge of edges) {
         const pi = positions[edge.i]!;
-        const pj = positions[edge.j]!;
+        const pj = ends[edge.j]!;
         // A link lives as long as both its ends (a staggered layer's lifeA is only its gate).
-        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
-        if (env <= 0) continue;
-        const clipped = clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
+        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), other ? 1 : lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
+        const farMark = other ? scene.byKey.get(toKey!)?.[edge.j] : undefined;
+        const far = !other ? 1 : farMark && alphaAt(farMark, tPass) > 0 ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, tPass, edge.j) : 1) : 0;
+        if (env * far <= 0) continue;
+        const faded = layer.links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - edge.dist / maxDistPx) : 1;
+        // An S-curve stays inside its ends' box, so clipping the chord finds it too.
+        const curved = layer.links.curve === 'x' || layer.links.curve === 'y';
+        const clipped = curved ? ([0, 1] as const) : clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
         if (!clipped) continue;
         const [t0, t1] = clipped;
         const cx0 = pi.x + (pj.x - pi.x) * t0;
@@ -1214,10 +1243,13 @@ export function luminanceGrid(
         const steps = Math.min((cols + rows) * 2 + 2, Math.max(1, Math.ceil(clipDist / Math.min(cellW, cellH))));
         for (let i = 0; i <= steps; i++) {
           const k = t0 + ((t1 - t0) * i) / steps;
-          const c = Math.floor((pi.x + (pj.x - pi.x) * k) / cellW);
-          const r = Math.floor((pi.y + (pj.y - pi.y) * k) / cellH);
+          const pt = linkPoint(layer.links.curve, pi, pj, k);
+          const c = Math.floor(pt.x / cellW);
+          const r = Math.floor(pt.y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-          compose(r * cols + c, lum, wgt * env, layer.blend, lrgb);
+          // Falloff fades a wire as drawn; the older modes keep their unfaded reading.
+          compose(r * cols + c, lum, wgt * env * far * (layer.links.mode === 'pairs' ? faded : 1), layer.blend, lrgb);
+          if (flowW > 0) compose(r * cols + c, flowLum, flowW * env * far * faded, layer.blend, flowRgb);
         }
       }
     }
@@ -1945,16 +1977,24 @@ function rawDominance(spec: SaverSpec, opts: PerceiveOptions = {}): RawDominance
       }
       lumAcc += spriteLuma(layer, e);
     }
-    if (layer.links && entities.length > 1) {
+    if (layer.links && (entities.length > 1 || layer.links.mode === 'pairs')) {
       const positions = entities.map((e) => posOf(scene, e, t));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h);
+      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, linkTargets(scene, layer.links, t));
       const la = (layer.links.alpha ?? 0.6) * lifeA;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const lw = (layer.links.width ?? defaultWidth) * scale;
+      const toKey = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+      const other = toKey === undefined ? undefined : spec.layers.find((l) => l.key === toKey);
+      const otherA = !other ? 1 : lifeAlphaAt(other.life, t) * (other.opacity === undefined && other.group === undefined ? 1 : paintOpacity(spec, other));
+      const maxDistPx = linkMaxDistPx(layer.links, scale);
+      const falls = layer.links.mode === 'pairs' && layer.links.falloff && Number.isFinite(maxDistPx);
       for (const edge of edges) {
-        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, t, edge.i), lifeStaggerAt(layer.life, t, edge.j)) : 1;
-        area += edge.dist * lw * la * LINE_SALIENCE * env;
+        const faded = falls ? Math.max(0, 1 - edge.dist / maxDistPx) : 1;
+        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, t, edge.i), other ? 1 : lifeStaggerAt(layer.life, t, edge.j)) : 1;
+        const farMark = other ? scene.byKey.get(toKey!)?.[edge.j] : undefined;
+        const far = !other ? 1 : farMark && alphaAt(farMark, t) > 0 ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, t, edge.j) : 1) : 0;
+        area += edge.dist * lw * la * LINE_SALIENCE * env * far * faded;
       }
     }
     const meanLuma = entities.length ? lumAcc / entities.length : 0;

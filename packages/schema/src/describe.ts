@@ -80,12 +80,17 @@ export function describeScene(
       let isolatedNodes: number | null = null;
       if (layer.links) {
         const n = entities.length;
-        const pairs = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h)
+        const to = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+        const toLayer = to === undefined ? undefined : builtLayers.find((b) => b.layer.key === to);
+        const targets = toLayer?.entities.map((e) => positionAt(e, t, w, h));
+        const pairs = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h, targets)
           .map(({ i, j }) => [i, j] as const);
         linksDrawn = pairs.length;
         // A chain wires every entity to the next whatever the distance, so its
-        // expectation is the chain itself, not k-nearest.
-        linksExpected = layer.links.mode === 'chain'
+        // expectation is the chain itself, not k-nearest. Pairs expect what they list.
+        linksExpected = layer.links.mode === 'pairs'
+          ? layer.links.pairs?.length ?? 0
+          : layer.links.mode === 'chain'
           ? Math.max(0, n - 1) + (layer.links.closed && n > 2 ? 1 : 0)
           : Math.min(n * (layer.links.k ?? 1), n * (n - 1) / 2);
         // Connected components via union-find
@@ -94,7 +99,9 @@ export function describeScene(
           while (parent[x] !== x) { parent[x] = parent[parent[x]!]!; x = parent[x]!; }
           return x;
         };
-        for (const [a, b] of pairs) {
+        // Wires into another layer say nothing about how this layer hangs together.
+        const own = to === undefined ? pairs : [];
+        for (const [a, b] of own) {
           const ra = find(a); const rb = find(b);
           if (ra !== rb) parent[ra] = rb;
         }
@@ -102,7 +109,8 @@ export function describeScene(
         connectedComponents = roots.size;
         // Isolated = nodes with zero edges
         const degree = new Uint16Array(entities.length);
-        for (const [a, b] of pairs) { degree[a]!++; degree[b]!++; }
+        for (const [a, b] of own) { degree[a]!++; degree[b]!++; }
+        if (to !== undefined) for (const [a] of pairs) degree[a]!++;
         isolatedNodes = degree.filter((d) => d === 0).length;
       }
 

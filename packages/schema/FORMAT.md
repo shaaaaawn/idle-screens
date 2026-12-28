@@ -154,9 +154,10 @@ person points at one — a dashboard, a heads-up display.
 ```
 
 `info` is one object for every entity, or an array in entity order (an entity
-past its end has none). `title` is 1..120 characters, `detail` up to 400, and
-`href` is `https://…` or a root-relative `/path`, up to 2000 characters;
-anything else is refused.
+past its end has none). `title` is 1..120 characters, `detail` up to 400,
+`href` is `https://…` or a root-relative `/path`, up to 2000 characters, and
+`tags` is up to 32 strings of 1..80 characters; anything else is refused.
+`tags` are what `instance.focus(tag)` traces — see **Wiring diagrams** below.
 It draws nothing and is not part of the structural signature, so new data
 glides in without re-seeding the layer.
 
@@ -164,7 +165,7 @@ A compiled scene answers where those marks are in the last painted frame:
 `hasHotspots(instance)`, then `instance.hotspots()` for all of them or
 `instance.hitTest(x, y, slop)` for the topmost one whose box, widened by
 `slop` px (default 6), holds a point (CSS px of the mount). The box is
-axis-aligned and, except for path drawings, ignores an entity's own rotation; text widths are estimated. The runtime never follows `href`: that is the host's
+axis-aligned and, except for path drawings and streaks, ignores an entity's own rotation; text widths are estimated. The runtime never follows `href`: that is the host's
 choice. Sequences do not offer this yet, and native clients ignore `info`.
 
 ## Validation semantics
@@ -1019,6 +1020,51 @@ Above `0.06` a layer reads as an event (rain, warp, a passing comet). Speeds
 are ranges and each entity draws its own, so a `[0.002, 0.008]` layer already
 carries internal parallax.
 
+### Wiring diagrams: `links` with `mode: "pairs"`
+
+The other modes find neighbours. `pairs` draws exactly the edges you name, so
+a scene can show that *this* goes to *that*.
+
+| Field | Meaning |
+|---|---|
+| `pairs` | required: 1..800 pairs, each `[from, to]` as entity indices counted from 0. An index past a layer's end is skipped |
+| `to` | the `key` of the layer the second index counts in (default: this layer) |
+| `curve` | `"line"` (default), or `"x"` / `"y"`: an S-curve that leaves and arrives along that axis |
+| `flow` | `{ speed, spacing, length?, width?, color?, alpha? }`: dashes travelling start to end. Units as the spec's. `width` (default: twice the wire's) is at most 0.02 (21.6 px under `units: "px"`). Negative `speed` runs backwards; `speed` is at most 2 × `spacing` either way, so no point is passed more than twice a second |
+
+`color`, `alpha` and `width` work as in the other modes; with no `color` each
+wire takes its start mark's colour if the source is a shape (circle, rect,
+polygon and the rest), so a palette there colours the routes; text and emoji
+sources give `#e6e8ef`. `curve` and `flow` work in every mode. A link is painted with its
+own layer, so put the layer that owns the wires before the layer they run to.
+A wire between layers is refused if either layer has a `transform` or `group`.
+Under viewport units `links.flow.width` is at most 0.02, and `links.to` names
+another layer.
+Sequence morphs treat `links` as they always have, and native clients ignore
+`pairs`, `curve` and `flow`.
+
+```jsonc
+{ "key": "hosts", "count": 3, "layout": { "type": "list", "gap": 0.12 }, "position": { "x": 0.2, "y": 0.35 },
+  "sprite": { "kind": "circle", "radius": [0.012, 0.012], "color": "#7cd4c4" },
+  "motion": { "type": "static" },
+  "info": [ { "title": "www.example.com", "tags": ["www", "cdn"] },
+            { "title": "api.example.com", "tags": ["api", "box"] },
+            { "title": "docs.example.com", "tags": ["docs", "cdn"] } ],
+  "links": { "mode": "pairs", "to": "services", "pairs": [[0, 0], [1, 1], [2, 0]], "curve": "x",
+             "width": 0.0015, "alpha": 0.5, "flow": { "speed": 0.08, "spacing": 0.06 } } },
+{ "key": "services", "count": 2, "layout": { "type": "list", "gap": 0.2 }, "position": { "x": 0.8, "y": 0.4 },
+  "sprite": { "kind": "circle", "radius": [0.03, 0.03], "color": "#e8b04b" },
+  "motion": { "type": "static" },
+  "info": [ { "title": "CDN", "tags": ["cdn", "www", "docs"] }, { "title": "Box", "tags": ["box", "api"] } ] }
+```
+
+**Tracing.** A host calls `instance.focus(tag)` to follow one thing: every
+mark with `info` that lacks the tag dims, and so does every link unless both
+its ends stay lit. In the example, `focus("cdn")` lights the CDN and its two
+hostnames; `focus("api")` lights one wire end to end. Marks without `info`
+never dim, and `focus(null)` shows everything again. It is view state: it is
+not in the spec and no other screen sees it.
+
 ### `links.maxDist`
 
 Link density is governed by `maxDist` relative to the mean spacing between
@@ -1831,5 +1877,6 @@ a grain-and-dither `finish` — the ground is the piece and the paper shows); an
 `ink-tide` (the motion vocabulary in one scene: a pen line that draws itself
 on with `stroke.draw` eased `out` and erases eased `in`, a boat that `rock`s on
 a clock, and a caption that lifts in with `reveal.rise` — its rock period
-divides the 30 s lap, so `loop-seam` stays quiet). See [`src/examples/`](./src/examples/). The dashboard exercises the
+divides the 30 s lap, so `loop-seam` stays quiet). And `wiring`
+(`links` in `pairs` mode with `flow`, and `info.tags` for `focus`). See [`src/examples/`](./src/examples/). The dashboard exercises the
 static/HUD subset at scale (34 layers of keyed, positioned text).

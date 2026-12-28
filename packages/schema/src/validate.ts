@@ -1,3 +1,4 @@
+import { MAX_FLOW_WIDTH } from './simulate';
 import { LIMITS, SCHEMA_VERSION, type IdleSequence, type SaverSpec, type SpecError, type SpecWarning, type SpriteSpec, type TimelineKey, type ValidationResult } from './types';
 import { applyDeltasShared, canonicalSpecPath, describeStructuralDifferences, morphNothingMorphable, readSpecPath, steerablePaths, structuralSignature, suggestSpecPath } from './steer';
 import { canWrapMorph, morphChainRoot } from './sequence';
@@ -1175,7 +1176,8 @@ function validateFieldBackground(bg: Record<string, unknown>, err: (p: string, m
   }
 }
 
-const KNOWN_INFO = new Set(['title', 'detail', 'href']);
+const KNOWN_FLOW = new Set(['speed', 'spacing', 'length', 'width', 'color', 'alpha']);
+const KNOWN_INFO = new Set(['title', 'detail', 'href', 'tags']);
 /** `https://host…` or `/path`: never `javascript:`, `data:`, `//host` or a backslash a browser would read as a slash. */
 const INFO_HREF = /^(https:\/\/[^\s\\/?#:][^\s\\]*|\/(?![/\\])[^\s\\]*)$/;
 
@@ -1197,6 +1199,9 @@ function validateOneInfo(info: unknown, path: string, err: (p: string, m: string
   if (!isStr(info.title) || info.title.trim().length === 0 || chars(info.title) > 120) err(`${path}.title`, 'must be a string of 1 to 120 characters, not all spaces');
   if (info.detail !== undefined && (!isStr(info.detail) || chars(info.detail) > 400)) err(`${path}.detail`, 'must be a string of up to 400 characters');
   if (info.href !== undefined && (!isStr(info.href) || info.href.length > 2000 || !INFO_HREF.test(info.href))) err(`${path}.href`, "must be an https:// address or a root-relative path like '/status'");
+  if (info.tags !== undefined && (!Array.isArray(info.tags) || info.tags.length > 32 || !Array.from(info.tags).every((t) => isStr(t) && t.length > 0 && chars(t) <= 80))) {
+    err(`${path}.tags`, 'must be up to 32 strings of 1 to 80 characters');
+  }
 }
 
 function validateLayer(layer: unknown, path: string, err: (p: string, m: string) => void, warn: WarnFn, spec?: unknown): void {
@@ -1362,7 +1367,57 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
       // A chain wires entities in order, so it reads neither `k` nor `maxDist`
       // — except `maxDist` as the fade distance under `falloff: true`. Both
       // are still checked when present (X541).
-      const chain = layer.links.mode === 'chain';
+      const pairs = layer.links.mode === 'pairs';
+      // Neither `chain` nor `pairs` looks for neighbours.
+      const chain = layer.links.mode === 'chain' || pairs;
+      if (pairs) {
+        const list = layer.links.pairs;
+        const index = (n: unknown) => isNum(n) && Number.isInteger(n) && n >= 0 && n < LIMITS.maxPerLayer;
+        // `Array.from` so a hole is seen (and refused) rather than skipped.
+        const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && Array.from(p).every(index);
+        if (!Array.isArray(list) || list.length < 1 || list.length > LIMITS.maxTotal || !Array.from(list).every(pair)) {
+          err(`${path}.links.pairs`, `must be 1..${LIMITS.maxTotal} [from, to] pairs of entity indices`);
+        }
+        if (layer.links.to !== undefined) {
+          const layers = isObj(spec) && Array.isArray(spec.layers) ? spec.layers : [];
+          const target = layers.find((l) => isObj(l) && l.key === (layer.links as Record<string, unknown>).to) as Record<string, unknown> | undefined;
+          if (!isStr(layer.links.to) || !target) err(`${path}.links.to`, `no layer with key '${String(layer.links.to)}'`);
+          else if (layers.filter((l) => isObj(l) && l.key === (layer.links as Record<string, unknown>).to).length > 1) err(`${path}.links.to`, `more than one layer has the key '${layer.links.to}'`);
+          else if (layer.links.to === layer.key) err(`${path}.links.to`, "names its own layer — leave 'to' out for wires within a layer");
+          else if (target.transform !== undefined || target.group !== undefined || layer.transform !== undefined || layer.group !== undefined) {
+            err(`${path}.links.to`, "a link between layers can't follow a transform or group — place both layers without one");
+          }
+        }
+      } else {
+        for (const k of ['pairs', 'to'] as const) {
+          if (layer.links[k] !== undefined) warn(`${path}.links.${k}`, 'no-effect', `'${k}' is read only with mode: 'pairs'`);
+        }
+      }
+      if (layer.links.curve !== undefined && !['line', 'x', 'y'].includes(layer.links.curve as string)) {
+        err(`${path}.links.curve`, "must be 'line' | 'x' | 'y'");
+      }
+      const flow = layer.links.flow as unknown;
+      if (flow !== undefined) {
+        if (!isObj(flow)) err(`${path}.links.flow`, 'must be an object');
+        else {
+          for (const k of unknownKeys(flow, KNOWN_FLOW)) warn(`${path}.links.flow.${k}`, 'unknown-property', `unknown flow property '${k}' — will be ignored${fieldHint(k, KNOWN_FLOW)}`);
+          positiveScalar(flow.spacing, `${path}.links.flow.spacing`, err);
+          if (!isNum(flow.speed)) err(`${path}.links.flow.speed`, 'must be a number');
+          // Flash safety: at most 2 dashes pass a point each second.
+          else if (isNum(flow.spacing) && flow.spacing > 0 && Math.abs(flow.speed) > flow.spacing * 2) {
+            err(`${path}.links.flow.speed`, `must be at most 2 × spacing (${flow.spacing * 2}) either way, so dashes pass a point no more than twice a second`);
+          }
+          if (flow.length !== undefined) positiveScalar(flow.length, `${path}.links.flow.length`, err);
+          if (flow.width !== undefined) {
+            positiveScalar(flow.width, `${path}.links.flow.width`, err);
+            // Dashes are traffic, not a wash: kept too thin to flash an area.
+            const max = isObj(spec) && spec.units === 'px' ? MAX_FLOW_WIDTH * LIMITS.referenceViewport : MAX_FLOW_WIDTH;
+            if (isNum(flow.width) && flow.width > max) err(`${path}.links.flow.width`, `must be at most ${max}`);
+          }
+          if (flow.color !== undefined) color(flow.color, `${path}.links.flow.color`, err);
+          if (flow.alpha !== undefined && (!isNum(flow.alpha) || flow.alpha < 0 || flow.alpha > 1)) err(`${path}.links.flow.alpha`, 'must be 0..1');
+        }
+      }
       if (!chain || layer.links.k !== undefined) {
         if (!isNum(layer.links.k) || !Number.isInteger(layer.links.k) || layer.links.k < 1 || layer.links.k > LIMITS.maxLinksK) {
           err(`${path}.links.k`, `must be an integer 1..${LIMITS.maxLinksK}`);
@@ -1381,8 +1436,8 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
         err(`${path}.links.alpha`, 'must be 0..1');
       }
       if (layer.links.width !== undefined) positiveScalar(layer.links.width, `${path}.links.width`, err);
-      if (layer.links.mode !== undefined && !['nearest', 'chain', 'random'].includes(layer.links.mode as string)) {
-        err(`${path}.links.mode`, "must be 'nearest' | 'chain' | 'random'");
+      if (layer.links.mode !== undefined && !['nearest', 'chain', 'random', 'pairs'].includes(layer.links.mode as string)) {
+        err(`${path}.links.mode`, "must be 'nearest' | 'chain' | 'random' | 'pairs'");
       }
       if (layer.links.falloff !== undefined && typeof layer.links.falloff !== 'boolean') {
         err(`${path}.links.falloff`, 'must be a boolean');
