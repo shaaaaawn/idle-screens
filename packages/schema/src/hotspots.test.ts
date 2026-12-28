@@ -81,6 +81,16 @@ describe('layer info', () => {
     expect(mount(scene(wide)).hotspots()[0]!.halfWidth).toBeCloseTo(500);
   });
 
+  it('takes in the pen, and the turn of a stretched drawing', () => {
+    const streak = dot({ info: { title: 's' }, sprite: { kind: 'streak', length: [0.2, 0.2], width: 0.04, color: '#ffffff' } });
+    expect(mount(scene(streak)).hotspots()[0]!.halfHeight).toBeCloseTo(10);
+    const line = { kind: 'polygon', radius: [0.05, 0.05], color: '#ffffff', path: 'M -1 0 L 1 0', fill: false, span: 'width', stroke: { color: '#ffffff', width: 0.4 } };
+    const [flat] = mount(scene(dot({ info: { title: 'w' }, sprite: line }))).hotspots();
+    expect(flat!.halfWidth).toBeCloseTo(505);
+    const [turned] = mount(scene(dot({ info: { title: 'w' }, sprite: line, rotate: 90 }))).hotspots();
+    expect(turned!.halfHeight).toBeGreaterThan(400);
+  });
+
   it('boxes a short text block by its words, not its wrap width', () => {
     const block = dot({ info: { title: 'b' }, sprite: { kind: 'textBlock', text: 'ok', maxWidth: 1.5, fontSize: 0.1, anchor: 'center' }, units: undefined });
     const [h] = mount(scene(block)).hotspots();

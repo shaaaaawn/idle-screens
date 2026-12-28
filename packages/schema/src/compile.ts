@@ -2109,11 +2109,26 @@ class SpecInstance implements SaverInstance {
           const along = (headingAt(e, t, this.w, this.h) ?? 0) + rotationAt(e, t);
           const dx = (-Math.cos(along) * sizeAt(e, t)) / 2;
           const dy = (-Math.sin(along) * sizeAt(e, t)) / 2;
-          ext = { dx, dy, halfX: Math.abs(dx), halfY: Math.abs(dy) };
+          const pen = strokeHalf(layer.sprite.width, unit);
+          ext = { dx, dy, halfX: Math.abs(dx) + pen, halfY: Math.abs(dy) + pen };
+        } else if (layer.sprite.kind === 'ring') {
+          const r = sizeAt(e, t) / 2 + strokeHalf(layer.sprite.width, unit);
+          ext = { dx: 0, dy: 0, halfX: r, halfY: r };
         } else if (layer.sprite.kind === 'polygon' && isPathPolygon(layer.sprite)) {
           // A drawing's unit box, as `span` stretches it and `origin` shifts it.
-          const fr = pathFrame(layer.sprite, sizeAt(e, t) / 2, this.w, this.h);
-          ext = { dx: -fr.ox * fr.sx, dy: -fr.oy * fr.sy, halfX: fr.sx, halfY: fr.sy };
+          const r = sizeAt(e, t) / 2;
+          const fr = pathFrame(layer.sprite, r, this.w, this.h);
+          const pen = (pathParts(layer.sprite).reduce((m, p) => Math.max(m, p.stroke?.width ?? 0), 0) * r) / 2;
+          const x = -fr.ox * fr.sx;
+          const y = -fr.oy * fr.sy;
+          let drawn = { x0: x - fr.sx - pen, y0: y - fr.sy - pen, x1: x + fr.sx + pen, y1: y + fr.sy + pen };
+          // The drawing turns about the entity's position, so a stretched one moves a long way.
+          const rot = rotationAt(e, t);
+          if (rot) {
+            const c = Math.cos(rot), sn = Math.sin(rot);
+            drawn = mapBox((p) => ({ x: p.x * c - p.y * sn, y: p.x * sn + p.y * c }), drawn);
+          }
+          ext = { dx: (drawn.x0 + drawn.x1) / 2, dy: (drawn.y0 + drawn.y1) / 2, halfX: (drawn.x1 - drawn.x0) / 2, halfY: (drawn.y1 - drawn.y0) / 2 };
         }
         const cx = at.x + ext.dx;
         const cy = at.y + ext.dy;
@@ -2296,6 +2311,11 @@ class SpecInstance implements SaverInstance {
     this.finishPass = null;
     if (this.ownsCanvas && typeof HTMLCanvasElement !== 'undefined' && visible instanceof HTMLCanvasElement) visible.remove();
   }
+}
+
+/** Half the pen a ring or streak is painted with, as `drawEntity` sets `lineWidth`. */
+function strokeHalf(width: number | undefined, unit: number): number {
+  return Math.max(0.5, (width ?? (unit === 1 ? 2 : 0.002)) * unit) / 2;
 }
 
 /** Where an entity's mark is, about its position: an axis-aligned box, ignoring its own rotation. */
