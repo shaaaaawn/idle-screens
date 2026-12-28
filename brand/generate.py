@@ -3,7 +3,8 @@
 
 The mark is the one in the idlescreens.com header, made square. Everything is
 drawn here from BARS, so a change to the colours or the shape is one edit and
-one run:
+one run, plus the two copies drawn in code: apps/linux/src/tray.rs (the tray)
+and ColorBarsMark in apps/ios/IdleScreensTV/IdleScreensTVApp.swift (the splash).
 
     pip install pillow
     python3 brand/generate.py                          # this repo
