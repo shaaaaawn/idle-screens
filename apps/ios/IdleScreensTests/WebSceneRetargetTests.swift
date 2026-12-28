@@ -76,7 +76,9 @@ final class WebSceneRetargetTests: XCTestCase {
         window.isHidden = false
         self.window = window
         webView.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
-        try await waitFor("the page's own socket to stream") { self.frames.count >= 2 }
+        // The first web view on a cold simulator starts WebKit's processes, and a
+        // busy CI Mac has taken longer than 10 s over it.
+        try await waitFor("the page's own socket to stream", timeout: 60) { self.frames.count >= 2 }
     }
 
     override func tearDown() async throws {

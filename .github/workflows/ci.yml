@@ -87,7 +87,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
-      - run: pnpm test:coverage
+      # Vitest leaves a core idle by default; nothing else runs here.
+      - run: pnpm test:coverage --maxWorkers=100%
 
   e2e:
     name: E2E (${{ matrix.name }})
@@ -128,10 +129,11 @@ jobs:
         run: pnpm test:e2e ${{ matrix.args }}
 
   # The one check to require: it passes when every job above passed or was
-  # skipped on purpose, and fails when one failed or was cancelled.
+  # skipped on purpose, and fails when one failed or was cancelled. !cancelled()
+  # and not always(): a run that a newer push replaced is cancelled, not red.
   build:
     needs: [changes, static, unit, e2e]
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
