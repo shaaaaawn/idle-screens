@@ -16,6 +16,7 @@ import {
   easeSmooth,
   lerpSpec,
   lerpValue,
+  pathLeaf,
   readSpecPath,
   resolveSpecPath,
   STEER_EASES,
@@ -276,7 +277,7 @@ const steerId = (d: SteerDelta): string => `${d.t}|${JSON.stringify(d.value)}`;
 /** Arm one steer on a timeline scene at scene time `now` — the steering rule: held until the path's next key, or sticky when no key will touch it. */
 function armOverride(authored: SaverSpec, path: string, from: unknown, to: unknown, now: number, glide: number, ease?: string): TimelineOverride {
   const next = nextKeyAfter(authored, path, now);
-  const o: TimelineOverride = { leaf: path.slice(path.lastIndexOf('.') + 1), from, to, t0: now, dur: glide, until: next ? next.at : Number.POSITIVE_INFINITY, outDur: next ? next.dur : 0 };
+  const o: TimelineOverride = { leaf: pathLeaf(path), from, to, t0: now, dur: glide, until: next ? next.at : Number.POSITIVE_INFINITY, outDur: next ? next.dur : 0 };
   if (ease) o.ease = ease;
   return o;
 }

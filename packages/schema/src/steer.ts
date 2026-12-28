@@ -262,6 +262,14 @@ export function lerpSpec(from: SaverSpec, to: SaverSpec, k: number): SaverSpec {
   return out;
 }
 
+/** A layer's `info`, or anything inside it. */
+const INFO_PATH = /^layers(\[\d+\]|\.[^.[]+)\.info($|[.[])/;
+
+/** The key `lerpValue` should treat a dot-path's value as: its last segment, or `info` for words. */
+export function pathLeaf(path: string): string {
+  return INFO_PATH.test(path) ? 'info' : path.slice(path.lastIndexOf('.') + 1);
+}
+
 /**
  * The walk behind `lerpSpec`, for any value: numbers lerp, hex colours lerp
  * per channel, equal-length arrays and objects recurse, everything else steps
@@ -271,6 +279,7 @@ export function lerpSpec(from: SaverSpec, to: SaverSpec, k: number): SaverSpec {
  */
 export function lerpValue(from: unknown, to: unknown, k: number, specRoot = false, rootKey?: string): unknown {
   if (specRoot) [from, to] = alignPaintFields(from, to);
+  if (rootKey === 'info') return k > 0 ? to : from;
   if (rootKey === 'transform') [from, to] = alignTransform(from, to);
   const kk = Math.max(0, Math.min(1, k));
   const walk = (a: unknown, b: unknown, key?: string | number, root = false): unknown => {

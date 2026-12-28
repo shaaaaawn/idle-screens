@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createRng, type SaverInstance } from '@idle-screens/core';
 import { compileSaver, hasHotspots } from './compile';
 import { lerpSpec, morphNothingMorphable, structuralSignature } from './steer';
+import { resolveTimelineAt } from './timeline';
 import type { SaverSpec } from './types';
 import { validateSpec } from './validate';
 
@@ -101,6 +102,14 @@ describe('layer info', () => {
     const b = scene(dot({ info: { title: '#517' }, opacity: 0.5 }));
     expect(lerpSpec(a, b, 0.5).layers[0]!.info).toEqual({ title: '#517' });
     expect(morphNothingMorphable(a, scene(dot({ info: { title: 'other' } })))).toBe(morphNothingMorphable(a, a));
+  });
+
+  it('steps a timeline key aimed at info itself', () => {
+    for (const [path, value] of [['layers.0.info', { title: '#aabbcc' }], ['layers.0.info.title', '#aabbcc']] as const) {
+      const spec = { ...scene(dot({ info: { title: '#517' } })), timeline: { keys: [{ t: 0, path, value, dur: 10000 }] } } as SaverSpec;
+      const at = resolveTimelineAt(spec, 5000);
+      expect((at.layers[0]!.info as { title: string }).title, path).toBe('#aabbcc');
+    }
   });
 
   it('refuses a link that could run script or leave the site by stealth', () => {
