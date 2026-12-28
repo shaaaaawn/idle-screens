@@ -14,8 +14,8 @@ final class ContentProvider: TVTopShelfContentProvider {
     private static let baseURL = URL(string: "https://idlescreens.com")!
 
     override func loadTopShelfContent() async -> (any TVTopShelfContent)? {
-        guard let channels = try? await fetchChannels() else { return nil }
-        let entries = TopShelfCatalog.entries(from: channels, baseURL: Self.baseURL)
+        guard let hidden = HiddenShelf.load(), let channels = try? await fetchChannels() else { return nil }
+        let entries = TopShelfCatalog.entries(from: channels, hidden: hidden, baseURL: Self.baseURL)
         guard !entries.isEmpty else { return nil }
         let clips = await availableClips(entries)
 

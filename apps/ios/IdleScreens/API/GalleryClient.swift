@@ -6,8 +6,8 @@ enum GalleryError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse: "Invalid response from server"
-        case .httpError(let status, let body): "HTTP \(status): \(body)"
+        case .invalidResponse: ServerErrorText.unreadable
+        case .httpError(let status, _): ServerErrorText.forStatus(status)
         }
     }
 }

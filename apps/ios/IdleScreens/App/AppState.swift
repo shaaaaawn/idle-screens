@@ -137,7 +137,6 @@ final class AppState {
 
 enum Config {
     static let baseURL: String = {
-        ProcessInfo.processInfo.environment["IDLE_SCREENS_BASE_URL"]
-            ?? "https://idlescreens.com"
+        LaunchOptions.baseURL
     }()
 }

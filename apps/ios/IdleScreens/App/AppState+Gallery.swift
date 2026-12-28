@@ -44,7 +44,7 @@ extension AppState {
             // The listing failing costs the listing, not the keyring: each
             // private channel is its own read.
             await addKeyringPrivateChannels()
-            if channels.isEmpty { galleryError = error.localizedDescription }
+            if channels.isEmpty { galleryError = error.mcpDisplayText }
         }
     }
 

@@ -47,8 +47,8 @@ enum PairError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidResponse: "Invalid response from server"
-        case .httpError(_, let message): message
+        case .invalidResponse: ServerErrorText.unreadable
+        case .httpError(let status, _): ServerErrorText.forStatus(status)
         case .noScreenKey: "This screen was paired before it could take a private channel's key. Pair it again, then send."
         }
     }

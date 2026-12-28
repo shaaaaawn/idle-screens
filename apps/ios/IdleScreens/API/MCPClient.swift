@@ -34,30 +34,32 @@ enum MCPError: LocalizedError, Equatable {
     /// was sent a second time, so nothing happened — callers stay quiet.
     case cancelled(tool: String)
 
-    var errorDescription: String? {
+    /// What an alert or toast shows. Never the server's words (see
+    /// `ServerErrorText`), with one exception: the confirm question, a
+    /// sentence it writes for the person to answer.
+    var displayText: String {
         switch self {
-        case .invalidResponse: "Invalid response from server"
-        case .httpError(let status, let body): "HTTP \(status): \(body)"
-        case .tool(let failure): failure.message
-        case .unparsableResult(let tool, let text): "Could not parse '\(tool)' result: \(text)"
+        case .invalidResponse, .unparsableResult: ServerErrorText.unreadable
+        case .httpError(let status, _): ServerErrorText.forStatus(status)
+        case .tool(let failure): Self.text(for: failure)
         case .cancelled: "Cancelled."
         }
     }
 
-    /// The server's next-step advice, when it gave one a person can act on.
-    /// Hints written for agents (JSON examples, argument names) are left out.
-    var recoverySuggestion: String? {
-        guard case .tool(let failure) = self, let hint = failure.hint, !hint.isEmpty,
-              Self.humanHintCodes.contains(failure.code ?? "") else { return nil }
-        return hint
-    }
+    var errorDescription: String? { displayText }
 
-    /// Codes whose default hint reads as advice to a person, not to an agent.
-    private static let humanHintCodes: Set<String> = ["rate_limited", "unavailable"]
-
-    /// Message plus any person-facing hint — what an alert or toast shows.
-    var displayText: String {
-        [errorDescription, recoverySuggestion].compactMap { $0 }.joined(separator: " ")
+    private static func text(for failure: MCPToolFailure) -> String {
+        switch failure.code {
+        case "confirmation_required": failure.message
+        case "unauthorized", "forbidden", "private": "This device's key doesn't allow that on this channel."
+        case "not_found", "channel_unclaimed": ServerErrorText.forStatus(404)
+        case "conflict": "That name is already taken. Try another."
+        case "rate_limited": ServerErrorText.forStatus(429)
+        case "unavailable": ServerErrorText.forStatus(503)
+        case "text_not_allowed": "Those words can't go on a public screen. Change them and try again."
+        case "presets_full": "This channel has no room for more presets. Delete one first."
+        default: ServerErrorText.generic
+        }
     }
 
     var code: String? {
@@ -75,8 +77,13 @@ extension Error {
     /// True when the person cancelled a server confirmation: not a failure.
     var isMCPCancellation: Bool { (self as? MCPError)?.isCancellation == true }
 
-    /// The text to show a person for this error.
-    var mcpDisplayText: String { (self as? MCPError)?.displayText ?? localizedDescription }
+    /// The text to show a person for this error: ours when the app wrote it,
+    /// the system's for the network ("The Internet connection appears to be
+    /// offline."), and otherwise a plain sentence rather than an error dump.
+    var mcpDisplayText: String {
+        if let urlError = self as? URLError { return urlError.localizedDescription }
+        return (self as? any LocalizedError)?.errorDescription ?? ServerErrorText.generic
+    }
 }
 
 // MARK: - Identity and confirmation

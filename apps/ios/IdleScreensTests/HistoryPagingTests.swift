@@ -56,6 +56,6 @@ final class MCPCatalogTests: XCTestCase {
         let json = #"{"note":"…","findings":[{"id":"F7","title":"t","status":"open"}],"submissions":[{"id":"X1","title":"s","kind":"docs","severity":"minor","status":"open","votes":2,"hits":3}],"findingsAsOf":"2026-10-01"}"#
         let feedback = try JSONDecoder().decode(MCPCatalog.Feedback.self, from: Data(json.utf8))
         XCTAssertEqual(feedback.findings.first?.id, "F7")
-        XCTAssertEqual(feedback.submissions?.first?.votes, 2)
+        XCTAssertEqual(feedback.submissions?.map(\.id), ["X1"], "counted, never quoted")
     }
 }

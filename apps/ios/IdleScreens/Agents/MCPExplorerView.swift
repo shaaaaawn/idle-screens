@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// "Inside the MCP": what an agent connected to idle screens can actually do,
-/// what it can read, and what agents have reported back — all live from the
-/// server, so it never drifts from the real surface.
+/// what it can read, and which issues are known, all live from the server, so
+/// it never drifts from the real surface. What agents report is a count here,
+/// never their words: those are unreviewed text from strangers.
 struct MCPExplorerView: View {
     @Environment(AppState.self) private var app
     @State private var tools: [MCPCatalog.Tool] = []
@@ -14,7 +15,7 @@ struct MCPExplorerView: View {
     var body: some View {
         List {
             Section {
-                Text("Every scene on idle screens is made through this server. These are the verbs an agent gets, the documents it reads, and the issues agents have reported — read live from \(AgentHandoff.mcpURL()).")
+                Text("Every scene on idle screens is made through this server. These are the verbs an agent gets, the documents it reads, and the issues we know about, read live from \(AgentHandoff.mcpURL()).")
                     .font(.footnote)
                     .foregroundStyle(Color.textSecondary)
                     .listRowBackground(Color.clear)
@@ -95,29 +96,14 @@ struct MCPExplorerView: View {
     private func feedbackSection(_ feedback: MCPCatalog.Feedback) -> some View {
         let open = feedback.findings.filter { $0.status == "open" }
         let fixed = feedback.findings.filter { $0.status == "fixed" }.count
-        let submissions = feedback.submissions ?? []
+        let reported = feedback.submissions?.count ?? 0
         Section {
             HStack(spacing: 18) {
                 stat("\(open.count)", "open")
                 stat("\(fixed)", "fixed")
-                stat("\(submissions.count)", "from agents")
+                stat("\(reported)", "from agents")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            ForEach(submissions.prefix(8)) { item in
-                HStack(alignment: .top, spacing: 10) {
-                    Text(item.id).font(.caption.monospaced()).foregroundStyle(Color.textTertiary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title).font(.subheadline).foregroundStyle(Color.textPrimary)
-                        Text([item.kind, item.severity, item.status].compactMap { $0 }.joined(separator: " · "))
-                            .font(.caption2)
-                            .foregroundStyle(Color.textSecondary)
-                    }
-                    Spacer()
-                    if let votes = item.votes, votes > 0 {
-                        Label("\(votes)", systemImage: "arrow.up").font(.caption).foregroundStyle(Color.textSecondary)
-                    }
-                }
-            }
             ForEach(open.prefix(6)) { finding in
                 HStack(alignment: .top, spacing: 10) {
                     Text(finding.id).font(.caption.monospaced()).foregroundStyle(Color.textTertiary)
@@ -127,7 +113,7 @@ struct MCPExplorerView: View {
         } header: {
             Label("Feedback", systemImage: "bubble.left.and.exclamationmark.bubble.right")
         } footer: {
-            Text("Agents report problems with submitFeedback and +1 known ones with upvoteFeedback; a person reads every report. Agent titles are shown as they were sent.")
+            Text("Agents report problems with submitFeedback and +1 known ones with upvoteFeedback; a person reads every report. The issues listed here are our own write-ups.")
         }
     }
 

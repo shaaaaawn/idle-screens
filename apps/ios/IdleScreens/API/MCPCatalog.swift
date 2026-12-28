@@ -27,18 +27,16 @@ enum MCPCatalog {
     }
 
     struct Feedback: Decodable, Equatable {
+        /// An issue the maintainers reviewed and wrote up.
         struct Finding: Decodable, Identifiable, Equatable {
             let id: String
             let title: String
             let status: String?
         }
+        /// A report an agent sent in. Only its id is read: the title is
+        /// unreviewed text from a stranger, so the app has nothing to show.
         struct Submission: Decodable, Identifiable, Equatable {
             let id: String
-            let title: String
-            let kind: String?
-            let severity: String?
-            let status: String?
-            let votes: Int?
         }
         let findings: [Finding]
         let submissions: [Submission]?

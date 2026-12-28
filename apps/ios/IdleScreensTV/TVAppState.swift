@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import TVServices
 
 /// Root state for the tvOS viewer: gallery, channel selection, WS lifecycle,
 /// capability tier, and the latest scene data.
@@ -210,7 +211,10 @@ final class TVAppState {
             ws: ChannelWSClient(),
             pair: PairClient(baseURL: baseURL, transport: transport),
             baseURL: baseURL,
-            hidden: HiddenChannels(),
+            // The Top Shelf leaves out what is hidden here.
+            hidden: HiddenChannels(storage: .userDefaults.mirrored { ids in
+                if HiddenShelf.publish(ids) { TVTopShelfContentProvider.topShelfContentDidChange() }
+            }),
             keys: keys
         )
     }
@@ -273,7 +277,7 @@ final class TVAppState {
         } catch {
             // Keep showing cached content on refresh failure; only surface
             // the error when there is nothing to show at all.
-            if channels.isEmpty { galleryError = error.localizedDescription }
+            if channels.isEmpty { galleryError = error.mcpDisplayText }
         }
         // Shelves are enrichment: a failure here just means the grid falls
         // back to id-derived shelf titles, never an error state.
@@ -430,7 +434,7 @@ final class TVAppState {
 
     /// File a viewer's report on a channel (see `ContentReport`).
     func reportChannel(_ channelId: String, reason: ContentReport.Reason) async throws {
-        try await mcp.reportChannel(channelId: channelId, reason: reason)
+        try await gallery.reportChannel(channelId: channelId, reason: reason)
     }
 
     func surf(_ step: Int) {
@@ -596,9 +600,7 @@ final class TVAppState {
     /// How long Replay and Shuffle hold each scene. `-hold <seconds>` shortens
     /// it so a test can watch an advance without waiting two minutes.
     static let sceneHoldSeconds: TimeInterval = {
-        let args = ProcessInfo.processInfo.arguments
-        if let i = args.firstIndex(of: "-hold"), args.indices.contains(i + 1),
-           let seconds = Double(args[i + 1]), seconds > 0 { return seconds }
+        if let seconds = LaunchOptions.value("-hold").flatMap(Double.init), seconds > 0 { return seconds }
         return 120
     }()
 
@@ -1300,7 +1302,7 @@ final class TVAppState {
                                                  publicKey: ScreenKey.publicKey())
             pairError = nil
         } catch {
-            pairError = error.localizedDescription
+            pairError = error.mcpDisplayText
         }
     }
 
@@ -2131,8 +2133,7 @@ final class TVAppState {
 
 enum TVConfig {
     static let baseURL: String = {
-        ProcessInfo.processInfo.environment["IDLE_SCREENS_BASE_URL"]
-            ?? "https://idlescreens.com"
+        LaunchOptions.baseURL
     }()
 }
 

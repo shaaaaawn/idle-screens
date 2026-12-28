@@ -305,7 +305,7 @@ extension AppState {
             if let pairError = error as? PairError, case .httpError = pairError {
                 pairClaimError = "That code didn't work. It may have expired — your screen can show a fresh one."
             } else {
-                pairClaimError = error.localizedDescription
+                pairClaimError = error.mcpDisplayText
             }
             return false
         }
@@ -397,7 +397,7 @@ extension AppState {
                 savePairedScreens()
                 pairPushError = "\(screen.kind.label) isn't answering — open idle screens on it and try again."
             } else {
-                pairPushError = error.localizedDescription
+                pairPushError = error.mcpDisplayText
             }
             return false
         }

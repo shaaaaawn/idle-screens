@@ -12,41 +12,32 @@ struct IdleScreensTVApp: App {
                 Group {
                     // Debug affordance: `-pair` renders the pairing QR screen
                     // directly (CLI screenshots — tvOS has no UI scripting).
-                    if ProcessInfo.processInfo.arguments.contains("-pair") {
+                    if LaunchOptions.has("-pair") {
                         PairView()
-                    } else if ProcessInfo.processInfo.arguments.contains("-settings") {
+                    } else if LaunchOptions.has("-settings") {
                         SettingsView()
-                    } else if ProcessInfo.processInfo.arguments.contains("-search") {
+                    } else if LaunchOptions.has("-search") {
                         // Debug: the search surface, optionally pre-filled with
                         // `-q <query>` — screenshotting results otherwise means
                         // spelling them out on the on-screen keyboard.
-                        SearchView(initialQuery: {
-                            let args = ProcessInfo.processInfo.arguments
-                            guard let i = args.firstIndex(of: "-q"),
-                                  args.indices.contains(i + 1) else { return "" }
-                            return args[i + 1]
-                        }())
-                    } else if ProcessInfo.processInfo.arguments.contains("-fallback") {
+                        SearchView(initialQuery: LaunchOptions.value("-q") ?? "")
+                    } else if LaunchOptions.has("-fallback") {
                         // Debug: the always-renderable ambient stand-in.
                         FallbackSceneView(channelId: "debug-preview")
-                    } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-classic"),
-                              ProcessInfo.processInfo.arguments.indices.contains(i + 1),
-                              let kind = ClassicSaverKind.supported(id: ProcessInfo.processInfo.arguments[i + 1]) {
+                    } else if let kind = LaunchOptions.value("-classic").flatMap({ ClassicSaverKind.supported(id: $0) }) {
                         // Debug: render a native classic-saver port in isolation
                         // (bisects renderer bugs from channel-routing bugs).
                         // -env / -mix exercise the aquarium's interpreters.
                         ClassicSaverView(kind: kind, seed: 7, params: {
                             var p: [String: String] = [:]
-                            let args = ProcessInfo.processInfo.arguments
-                            if let e = args.firstIndex(of: "-env"), args.indices.contains(e + 1) { p["environment"] = args[e + 1] }
-                            if let m = args.firstIndex(of: "-mix"), args.indices.contains(m + 1) { p["fishMix"] = args[m + 1] }
+                            if let environment = LaunchOptions.value("-env") { p["environment"] = environment }
+                            if let mix = LaunchOptions.value("-mix") { p["fishMix"] = mix }
                             return p
                         }())
-                    } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-poster"),
-                              ProcessInfo.processInfo.arguments.indices.contains(i + 1) {
+                    } else if let channel = LaunchOptions.value("-poster") {
                         // Debug: render one channel's poster tile in isolation
                         // (bisects card-composition bugs from preview bugs).
-                        PosterDebugView(channelId: ProcessInfo.processInfo.arguments[i + 1])
+                        PosterDebugView(channelId: channel)
                     } else {
                         MainTabView()
                     }
@@ -64,17 +55,15 @@ struct IdleScreensTVApp: App {
                 TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
                 // jumps straight into a channel, bypassing the grid (CLI testing).
-                let args = ProcessInfo.processInfo.arguments
-                if let i = args.firstIndex(of: "-channel"), args.indices.contains(i + 1) {
+                if let channel = LaunchOptions.value("-channel") {
                     // Let the tab/navigation hierarchy install its
                     // navigationDestination first — a binding that is already
                     // true at install time never pushes (cold-start quirk).
                     try? await Task.sleep(for: .milliseconds(300))
-                    appState.selectChannel(args[i + 1])
+                    appState.selectChannel(channel)
                     // Debug: `-past <n>` steps n scenes into the channel's
                     // history — the Left key, for a remote-less simulator.
-                    if let p = args.firstIndex(of: "-past"), args.indices.contains(p + 1),
-                       let steps = Int(args[p + 1]) {
+                    if let steps = LaunchOptions.value("-past").flatMap(Int.init) {
                         for _ in 0..<max(0, steps) {
                             try? await Task.sleep(for: .seconds(2.5))
                             appState.stepTimeline(older: true)

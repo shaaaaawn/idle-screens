@@ -35,69 +35,50 @@ final class ContentReportTests: XCTestCase {
 
     // MARK: Report
 
-    func testReportArgumentsAreOnlyAppWrittenWords() {
-        let args = ContentReport.arguments(channelId: "pyramids", reason: .infringement, surface: "iPhone")
-        XCTAssertEqual(args["kind"], .string("other"))
-        XCTAssertEqual(args["channelId"], .string("pyramids"))
-        XCTAssertEqual(args["title"], .string("Content report: pyramids (infringement)"))
-        guard case .string(let body)? = args["body"] else { return XCTFail("no body") }
-        XCTAssertTrue(body.contains("the channel pyramids from"), body)
-        XCTAssertTrue(body.contains("Reason: Uses someone else's work or brand."), body)
-        XCTAssertTrue(body.contains("iPhone app"), body)
-        XCTAssertEqual(Set(args.keys), ["kind", "title", "body", "channelId"])
+    private func client(_ transport: MockTransport) -> GalleryClient {
+        GalleryClient(baseURL: URL(string: "https://example.com")!, transport: transport)
     }
 
-    /// Labels are agent-authored: an offensive name must not be republished
-    /// on the public board by the report about it.
-    func testReportNeverQuotesTheChannelLabel() {
-        let channel = PublicChannel(channelId: "c1", label: "SOME SLUR", tags: nil, viewers: nil)
-        let args = ContentReport.arguments(channelId: channel.id, reason: .hateful, surface: "iPhone")
-        for case .string(let text) in args.values {
-            XCTAssertFalse(text.contains("SOME SLUR"), text)
-        }
-    }
-
-    /// The server caps title at 120 and channelId at 64; the longest id plus
-    /// the longest reason must still fit.
-    func testReportTitleFitsTheServerCap() {
-        let id = String(repeating: "x", count: 64)
-        for reason in ContentReport.Reason.allCases {
-            guard case .string(let title)? = ContentReport.arguments(
-                channelId: id, reason: reason, surface: "Apple TV")["title"] else {
-                return XCTFail("no title")
-            }
-            XCTAssertLessThanOrEqual(title.count, 120, title)
-        }
-    }
-
-    func testReportChannelSendsSubmitFeedbackAttributed() async throws {
+    /// The private route, and nothing in the body but the id, the reason and
+    /// the app: the server refuses unknown reasons, and a label is
+    /// agent-written text that has no business in a report.
+    func testReportGoesToThePrivateRoute() async throws {
         let transport = MockTransport()
-        transport.handler = { _ in (MockTransport.mcpEnvelope(resultText: #"{"id":"X1"}"#), 200) }
-        let client = MCPClient(baseURL: URL(string: "https://example.com")!, transport: transport)
-        try await client.reportChannel(channelId: "fishtank", reason: .sexual)
+        transport.handler = { _ in (Data(#"{"ok":true,"id":"R12","count":3}"#.utf8), 200) }
+        try await client(transport).reportChannel(channelId: "fishtank", reason: .sexual)
 
+        XCTAssertEqual(transport.requests.count, 1)
         let request = try XCTUnwrap(transport.requests.first)
-        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any]
-        let params = body?["params"] as? [String: Any]
-        XCTAssertEqual(params?["name"] as? String, "submitFeedback")
-        let args = try XCTUnwrap(params?["arguments"] as? [String: Any])
-        XCTAssertEqual(args["channelId"] as? String, "fishtank")
-        XCTAssertEqual(args["kind"] as? String, "other")
-        XCTAssertEqual(args["harness"] as? String, "idlescreens-ios")
-        XCTAssertFalse((args["intent"] as? String ?? "").isEmpty)
-        XCTAssertNil(args["agent"], "no AI acts here")
+        XCTAssertEqual(request.url?.absoluteString, "https://example.com/api/report")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+        XCTAssertEqual(body, ["channelId": "fishtank", "reason": "sexual", "surface": "ios"])
     }
 
-    func testRefusedReportThrows() async {
-        let transport = MockTransport()
-        transport.handler = { _ in
-            (MockTransport.mcpEnvelope(resultText: #"{"error":"The feedback queue is full"}"#, isError: true), 200)
+    /// The server's list (`REPORT_REASONS` in idle-server's content-report.ts):
+    /// a reason it doesn't know is refused, and the report lost.
+    func testReasonsAreTheServers() {
+        XCTAssertEqual(ContentReport.Reason.allCases.map(\.rawValue),
+                       ["sexual", "violent", "hateful", "harassment", "infringement", "misleading", "other"])
+    }
+
+    func testRefusedReportThrowsWithoutTheServersWords() async {
+        for (status, body) in [(429, #"{"error":"Rate limit: too many writes","code":"rate_limited"}"#),
+                               (404, #"{"error":"No such channel"}"#),
+                               (503, "<html>upstream</html>"),
+                               (200, #"{"ok":false}"#)] {
+            let transport = MockTransport()
+            transport.handler = { _ in (Data(body.utf8), status) }
+            do {
+                try await client(transport).reportChannel(channelId: "fishtank", reason: .other)
+                XCTFail("a refused report must not read as sent (\(status))")
+            } catch {
+                XCTAssertFalse(error.mcpDisplayText.contains("Rate limit:"), error.mcpDisplayText)
+                XCTAssertFalse(error.mcpDisplayText.contains("No such"), error.mcpDisplayText)
+                XCTAssertFalse(error.mcpDisplayText.contains("html"), error.mcpDisplayText)
+            }
         }
-        let client = MCPClient(baseURL: URL(string: "https://example.com")!, transport: transport)
-        do {
-            try await client.reportChannel(channelId: "fishtank", reason: .other)
-            XCTFail("a refused report must not read as sent")
-        } catch {}
     }
 
     // MARK: Hide

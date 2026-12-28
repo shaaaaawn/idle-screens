@@ -43,34 +43,33 @@ struct IdleScreensApp: App {
                     // Crash/hang capture: MetricKit delivers the previous
                     // run's diagnostics shortly after launch.
                     CrashReporter.shared.start()
-                    if ProcessInfo.processInfo.arguments.contains("-print-diagnostics") {
+                    if LaunchOptions.has("-print-diagnostics") {
                         CrashReporter.shared.printReports()
                     }
 
                     // Debug affordance (CLI testing, mirrors the TV's -channel):
                     // `simctl launch booted <id> -pair <code>` claims a pair
                     // code headlessly; `-push <channel>` pushes to the TV.
-                    let args = ProcessInfo.processInfo.arguments
-                    if let i = args.firstIndex(of: "-pair"), args.indices.contains(i + 1) {
-                        await appState.claimPairCode(args[i + 1])
+                    if let code = LaunchOptions.value("-pair") {
+                        await appState.claimPairCode(code)
                     }
-                    if let i = args.firstIndex(of: "-push"), args.indices.contains(i + 1) {
-                        await appState.pushToAllScreens(channelId: args[i + 1])
+                    if let channel = LaunchOptions.value("-push") {
+                        await appState.pushToAllScreens(channelId: channel)
                     }
                     // `-seed-screens` fakes one paired screen per platform so
                     // the Screens tab can be reviewed before the pairing
                     // service is reachable. Debug/QA only — no tokens, so
                     // pushes from these will fail loudly rather than silently.
                     #if DEBUG
-                    if args.contains("-seed-screens") {
+                    if LaunchOptions.has("-seed-screens") {
                         appState.seedDemoScreens()
                     }
                     // `-orientation landscape` turns an iPhone sim sideways
                     // headlessly (simctl has no rotate). iPhone only: iPadOS
                     // refuses programmatic turns for multitasking apps.
-                    if let i = args.firstIndex(of: "-orientation"), args.indices.contains(i + 1) {
+                    if let turn = LaunchOptions.value("-orientation") {
                         try? await Task.sleep(for: .seconds(1.5))   // after the feed has appeared
-                        let mask: UIInterfaceOrientationMask = args[i + 1] == "landscape" ? .landscapeRight : .portrait
+                        let mask: UIInterfaceOrientationMask = turn == "landscape" ? .landscapeRight : .portrait
                         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
                             scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
                                 print("[orientation] \(error.localizedDescription)")

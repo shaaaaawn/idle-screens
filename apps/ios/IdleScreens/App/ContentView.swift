@@ -9,10 +9,9 @@ struct ContentView: View {
     /// that tab (watch, channels, agents, settings) so a capture script can
     /// reach it without driving taps.
     @State private var tab: String = {
-        let args = ProcessInfo.processInfo.arguments
-        guard let i = args.firstIndex(of: "-tab"), args.indices.contains(i + 1),
-              ["watch", "channels", "agents", "settings"].contains(args[i + 1]) else { return "watch" }
-        return args[i + 1]
+        guard let tab = LaunchOptions.value("-tab"),
+              ["watch", "channels", "agents", "settings"].contains(tab) else { return "watch" }
+        return tab
     }()
 
     @Environment(\.dynamicTypeSize) private var typeSize

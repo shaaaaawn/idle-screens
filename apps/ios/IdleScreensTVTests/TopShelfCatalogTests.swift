@@ -1,4 +1,5 @@
 import XCTest
+@testable import IdleScreensTV
 
 /// The Top Shelf carousel's picks (`IdleScreensTVTopShelf/TopShelfCatalog.swift`,
 /// compiled into this target): which channels, in what order, with what words,
@@ -24,6 +25,39 @@ final class TopShelfCatalogTests: XCTestCase {
         ], baseURL: base)
         XCTAssertEqual(entries.map(\.id), ["lobby", "math", "busy", "quiet"])
         XCTAssertEqual(entries.map(\.context), ["Featured", "Featured", "Live now", "Live now"])
+    }
+
+    /// Hidden means hidden on the home screen too, featured or not, and the
+    /// shelf still fills: the next channel takes the place.
+    func testHiddenChannelsStayOffTheShelfAndTheNextOneFillsIn() {
+        let wall = [channel("lobby", tags: ["featured"], rank: 1), channel("math", tags: ["featured"], rank: 2)]
+            + (0..<10).map { channel("c\($0)", viewers: 100 - $0) }
+        let entries = TopShelfCatalog.entries(from: wall, hidden: ["lobby", "c0"], baseURL: base)
+        XCTAssertEqual(entries.count, TopShelfCatalog.maxItems)
+        XCTAssertEqual(entries.map(\.id).prefix(2), ["math", "c1"])
+        XCTAssertFalse(entries.contains { ["lobby", "c0"].contains($0.id) })
+        XCTAssertEqual(TopShelfCatalog.entries(from: [channel("lobby")], hidden: ["lobby"], baseURL: base), [])
+    }
+
+    /// The app's half of the hand-off, through the real Keychain.
+    @MainActor func testHidingAndShowingReachesTheListTheShelfReads() {
+        let key = "test.topshelf.hidden"
+        KeychainHelper.delete(key: key)
+        defer { KeychainHelper.delete(key: key) }
+        // Hidden by a build that had no shared list: launching catches it up.
+        let stored = HiddenChannels.Storage.inMemory
+        stored.save(["old"])
+        let hidden = HiddenChannels(storage: stored.mirrored { HiddenShelf.publish($0, key: key) })
+        XCTAssertEqual(HiddenShelf.load(key: key), ["old"])
+        hidden.hide("new")
+        XCTAssertEqual(HiddenShelf.load(key: key), ["old", "new"])
+        hidden.unhide("old")
+        XCTAssertEqual(HiddenShelf.load(key: key), ["new"])
+        XCTAssertFalse(HiddenShelf.publish(["new"], key: key), "nothing changed: no shelf refresh")
+        hidden.unhide("new")
+        XCTAssertEqual(HiddenShelf.load(key: key), [])
+        KeychainHelper.saveLocal(key: key, data: Data("not a list".utf8))
+        XCTAssertNil(HiddenShelf.load(key: key), "unreadable is not the same as nothing hidden")
     }
 
     func testRankedFeaturedLeadThenTheRestAsListed() {

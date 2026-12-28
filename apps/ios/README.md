@@ -92,7 +92,8 @@ xcrun simctl launch "$UDID" com.hermosalabs.idlescreens -channel lobby
 xcrun simctl io "$UDID" screenshot /tmp/shot.png    # output is in pixels, not points
 ```
 
-Debug launch arguments jump straight to one surface instead of walking there
+Debug launch arguments (Debug builds only; a Release build ignores them, and
+`IDLE_SCREENS_BASE_URL` too) jump straight to one surface instead of walking there
 with the remote: `-channel <id>` (add `-past <n>` to step n scenes into its history),
 `-classic <warp|rainstorm|metaquarium>`, `-poster <id>`, `-pair`, `-settings`,
 `-search [-q <query>]`, `-fallback`; with `-channel`, `-options` / `-report`
@@ -138,6 +139,12 @@ drawing, colour and size by `PathRaster` and placed per entity on both native
 tiers, the web engine's render-once cache.
 The 2D aquarium's unminted-breed icons are rendered from the breed models by
 `packages/saver-metaquarium/breeds/icons/` and ship to both sides.
+
+**The Top Shelf leaves out hidden channels.** The app copies its hidden list
+to a device-only Keychain item (`HiddenShelf`) in the access group both targets
+list, as the iPhone's widgets do. No App Group, so no new identifier. The
+two tvOS App Store profiles must allow that Keychain group; regenerate them if
+signing refuses it.
 
 **The Top Shelf banner is cropped.** tvOS 26 draws the static Top Shelf
 full-bleed behind the app row: the wide banner is scaled to ~1.31× the screen

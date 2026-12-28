@@ -216,7 +216,7 @@ extension AppState {
         do {
             savers = try await mcp.listSavers()
         } catch {
-            vjError = error.localizedDescription
+            vjError = error.mcpDisplayText
         }
     }
 

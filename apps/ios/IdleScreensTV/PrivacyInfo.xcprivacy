@@ -43,12 +43,31 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
+		<!--
+		  The id this app mints on first launch (TVAppState.deviceId, a random
+		  UUID, also under Settings, Diagnostics). It goes to the server with the
+		  channel socket and when pairing, so a paired phone can reach this TV.
+		  Linked: there are no accounts, but Apple counts data tied to a
+		  device, and the server keeps this id with the pairing.
+		-->
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeDeviceID</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
 	</array>
 	<!--
 	  CA92.1 — app-owned defaults only. NOT 1C8F.1: that code is for defaults
 	  shared through an App Group, and there is no App Group in this project
-	  (IdleScreens.entitlements carries associated-domains and nothing else, and
-	  the Top Shelf extension reads no defaults at all). Re-check this code if an
+	  (the app and its Top Shelf extension share the hidden channels through the
+	  Keychain, and the extension reads no defaults at all). Re-check this code if an
 	  App Group is ever added.
 	-->
 	<key>NSPrivacyAccessedAPITypes</key>
