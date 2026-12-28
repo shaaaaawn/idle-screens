@@ -56,7 +56,8 @@ live steers), `rock`, `life.stagger`, `reveal.rise`, `textBlock.number`, the
 (2026-10-25 — motion vocabulary); path paint on `points` polygons,
 `textBlock.number.minDigits`, `stroke.draw.mode` and `transform.scaleY`
 (2026-10-27 — small format adds); `phase` and `loop` (`once` / `hold`) on
-`path` motion (2026-11-06 — choreographed paths).
+`path` motion (2026-11-06 — choreographed paths); layer `info` (2026-12-28 — pointable
+marks).
 
 ## Safety invariants
 
@@ -138,6 +139,33 @@ without them carries none of these guarantees.
   another), and a pattern formed only where a sequence's bed and segment
   overlap when each is checked on its own.
 - Saturated-red flashes, beyond the validator's approximate red check.
+
+## Pointable marks (`info`)
+
+A layer may say what its entities stand for, so a host can show it when a
+person points at one — a dashboard, a heads-up display.
+
+```jsonc
+{ "key": "review", "count": 2, "sprite": { ... }, "motion": { "type": "orbit", ... },
+  "info": [
+    { "title": "factory#81", "detail": "Tribune is reviewing it", "href": "/status/prs/shaaaaawn/factory/81" },
+    { "title": "infra#66", "detail": "Ready to merge" }
+  ] }
+```
+
+`info` is one object for every entity, or an array in entity order (an entity
+past its end has none). `title` is 1..120 characters, `detail` up to 400, and
+`href` is `https://…` or a root-relative `/path`, up to 2000 characters;
+anything else is refused.
+It draws nothing and is not part of the structural signature, so new data
+glides in without re-seeding the layer.
+
+A compiled scene answers where those marks are in the last painted frame:
+`hasHotspots(instance)`, then `instance.hotspots()` for all of them or
+`instance.hitTest(x, y, slop)` for the topmost one whose box, widened by
+`slop` px (default 6), holds a point (CSS px of the mount). The box is
+axis-aligned and, except for path drawings, ignores an entity's own rotation; text widths are estimated. The runtime never follows `href`: that is the host's
+choice. Sequences do not offer this yet, and native clients ignore `info`.
 
 ## Validation semantics
 

@@ -16,6 +16,7 @@ import {
   easeSmooth,
   lerpSpec,
   lerpValue,
+  pathLeaf,
   readSpecPath,
   resolveSpecPath,
   STEER_EASES,
@@ -23,9 +24,9 @@ import {
   textStringsDiffer,
   type SteerDelta,
 } from './steer';
-import { transformOrigin } from './paint';
+import { mapBox, paintMap, transformOrigin } from './paint';
 import { nextKeyAfter, resolveTimelineAt, timelineSampleTimesAfter } from './timeline';
-import type { FieldBackground, IdleSequence, LayerSpec, LayerTransform, PathGradient, SaverSpec, SpriteSpec, TextNumber, WipeTransition } from './types';
+import type { FieldBackground, IdleSequence, LayerInfo, LayerSpec, LayerTransform, PathGradient, SaverSpec, SpriteSpec, TextNumber, WipeTransition } from './types';
 import { LIMITS } from './types';
 import { FIELD_RASTER_SHORT_SIDE, FIELD_RASTER_SHORT_SIDE_LOW, fieldRgbAt, fieldSampleTime } from './field';
 import { createFinishPass, createSceneCanvas, presentWithFinish, type FinishPass } from './finish';
@@ -213,6 +214,30 @@ interface SpecInstanceOptions {
 
 const clamp01 = (v: number): number => (v <= 0 ? 0 : v >= 1 ? 1 : v);
 
+/** One pointable entity: its `info`, and where it was in the last painted frame (CSS px of the mount). */
+export interface Hotspot {
+  layer: number;
+  key: string | undefined;
+  entity: number;
+  info: LayerInfo;
+  x: number;
+  y: number;
+  halfWidth: number;
+  halfHeight: number;
+}
+
+/** A compiled scene whose entities can be pointed at — see `LayerSpec.info`. A sequence does not offer this yet. */
+export interface InteractiveSaverInstance extends SaverInstance {
+  hotspots(): Hotspot[];
+  /** The topmost hotspot within `slop` px of (x, y), or null. */
+  hitTest(x: number, y: number, slop?: number): Hotspot | null;
+}
+
+export function hasHotspots(inst: SaverInstance): inst is InteractiveSaverInstance {
+  const some = inst as Partial<InteractiveSaverInstance>;
+  return typeof some.hitTest === 'function' && typeof some.hotspots === 'function';
+}
+
 /** A live steer held on a timeline scene — see `SpecInstance.overrides`. */
 interface TimelineOverride {
   /** The path's last segment — lets a whole-`transform` glide fill identity fields (see `lerpValue`). */
@@ -252,7 +277,7 @@ const steerId = (d: SteerDelta): string => `${d.t}|${JSON.stringify(d.value)}`;
 /** Arm one steer on a timeline scene at scene time `now` — the steering rule: held until the path's next key, or sticky when no key will touch it. */
 function armOverride(authored: SaverSpec, path: string, from: unknown, to: unknown, now: number, glide: number, ease?: string): TimelineOverride {
   const next = nextKeyAfter(authored, path, now);
-  const o: TimelineOverride = { leaf: path.slice(path.lastIndexOf('.') + 1), from, to, t0: now, dur: glide, until: next ? next.at : Number.POSITIVE_INFINITY, outDur: next ? next.dur : 0 };
+  const o: TimelineOverride = { leaf: pathLeaf(path), from, to, t0: now, dur: glide, until: next ? next.at : Number.POSITIVE_INFINITY, outDur: next ? next.dur : 0 };
   if (ease) o.ease = ease;
   return o;
 }
@@ -2057,6 +2082,75 @@ class SpecInstance implements SaverInstance {
     return this.effSpec;
   }
 
+  hotspots(): Hotspot[] {
+    const t = this.sceneNow();
+    const unit = this.effSpec.units === 'px' ? 1 : Math.min(this.w, this.h);
+    const out: Hotspot[] = [];
+    this.layers.forEach((built, li) => {
+      const layer = built.layer;
+      const info = layer.info;
+      if (!info) return;
+      const group = layer.group === undefined ? undefined : this.effSpec.groups?.[layer.group];
+      const lifeA = lifeAlphaAt(layer.life, t) * clamp01(layer.opacity ?? 1) * clamp01(group?.opacity ?? 1);
+      if (lifeA <= 0) return;
+      const parentE = this.parentEntityFor(built);
+      const map = paintMap(this.effSpec, layer, this.w, this.h, unit);
+      built.entities.forEach((e, ei) => {
+        const own = Array.isArray(info) ? info[ei] : info;
+        if (!own) return;
+        if (layer.life?.stagger && lifeStaggerAt(layer.life, t, ei) <= 0) return;
+        // Between its `emit` events, or with no alpha at all, there's nothing to point at.
+        if (alphaAt(e, t) <= 0) return;
+        if (layer.sprite.kind === 'textBlock' && (layer.sprite.opacity ?? 1) <= 0) return;
+        const at = this.entityPos(e, t, parentE);
+        let ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale(), Math.min(this.w, this.h));
+        if (layer.sprite.kind === 'streak') {
+          // A streak trails behind its position, along the way it's heading.
+          const along = (headingAt(e, t, this.w, this.h) ?? 0) + rotationAt(e, t);
+          const dx = (-Math.cos(along) * sizeAt(e, t)) / 2;
+          const dy = (-Math.sin(along) * sizeAt(e, t)) / 2;
+          const pen = strokeHalf(layer.sprite.width, unit);
+          ext = { dx, dy, halfX: Math.abs(dx) + pen, halfY: Math.abs(dy) + pen };
+        } else if (layer.sprite.kind === 'ring') {
+          const r = sizeAt(e, t) / 2 + strokeHalf(layer.sprite.width, unit);
+          ext = { dx: 0, dy: 0, halfX: r, halfY: r };
+        } else if (layer.sprite.kind === 'polygon' && isPathPolygon(layer.sprite)) {
+          // A drawing's unit box, as `span` stretches it and `origin` shifts it.
+          const r = sizeAt(e, t) / 2;
+          const fr = pathFrame(layer.sprite, r, this.w, this.h);
+          const pen = (pathParts(layer.sprite).reduce((m, p) => Math.max(m, p.stroke?.width ?? 0), 0) * r) / 2;
+          const x = -fr.ox * fr.sx;
+          const y = -fr.oy * fr.sy;
+          let drawn = { x0: x - fr.sx - pen, y0: y - fr.sy - pen, x1: x + fr.sx + pen, y1: y + fr.sy + pen };
+          // The drawing turns about the entity's position, so a stretched one moves a long way.
+          const rot = rotationAt(e, t);
+          if (rot) {
+            const c = Math.cos(rot), sn = Math.sin(rot);
+            drawn = mapBox((p) => ({ x: p.x * c - p.y * sn, y: p.x * sn + p.y * c }), drawn);
+          }
+          ext = { dx: (drawn.x0 + drawn.x1) / 2, dy: (drawn.y0 + drawn.y1) / 2, halfX: (drawn.x1 - drawn.x0) / 2, halfY: (drawn.y1 - drawn.y0) / 2 };
+        }
+        const cx = at.x + ext.dx;
+        const cy = at.y + ext.dy;
+        let box = { x0: cx - ext.halfX, y0: cy - ext.halfY, x1: cx + ext.halfX, y1: cy + ext.halfY };
+        // All four corners, so a turned or one-axis-stretched layer keeps the shape it paints.
+        if (map) box = mapBox(map, box);
+        out.push({ layer: li, key: layer.key, entity: ei, info: own, x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2, halfWidth: (box.x1 - box.x0) / 2, halfHeight: (box.y1 - box.y0) / 2 });
+      });
+    });
+    return out;
+  }
+
+  hitTest(x: number, y: number, slop = 6): Hotspot | null {
+    const all = this.hotspots();
+    // Painted last is on top, so it wins.
+    for (let i = all.length - 1; i >= 0; i--) {
+      const h = all[i]!;
+      if (Math.abs(x - h.x) <= h.halfWidth + slop && Math.abs(y - h.y) <= h.halfHeight + slop) return h;
+    }
+    return null;
+  }
+
   /**
    * Deterministic, frame-addressable render (shared by the rAF loop).
    *
@@ -2217,6 +2311,47 @@ class SpecInstance implements SaverInstance {
     this.finishPass = null;
     if (this.ownsCanvas && typeof HTMLCanvasElement !== 'undefined' && visible instanceof HTMLCanvasElement) visible.remove();
   }
+}
+
+/** Half the pen a ring or streak is painted with, as `drawEntity` sets `lineWidth`. */
+function strokeHalf(width: number | undefined, unit: number): number {
+  return Math.max(0.5, (width ?? (unit === 1 ? 2 : 0.002)) * unit) / 2;
+}
+
+/** Where an entity's mark is, about its position: an axis-aligned box, ignoring its own rotation. */
+function entityExtent(sprite: SpriteSpec, e: Entity, t: number, sz: number, unit: number, fontScale: number, shortSide: number): { dx: number; dy: number; halfX: number; halfY: number } {
+  const half = { dx: 0, dy: 0, halfX: sz / 2, halfY: sz / 2 };
+  const tall = e.size2 !== undefined && e.size > 0 ? e.size2 * (sz / e.size) : undefined;
+  if (sprite.kind === 'rect') return { ...half, halfY: (tall ?? sz) / 2 };
+  if (sprite.kind === 'bar') {
+    const box = barBox(sprite.direction ?? 'right', sz * barFraction(sprite, e.barIndex ?? 0), tall ?? sz * 0.2);
+    return { dx: box.cx, dy: box.cy, halfX: box.halfX, halfY: box.halfY };
+  }
+  if (sprite.kind === 'textBlock') {
+    // The painter sizes a block by the viewport whatever the scene's `units`.
+    const fs = sprite.fontSize * shortSide;
+    const lines = breakTextBlock(textBlockText(sprite), (sprite.maxWidth * shortSide) / fs, textMetricsClassFor(sprite.font));
+    const wrap = sprite.maxWidth * shortSide;
+    const width = lines.reduce((m, l) => Math.max(m, l.widthEm), 0) * fs;
+    const height = lines.length * (sprite.lineHeight ?? 1.4) * fs;
+    // With an anchor `position` names a point of the text; without, the wrap box's top-left.
+    const off = textBlockAnchorOffset(sprite, wrap, width, height);
+    const inkLeft = sprite.align === 'center' ? (wrap - width) / 2 : sprite.align === 'right' ? wrap - width : 0;
+    return { dx: off.dx + inkLeft + width / 2, dy: off.dy + height / 2, halfX: width / 2, halfY: height / 2 };
+  }
+  if (sprite.kind === 'text') {
+    // Real glyph widths are the platform's; a pointer only needs an estimate.
+    // As the painter reads it: the string showing now, at a px `font`'s own size if it names one, squeezed to `maxWidth`.
+    const px = sprite.font ? FONT_PX_RE.exec(sprite.font)?.[1] : undefined;
+    const size = px === undefined ? sz : Number(px) * fontScale;
+    const shown = sprite.strings[spriteIndexAt(e, t, sprite.strings.length)] ?? sprite.strings[0]!;
+    const natural = shown.length * size * 0.55;
+    const width = sprite.maxWidth ? Math.min(natural, sprite.maxWidth * unit) : natural;
+    const dx = sprite.align === 'left' ? width / 2 : sprite.align === 'right' ? -width / 2 : 0;
+    const dy = sprite.baseline === 'top' ? size / 2 : sprite.baseline === 'bottom' ? -size / 2 : 0;
+    return { dx, dy, halfX: width / 2, halfY: size / 2 };
+  }
+  return half;
 }
 
 /**

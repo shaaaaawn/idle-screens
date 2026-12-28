@@ -21,7 +21,7 @@
  *   looks exactly like lap 7 (the value depends only on `t mod duration`).
  */
 import type { SaverSpec, Timeline, TimelineKey } from './types';
-import { applyDeltasShared, applyDeltasToSpec, canonicalSpecPath, easeGlide, lerpValue, readSpecPath } from './steer';
+import { applyDeltasShared, applyDeltasToSpec, canonicalSpecPath, easeGlide, lerpValue, pathLeaf, readSpecPath } from './steer';
 
 /** Default glide length for a key without `dur` — the same as a live steer's. */
 export const DEFAULT_KEY_DUR = 1000;
@@ -168,7 +168,7 @@ export function resolveTimelineAt(spec: SaverSpec, t: number, shared = false): S
   const deltas: Array<{ t: number; path: string; value: unknown }> = [];
   for (const [path, keys] of tracks) {
     const start = tl.loop ? keys[keys.length - 1]!.value : readSpecPath(base, path);
-    deltas.push({ t: 0, path, value: evalTrack(keys, start, tt, path.slice(path.lastIndexOf('.') + 1)) });
+    deltas.push({ t: 0, path, value: evalTrack(keys, start, tt, pathLeaf(path)) });
   }
   return shared ? applyDeltasShared(base, deltas) : applyDeltasToSpec(base, deltas);
 }
