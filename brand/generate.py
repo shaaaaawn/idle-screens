@@ -14,6 +14,8 @@ Bars always land on whole pixels, so they stay sharp down to 16px.
 """
 
 import argparse
+import struct
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -125,6 +127,21 @@ def save_ico(path):
     save(frames[0], path, format="ICO", sizes=[f.size for f in frames], append_images=frames[1:])
 
 
+def save_icns(path):
+    frames = {s: mac_icon(s) for s in (1024, 512, 256, 128, 64, 32, 16)}
+    save(frames[1024], path, append_images=list(frames.values())[1:])
+    # Pillow writes the Retina slots but not the plain 16px and 32px ones. Add
+    # them, and drop its table of contents (optional, and now incomplete).
+    data = path.read_bytes()[8:]
+    if data[:4] == b"TOC ":
+        data = data[struct.unpack(">I", data[4:8])[0]:]
+    for kind, size in ((b"icp4", 16), (b"icp5", 32)):
+        png = BytesIO()
+        frames[size].save(png, "PNG")
+        data += kind + struct.pack(">I", 8 + png.tell()) + png.getvalue()
+    path.write_bytes(b"icns" + struct.pack(">I", 8 + len(data)) + data)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--server", type=Path, help="an idle-server checkout to write the website's icons into")
@@ -154,8 +171,7 @@ def main():
             save(shelf(w * scale, h * scale), TV / f"{name}.imageset/icon-{w * scale}x{h * scale}@{scale}x.png")
 
     # Mac.
-    frames = [mac_icon(s) for s in (1024, 512, 256, 128, 64, 32, 16)]
-    save(frames[0], ROOT / "apps/mac/packaging/AppIcon.icns", append_images=frames[1:])
+    save_icns(ROOT / "apps/mac/packaging/AppIcon.icns")
 
     # Linux.
     write(svg(), ROOT / "apps/linux/packaging/icons/idle-screens.svg")
