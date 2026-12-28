@@ -1447,3 +1447,12 @@ export function linkPoint(curve: 'line' | 'x' | 'y' | undefined, a: { x: number;
   const across = (p: number, q: number) => (u * u * u + 3 * u * u * k) * p + (3 * u * k * k + k * k * k) * q;
   return curve === 'x' ? { x: along(a.x, b.x), y: across(a.y, b.y) } : { x: across(a.x, b.x), y: along(a.y, b.y) };
 }
+
+/** The widest a flow dash may be, in viewport units: traffic, not a wash that could flash an area. */
+export const MAX_FLOW_WIDTH = 0.02;
+
+/** A flow dash's width in the spec's units: as written, else twice the wire's, never past `MAX_FLOW_WIDTH`. */
+export function linkFlowWidth(links: { width?: number; flow?: { width?: number } }, defaultWidth: number, units?: string): number {
+  const max = units === 'px' ? MAX_FLOW_WIDTH * LIMITS.referenceViewport : MAX_FLOW_WIDTH;
+  return Math.min(max, links.flow?.width ?? (links.width ?? defaultWidth) * 2);
+}

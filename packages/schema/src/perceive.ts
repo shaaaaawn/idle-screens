@@ -29,6 +29,7 @@ import {
   lifeStaggerAt,
   linkEdges,
   linkPoint,
+  linkFlowWidth,
   linkMaxDistPx,
   positionAt,
   revealState,
@@ -1205,11 +1206,16 @@ export function luminanceGrid(
       const lrgb = linear ? (layer.links.color ? hexRgb(layer.links.color) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const wgt = Math.min(1, ((layer.links.width ?? defaultWidth) * scale) / cellH) * la * alphaScale;
+      // As the renderer: a wire into another layer shows only while that layer does.
+      const toKey = layer.links.mode === 'pairs' ? layer.links.to : undefined;
+      const other = toKey === undefined ? undefined : spec.layers.find((l) => l.key === toKey);
+      const otherA = !other ? 1 : lifeAlphaAt(other.life, tPass) * (other.opacity === undefined && other.group === undefined ? 1 : paintOpacity(spec, other));
+      const maxDistPx = linkMaxDistPx(layer.links, scale);
       // Flow dashes are light of their own: the wire's path again, at their
       // colour and width, for the share of its length they cover.
       const flow = layer.links.flow;
       const flowW = flow
-        ? Math.min(1, ((flow.width ?? (layer.links.width ?? defaultWidth) * 2) * scale) / cellH)
+        ? Math.min(1, (linkFlowWidth(layer.links, defaultWidth, spec.units) * scale) / cellH)
           * Math.min(1, (flow.length ?? flow.spacing / 4) / flow.spacing) * (flow.alpha ?? 1) * Math.min(1, lifeA) * alphaScale
         : 0;
       const flowColor = flow?.color ?? layer.links.color;
@@ -1220,7 +1226,9 @@ export function luminanceGrid(
         const pj = ends[edge.j]!;
         // A link lives as long as both its ends (a staggered layer's lifeA is only its gate).
         const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
-        if (env <= 0) continue;
+        const far = other ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, tPass, edge.j) : 1) : 1;
+        if (env * far <= 0) continue;
+        const faded = layer.links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - edge.dist / maxDistPx) : 1;
         // An S-curve stays inside its ends' box, so clipping the chord finds it too.
         const curved = layer.links.curve === 'x' || layer.links.curve === 'y';
         const clipped = curved ? ([0, 1] as const) : clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
@@ -1238,8 +1246,8 @@ export function luminanceGrid(
           const c = Math.floor(pt.x / cellW);
           const r = Math.floor(pt.y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-          compose(r * cols + c, lum, wgt * env, layer.blend, lrgb);
-          if (flowW > 0) compose(r * cols + c, flowLum, flowW * env, layer.blend, flowRgb);
+          compose(r * cols + c, lum, wgt * env * far, layer.blend, lrgb);
+          if (flowW > 0) compose(r * cols + c, flowLum, flowW * env * far * faded, layer.blend, flowRgb);
         }
       }
     }

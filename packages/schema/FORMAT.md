@@ -1030,7 +1030,7 @@ a scene can show that *this* goes to *that*.
 | `pairs` | required: `[from, to]` entity indices, 1..800. An index past a layer's end is skipped |
 | `to` | the `key` of the layer the second index counts in (default: this layer) |
 | `curve` | `"line"` (default), or `"x"` / `"y"`: an S-curve that leaves and arrives along that axis |
-| `flow` | `{ speed, spacing, length?, width?, color?, alpha? }`: dashes travelling start to end. Units as the spec's. `width` is at most 0.02 (21.6 px under `units: "px"`). Negative `speed` runs backwards; `speed` is at most 2 × `spacing` either way, so no point is passed more than twice a second |
+| `flow` | `{ speed, spacing, length?, width?, color?, alpha? }`: dashes travelling start to end. Units as the spec's. `width` (default: twice the wire's) is at most 0.02 (21.6 px under `units: "px"`). Negative `speed` runs backwards; `speed` is at most 2 × `spacing` either way, so no point is passed more than twice a second |
 
 `color`, `alpha` and `width` work as in the other modes; with no `color` each
 wire takes its start mark's colour, so a palette on the source layer colours

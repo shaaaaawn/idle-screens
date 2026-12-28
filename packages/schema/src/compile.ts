@@ -8,7 +8,7 @@ import {
   type SaverPlugin,
 } from '@idle-screens/core';
 import { assertValidSpec, assertValidSequence, validateSpec, validateSpecPaths } from './validate';
-import { alphaAt, breakTextBlock, textBlockText, buildEntities, entityScales, graphemeClusters, headingAt, lifeAlphaAt, lifeStaggerAt, linkEdges, linkMaxDistPx, positionAt, revealState, rotationAt, sizeAt, spriteIndexAt, textBlockAnchorOffset, textMetricsClassFor, trailSince, type Entity } from './simulate';
+import { alphaAt, breakTextBlock, textBlockText, buildEntities, entityScales, graphemeClusters, headingAt, lifeAlphaAt, lifeStaggerAt, linkEdges, linkMaxDistPx, linkFlowWidth, positionAt, revealState, rotationAt, sizeAt, spriteIndexAt, textBlockAnchorOffset, textMetricsClassFor, trailSince, type Entity } from './simulate';
 import {
   applyDeltasToSpec,
   canonicalSpecPath,
@@ -1793,9 +1793,10 @@ class SpecInstance implements SaverInstance {
         ctx.setLineDash([dash, spacing - dash]);
         // Scene time only, so a seek lands the dashes where playing would.
         ctx.lineDashOffset = -(((flow.speed * unitScale * t) / 1000) % spacing);
-        ctx.lineWidth = flow.width !== undefined ? flow.width * unitScale : lw * 2;
+        ctx.lineWidth = linkFlowWidth(links, defaultWidth, this.effSpec.units) * unitScale;
         ctx.strokeStyle = flow.color ?? resolvedColor;
-        ctx.globalAlpha = (flow.alpha ?? 1) * far * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
+        const faded = links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1;
+        ctx.globalAlpha = (flow.alpha ?? 1) * faded * far * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.lineWidth = lw;

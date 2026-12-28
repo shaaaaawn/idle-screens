@@ -1,3 +1,4 @@
+import { MAX_FLOW_WIDTH } from './simulate';
 import { LIMITS, SCHEMA_VERSION, type IdleSequence, type SaverSpec, type SpecError, type SpecWarning, type SpriteSpec, type TimelineKey, type ValidationResult } from './types';
 import { applyDeltasShared, canonicalSpecPath, describeStructuralDifferences, morphNothingMorphable, readSpecPath, steerablePaths, structuralSignature, suggestSpecPath } from './steer';
 import { canWrapMorph, morphChainRoot } from './sequence';
@@ -1175,7 +1176,6 @@ function validateFieldBackground(bg: Record<string, unknown>, err: (p: string, m
   }
 }
 
-const MAX_FLOW_WIDTH = 0.02;
 const KNOWN_FLOW = new Set(['speed', 'spacing', 'length', 'width', 'color', 'alpha']);
 const KNOWN_INFO = new Set(['title', 'detail', 'href', 'tags']);
 /** `https://host…` or `/path`: never `javascript:`, `data:`, `//host` or a backslash a browser would read as a slash. */
