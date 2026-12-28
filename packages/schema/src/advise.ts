@@ -450,7 +450,9 @@ export function adviseSpec(
       // Link lines are visual coverage too (for Mystify-style scenes they ARE the scene).
       if (layer.links) {
         const positions = entities.map((e) => positionAt(e, 0, w, h));
-        const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h);
+        const to = layer.links.to;
+        const targets = to === undefined ? undefined : allEntities[at.layers.findIndex((l) => l.key === to)]?.map((e) => positionAt(e, 0, w, h));
+        const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h, targets);
         const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
         const lwPx = (layer.links.width ?? defaultWidth) * scale;
         const la = layer.links.alpha ?? 1;

@@ -28,6 +28,7 @@ import {
   lifeAlphaAt,
   lifeStaggerAt,
   linkEdges,
+  linkPoint,
   linkMaxDistPx,
   positionAt,
   revealState,
@@ -135,6 +136,11 @@ function buildScene(spec: SaverSpec, opts: PerceiveOptions): BuiltScene {
     for (const e of entities) transforms.set(e, map);
   }
   return { w, h, scale, seed, layers, byKey, transforms };
+}
+
+/** Where the marks `links.to` names are, for `pairs` links that leave their layer. */
+function linkTargets(scene: BuiltScene, key: string | undefined, t: number): Array<{ x: number; y: number }> | undefined {
+  return key === undefined ? undefined : scene.byKey.get(key)?.map((e) => posOf(scene, e, t));
 }
 
 /** Position with layer-parented-orbit resolution (matches the renderer). */
@@ -1191,7 +1197,9 @@ export function luminanceGrid(
     if (layer.links) {
       const positions = entities.map((e) => posOf(scene, e, tPass));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h);
+      const targets = linkTargets(scene, layer.links.to, tPass);
+      const ends = targets ?? positions;
+      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, targets);
       const la = Math.min(1, (layer.links.alpha ?? 0.6) * lifeA);
       const lum = layer.links.color ? hexLuma(layer.links.color) : 0.7;
       const lrgb = linear ? (layer.links.color ? hexRgb(layer.links.color) : { r: 0.7, g: 0.7, b: 0.7 }) : undefined;
@@ -1199,11 +1207,13 @@ export function luminanceGrid(
       const wgt = Math.min(1, ((layer.links.width ?? defaultWidth) * scale) / cellH) * la * alphaScale;
       for (const edge of edges) {
         const pi = positions[edge.i]!;
-        const pj = positions[edge.j]!;
+        const pj = ends[edge.j]!;
         // A link lives as long as both its ends (a staggered layer's lifeA is only its gate).
         const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
         if (env <= 0) continue;
-        const clipped = clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
+        // An S-curve stays inside its ends' box, so clipping the chord finds it too.
+        const curved = layer.links.curve === 'x' || layer.links.curve === 'y';
+        const clipped = curved ? ([0, 1] as const) : clipSegmentToViewport(pi.x, pi.y, pj.x, pj.y, w, h);
         if (!clipped) continue;
         const [t0, t1] = clipped;
         const cx0 = pi.x + (pj.x - pi.x) * t0;
@@ -1214,8 +1224,9 @@ export function luminanceGrid(
         const steps = Math.min((cols + rows) * 2 + 2, Math.max(1, Math.ceil(clipDist / Math.min(cellW, cellH))));
         for (let i = 0; i <= steps; i++) {
           const k = t0 + ((t1 - t0) * i) / steps;
-          const c = Math.floor((pi.x + (pj.x - pi.x) * k) / cellW);
-          const r = Math.floor((pi.y + (pj.y - pi.y) * k) / cellH);
+          const pt = linkPoint(layer.links.curve, pi, pj, k);
+          const c = Math.floor(pt.x / cellW);
+          const r = Math.floor(pt.y / cellH);
           if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
           compose(r * cols + c, lum, wgt * env, layer.blend, lrgb);
         }
@@ -1948,7 +1959,7 @@ function rawDominance(spec: SaverSpec, opts: PerceiveOptions = {}): RawDominance
     if (layer.links && entities.length > 1) {
       const positions = entities.map((e) => posOf(scene, e, t));
       const motionWraps = ['drift', 'rise', 'wander'].includes(layer.motion.type);
-      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h);
+      const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false && motionWraps, w, h, linkTargets(scene, layer.links.to, t));
       const la = (layer.links.alpha ?? 0.6) * lifeA;
       const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
       const lw = (layer.links.width ?? defaultWidth) * scale;

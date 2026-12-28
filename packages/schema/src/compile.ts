@@ -231,6 +231,13 @@ export interface InteractiveSaverInstance extends SaverInstance {
   hotspots(): Hotspot[];
   /** The topmost hotspot within `slop` px of (x, y), or null. */
   hitTest(x: number, y: number, slop?: number): Hotspot | null;
+  /**
+   * Trace one thing: marks with `info` that lack `tag` (see `LayerInfo.tags`)
+   * dim to `dim` (default 0.15), as do links unless both ends stay lit. Marks
+   * without `info` are untouched. `null` shows everything again. View state
+   * only: it is not part of the spec and no other screen sees it.
+   */
+  focus(tag: string | null, opts?: { dim?: number }): void;
 }
 
 export function hasHotspots(inst: SaverInstance): inst is InteractiveSaverInstance {
@@ -1727,7 +1734,12 @@ class SpecInstance implements SaverInstance {
     const positions = built.entities.map((e) => this.entityPos(e, t, parentE));
     const unitScale = this.effSpec.units === 'px' ? 1 : Math.min(this.w, this.h);
     const maxDistPx = linkMaxDistPx(links, unitScale);
-    const edges = linkEdges(links, positions, maxDistPx, wrap, this.w, this.h);
+    const other = links.to === undefined ? undefined : this.layers.find((b) => b.layer.key === links.to);
+    const otherParent = other ? this.parentEntityFor(other) : null;
+    const targets = other?.entities.map((e) => this.entityPos(e, t, otherParent));
+    const ends = targets ?? positions;
+    const toLayer = other ?? built;
+    const edges = linkEdges(links, positions, maxDistPx, links.mode === 'pairs' ? false : wrap, this.w, this.h, targets);
     const defaultWidth = unitScale === 1 ? 1 : 1 / LIMITS.referenceViewport;
     const lw = (links.width ?? defaultWidth) * unitScale;
     ctx.lineWidth = lw;
@@ -1735,7 +1747,7 @@ class SpecInstance implements SaverInstance {
 
     for (const { i, j, dist } of edges) {
       const pi = positions[i]!;
-      const pj = positions[j]!;
+      const pj = ends[j]!;
       const ei = built.entities[i]!;
       let resolvedColor = links.color;
       if (!resolvedColor) {
@@ -1747,20 +1759,42 @@ class SpecInstance implements SaverInstance {
       let a = links.alpha ?? alphaAt(ei, t);
       // A staggered layer's lifeA is only its gate; a link lives as long as both its ends.
       if (life?.stagger) a *= Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j));
+      // A wire to another layer is there only while the mark at its far end is.
+      if (other) a *= lifeAlphaAt(other.layer.life, t) * clamp01(other.layer.opacity ?? 1) * (other.layer.life?.stagger ? lifeStaggerAt(other.layer.life, t, j) : 1);
+      const focus = Math.min(this.focusFactor(built, i), this.focusFactor(toLayer, j));
+      a *= focus;
       if (links.falloff && Number.isFinite(maxDistPx)) a *= Math.max(0, 1 - dist / maxDistPx);
       ctx.globalAlpha = a * lifeA;
       ctx.strokeStyle = resolvedColor;
       // Draw toward nearest image of pj (avoids full-canvas streaks at wrap seams)
       let dx = pj.x - pi.x;
       let dy = pj.y - pi.y;
-      if (wrap) {
+      if (wrap && links.mode !== 'pairs') {
         if (Math.abs(dx) > this.w / 2) dx = dx > 0 ? dx - this.w : dx + this.w;
         if (Math.abs(dy) > this.h / 2) dy = dy > 0 ? dy - this.h : dy + this.h;
       }
+      const to = { x: pi.x + dx, y: pi.y + dy };
       ctx.beginPath();
       ctx.moveTo(pi.x, pi.y);
-      ctx.lineTo(pi.x + dx, pi.y + dy);
+      if (links.curve === 'x' || links.curve === 'y') {
+        const x = links.curve === 'x';
+        ctx.bezierCurveTo(x ? pi.x + dx / 2 : pi.x, x ? pi.y : pi.y + dy / 2, x ? pi.x + dx / 2 : to.x, x ? to.y : pi.y + dy / 2, to.x, to.y);
+      } else ctx.lineTo(to.x, to.y);
       ctx.stroke();
+      const flow = links.flow;
+      if (flow && typeof ctx.setLineDash === 'function') {
+        const spacing = flow.spacing * unitScale;
+        const dash = Math.min(spacing, (flow.length ?? flow.spacing / 4) * unitScale);
+        ctx.setLineDash([dash, spacing - dash]);
+        // Scene time only, so a seek lands the dashes where playing would.
+        ctx.lineDashOffset = -(((flow.speed * unitScale * t) / 1000) % spacing);
+        ctx.lineWidth = flow.width !== undefined ? flow.width * unitScale : lw * 2;
+        ctx.strokeStyle = flow.color ?? resolvedColor;
+        ctx.globalAlpha = (flow.alpha ?? 1) * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineWidth = lw;
+      }
     }
   }
 
@@ -1817,7 +1851,7 @@ class SpecInstance implements SaverInstance {
     for (let ei = 0; ei < built.entities.length; ei++) {
       const e = built.entities[ei]!;
       // `life.stagger`: each entity's own shifted envelope (1 without one).
-      const entA = life?.stagger ? lifeA * lifeStaggerAt(life, t, ei) : lifeA;
+      const entA = (life?.stagger ? lifeA * lifeStaggerAt(life, t, ei) : lifeA) * this.focusFactor(built, ei);
       if (entA <= 0) continue;
       this.drawTrail(built, e, t, entA, parentE);
       if (override === null) {
@@ -1874,6 +1908,8 @@ class SpecInstance implements SaverInstance {
     if (!isPathPolygon(sp)) return false;
     if ((l.blend ?? 'source-over') !== 'source-over') return false;
     if (l.trail || l.links || this.paintOverrides?.has(li)) return false;
+    // A focused mark dims on its own, which a shared plate's signature doesn't see.
+    if (this.focused && l.info) return false;
     if (built.entities.length > 64) return false;
     const sig = this.layerSig(li, t);
     const prev = this.layerSigs.get(li);
@@ -2080,6 +2116,29 @@ class SpecInstance implements SaverInstance {
   /** The spec painted by the last frame (timeline and overrides resolved). */
   presentedSpec(): SaverSpec {
     return this.effSpec;
+  }
+
+  private focused: { tag: string; dim: number } | null = null;
+
+  /** 1, or the dim level for a mark that has `info` without the focused tag. */
+  private focusFactor(built: Built, entity: number): number {
+    const focus = this.focused;
+    const info = built.layer.info;
+    if (!focus || !info) return 1;
+    const own = Array.isArray(info) ? info[entity] : info;
+    return own?.tags?.includes(focus.tag) ? 1 : focus.dim;
+  }
+
+  focus(tag: string | null, opts: { dim?: number } = {}): void {
+    const next = tag === null ? null : { tag, dim: clamp01(opts.dim ?? 0.15) };
+    if (next?.tag === this.focused?.tag && next?.dim === this.focused?.dim) return;
+    this.focused = next;
+    // A running scene shows it on its next frame; a still one has to be asked.
+    if (this.paused) {
+      const now = this.sceneNow();
+      this.lastRenderT = Number.NEGATIVE_INFINITY;
+      this.renderFrame(now, this.seed);
+    }
   }
 
   hotspots(): Hotspot[] {

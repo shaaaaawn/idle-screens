@@ -34,7 +34,7 @@ export interface ScenePeriod {
   reasons: string[];
 }
 
-export type PeriodKind = 'timeline' | 'background' | 'pulse' | 'grow' | 'rock' | 'emit' | 'spin' | 'cycle' | 'caret' | 'path' | 'orbit';
+export type PeriodKind = 'timeline' | 'background' | 'pulse' | 'grow' | 'rock' | 'emit' | 'spin' | 'cycle' | 'caret' | 'path' | 'orbit' | 'flow';
 
 /**
  * Periodic parts that run on scene time and change smoothly, so a looping
@@ -42,10 +42,10 @@ export type PeriodKind = 'timeline' | 'background' | 'pulse' | 'grow' | 'rock' |
  * that does not divide their period still loops seamlessly on screen — only
  * an exact export of one lap would differ (F145, X725, X823).
  */
-export const SEAMLESS_PERIOD_KINDS: ReadonlySet<PeriodKind> = new Set(['spin', 'rock', 'pulse', 'grow']);
+export const SEAMLESS_PERIOD_KINDS: ReadonlySet<PeriodKind> = new Set(['spin', 'rock', 'pulse', 'grow', 'flow']);
 
 /** Spec-path leaves that set how fast or how often something repeats (a key on one makes the period itself time-varying). */
-const PERIOD_LEAF = /(^|\.)(period|rate|every|duration|spin|speed|blink|drift)$/;
+const PERIOD_LEAF = /(^|\.)(period|rate|every|duration|spin|speed|blink|drift|spacing)$/;
 
 const gcd = (a: number, b: number): number => { while (b) [a, b] = [b, a % b]; return a; };
 
@@ -121,6 +121,8 @@ export function scenePeriod(spec: SaverSpec, skip?: ReadonlySet<PeriodKind>): Sc
     if (layer.grow) add(`${at} grow`, layer.grow.period / rate, 'grow');
     if (layer.rock) add(`${at} rock`, layer.rock.period / rate, 'rock');
     if (layer.emit) add(`${at} emit`, layer.emit.every, 'emit');
+    const flow = layer.links?.flow;
+    if (flow && flow.speed !== 0) add(`${at} flow`, (flow.spacing / Math.abs(flow.speed)) * 1000, 'flow');
     const spin = range(layer.spin);
     // A drawing that is n-fold symmetric about its pivot looks the same every 360°/n
     // of spin (X709); a circle or ring never shows its spin at all.

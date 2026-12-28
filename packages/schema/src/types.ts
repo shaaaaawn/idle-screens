@@ -238,6 +238,22 @@ export interface Timeline {
   keys: TimelineKey[];
 }
 
+/** Dashes that travel a link — see `links.flow`. */
+export interface LinkFlow {
+  /** Travel per second, in the spec's units. Negative runs from the end to the start. */
+  speed: number;
+  /** Start of one dash to the start of the next. At most 2 dashes may pass a point each second. */
+  spacing: number;
+  /** Dash length. Default: a quarter of `spacing`. */
+  length?: number;
+  /** Default: twice the link's width. */
+  width?: number;
+  /** Default: the link's colour. */
+  color?: string;
+  /** Default 1. */
+  alpha?: number;
+}
+
 /** What one entity stands for — see `LayerSpec.info`. */
 export interface LayerInfo {
   /** Short name, up to 120 characters. */
@@ -246,6 +262,8 @@ export interface LayerInfo {
   detail?: string;
   /** Where to go for more: `https://…` or a root-relative `/path`. A host decides whether to follow it; nothing here does. */
   href?: string;
+  /** Names this mark shares with others, for `focus(tag)`: everything without the tag dims. */
+  tags?: string[];
 }
 
 export interface LayerSpec {
@@ -364,6 +382,9 @@ export interface LayerSpec {
    * - 'random': a fixed golden-ratio-stride wiring (k partners per entity,
    *   deterministic, no RNG draws) — breaks the crystalline k-nearest look.
    * `falloff` fades link alpha with distance/maxDist, killing pop-in at the cutoff.
+   * - 'pairs': exactly the edges listed in `pairs`, each `[from, to]` as entity
+   *   indices — a wiring diagram. With `to` (another layer's `key`) the second
+   *   index counts in that layer, so links run between layers.
    * `k` and `maxDist` are required for 'nearest' and 'random'; 'chain' needs
    * neither, except `maxDist` when `falloff` is set (it is the fade distance).
    * Capped at LIMITS.maxLinksK. Layer count must be <= LIMITS.maxLinkLayerCount when set.
@@ -374,9 +395,17 @@ export interface LayerSpec {
     color?: string;
     alpha?: number;
     width?: number;
-    mode?: 'nearest' | 'chain' | 'random';
+    mode?: 'nearest' | 'chain' | 'random' | 'pairs';
     falloff?: boolean;
     closed?: boolean;
+    /** `pairs` mode: the edges, `[from, to]`. An index past a layer's end is skipped. */
+    pairs?: [number, number][];
+    /** `pairs` mode: the `key` of the layer the second index counts in. Default: this layer. */
+    to?: string;
+    /** 'x' leaves and arrives horizontally, 'y' vertically (an S-curve). Default 'line'. */
+    curve?: 'line' | 'x' | 'y';
+    /** Dashes travelling along each link, from its start to its end: traffic. */
+    flow?: LinkFlow;
   };
   /**
    * Afterglow trail behind moving entities. Samples past positions analytically

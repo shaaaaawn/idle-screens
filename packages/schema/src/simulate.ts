@@ -966,16 +966,31 @@ export function linkMaxDistPx(links: { maxDist?: number }, scale: number): numbe
  * `linkMaxDistPx`) as no cutoff; the validator requires both outside chain mode.
  */
 export function linkEdges(
-  links: { k?: number; maxDist?: number; mode?: 'nearest' | 'chain' | 'random'; closed?: boolean },
+  links: { k?: number; maxDist?: number; mode?: 'nearest' | 'chain' | 'random' | 'pairs'; closed?: boolean; pairs?: [number, number][]; to?: string },
   positions: Array<{ x: number; y: number }>,
   maxDistPx: number,
   doWrap: boolean,
   w: number,
   h: number,
+  targets?: Array<{ x: number; y: number }>,
 ): LinkEdge[] {
   const n = positions.length;
   const mode = links.mode ?? 'nearest';
   const k = links.k ?? 1;
+  if (mode === 'pairs') {
+    // `j` indexes `targets` when the links go to another layer. A caller that
+    // can't place that layer gets no edges rather than wrong ones.
+    const ends = links.to === undefined ? positions : targets;
+    const out: LinkEdge[] = [];
+    if (!ends) return out;
+    for (const [i, j] of links.pairs ?? []) {
+      const a = positions[i];
+      const b = ends[j];
+      // Never the nearest image across a seam: a named wire goes where it says.
+      if (a && b) out.push({ i, j, dist: Math.hypot(b.x - a.x, b.y - a.y) });
+    }
+    return out;
+  }
   if (mode === 'chain') {
     const out: LinkEdge[] = [];
     for (let i = 0; i < n - 1; i++) {
@@ -1421,4 +1436,14 @@ export function revealState(lines: TextBlockLine[], reveal: TextRevealInput, tMs
   }
 
   return { progress, fullLines, partialText, caretLine, caretPrefix, glyphAlphas };
+}
+
+/** The point `k` (0..1) of the way along a link: straight, or an S-curve that leaves and arrives along `curve`'s axis. */
+export function linkPoint(curve: 'line' | 'x' | 'y' | undefined, a: { x: number; y: number }, b: { x: number; y: number }, k: number): { x: number; y: number } {
+  if (curve !== 'x' && curve !== 'y') return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+  // A cubic with its handles halfway along one axis, as `bezierCurveTo` draws it.
+  const u = 1 - k;
+  const along = (p: number, q: number) => u * u * u * p + 3 * u * u * k * ((p + q) / 2) + 3 * u * k * k * ((p + q) / 2) + k * k * k * q;
+  const across = (p: number, q: number) => (u * u * u + 3 * u * u * k) * p + (3 * u * k * k + k * k * k) * q;
+  return curve === 'x' ? { x: along(a.x, b.x), y: across(a.y, b.y) } : { x: across(a.x, b.x), y: along(a.y, b.y) };
 }

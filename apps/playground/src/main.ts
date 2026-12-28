@@ -51,7 +51,7 @@ import { wirePerceptionHarness } from './frame-perception';
 // lives with the breed intake's sources rather than in public/.
 import dracoShark from '../../../packages/saver-metaquarium/breeds/source/shark.glb?url';
 
-const SCHEMA_IDS = new Set(['aquarium', 'rain', 'snowfall', 'lanterns', 'sakura', 'dev-dashboard', 'orrery', 'constellation', 'comets', 'aurora', 'warp-tunnel', 'polygons', 'matrix-rain', 'procession', 'nostalghia-candle', 'haiku', 'pings', 'facets', 'relay-board']);
+const SCHEMA_IDS = new Set(['aquarium', 'rain', 'snowfall', 'lanterns', 'sakura', 'dev-dashboard', 'orrery', 'constellation', 'comets', 'aurora', 'warp-tunnel', 'polygons', 'matrix-rain', 'procession', 'nostalghia-candle', 'haiku', 'pings', 'facets', 'relay-board', 'wiring']);
 
 interface SaverGroup {
   id: string;
