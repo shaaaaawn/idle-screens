@@ -1177,12 +1177,13 @@ function validateFieldBackground(bg: Record<string, unknown>, err: (p: string, m
 
 const KNOWN_INFO = new Set(['title', 'detail', 'href']);
 /** `https://host…` or `/path`: never `javascript:`, `data:`, `//host` or a backslash a browser would read as a slash. */
-const INFO_HREF = /^(https:\/\/[^\s\\]+|\/(?![/\\])[^\s\\]*)$/;
+const INFO_HREF = /^(https:\/\/[^\s\\/?#:][^\s\\]*|\/(?![/\\])[^\s\\]*)$/;
 
 function validateInfo(info: unknown, path: string, err: (p: string, m: string) => void, warn: WarnFn): void {
   if (Array.isArray(info)) {
     if (info.length > LIMITS.maxPerLayer) return err(path, `at most ${LIMITS.maxPerLayer} entries`);
-    info.forEach((one, i) => validateOneInfo(one, `${path}[${i}]`, err, warn));
+    // By index, so a hole in the array is refused rather than skipped.
+    for (let i = 0; i < info.length; i++) validateOneInfo(info[i], `${path}[${i}]`, err, warn);
     return;
   }
   validateOneInfo(info, path, err, warn);
@@ -1191,8 +1192,10 @@ function validateInfo(info: unknown, path: string, err: (p: string, m: string) =
 function validateOneInfo(info: unknown, path: string, err: (p: string, m: string) => void, warn: WarnFn): void {
   if (!isObj(info)) return err(path, 'must be an object with a title');
   for (const k of unknownKeys(info, KNOWN_INFO)) warn(`${path}.${k}`, 'unknown-property', `unknown info property '${k}' — will be ignored${fieldHint(k, KNOWN_INFO)}`);
-  if (!isStr(info.title) || info.title.length === 0 || info.title.length > 120) err(`${path}.title`, 'must be a string of 1 to 120 characters');
-  if (info.detail !== undefined && (!isStr(info.detail) || info.detail.length > 400)) err(`${path}.detail`, 'must be a string of up to 400 characters');
+  // Characters as JSON Schema counts them: an emoji is one, not two.
+  const chars = (s: string) => [...s].length;
+  if (!isStr(info.title) || info.title.trim().length === 0 || chars(info.title) > 120) err(`${path}.title`, 'must be a string of 1 to 120 characters, not all spaces');
+  if (info.detail !== undefined && (!isStr(info.detail) || chars(info.detail) > 400)) err(`${path}.detail`, 'must be a string of up to 400 characters');
   if (info.href !== undefined && (!isStr(info.href) || info.href.length > 2000 || !INFO_HREF.test(info.href))) err(`${path}.href`, "must be an https:// address or a root-relative path like '/status'");
 }
 

@@ -155,15 +155,16 @@ person points at one — a dashboard, a heads-up display.
 
 `info` is one object for every entity, or an array in entity order (an entity
 past its end has none). `title` is 1..120 characters, `detail` up to 400, and
-`href` is `https://…` or a root-relative `/path`; anything else is refused.
+`href` is `https://…` or a root-relative `/path`, up to 2000 characters;
+anything else is refused.
 It draws nothing and is not part of the structural signature, so new data
 glides in without re-seeding the layer.
 
 A compiled scene answers where those marks are in the last painted frame:
 `hasHotspots(instance)`, then `instance.hotspots()` for all of them or
-`instance.hitTest(x, y)` for the topmost one under a point (CSS px of the
-mount). The box is axis-aligned and ignores an entity's own rotation; text
-widths are estimated. The runtime never follows `href`: that is the host's
+`instance.hitTest(x, y, slop)` for the topmost one whose box, widened by
+`slop` px (default 6), holds a point (CSS px of the mount). The box is
+axis-aligned and ignores an entity's own rotation; text widths are estimated. The runtime never follows `href`: that is the host's
 choice. Sequences do not offer this yet, and native clients ignore `info`.
 
 ## Validation semantics

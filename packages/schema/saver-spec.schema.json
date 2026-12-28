@@ -17,9 +17,9 @@
       "required": ["title"],
       "additionalProperties": false,
       "properties": {
-        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
         "detail": { "type": "string", "maxLength": 400 },
-        "href": { "type": "string", "maxLength": 2000, "pattern": "^(https://[^\\s\\\\]+|/(?![/\\\\])[^\\s\\\\]*)$" }
+        "href": { "type": "string", "maxLength": 2000, "pattern": "^(https://[^\\s\\\\/?#:][^\\s\\\\]*|/(?![/\\\\])[^\\s\\\\]*)$" }
       }
     },
     "pathD": { "type": "string", "minLength": 1, "maxLength": 65536, "description": "An SVG path d string (M L H V C S Q T A Z, absolute or relative) in the -1..1 unit box; flattens to at most 4096 points." },

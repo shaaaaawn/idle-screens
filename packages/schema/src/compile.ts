@@ -233,7 +233,8 @@ export interface InteractiveSaverInstance extends SaverInstance {
 }
 
 export function hasHotspots(inst: SaverInstance): inst is InteractiveSaverInstance {
-  return typeof (inst as Partial<InteractiveSaverInstance>).hitTest === 'function';
+  const some = inst as Partial<InteractiveSaverInstance>;
+  return typeof some.hitTest === 'function' && typeof some.hotspots === 'function';
 }
 
 /** A live steer held on a timeline scene — see `SpecInstance.overrides`. */
@@ -2101,7 +2102,7 @@ class SpecInstance implements SaverInstance {
         if (alphaAt(e, t) <= 0) return;
         if (layer.sprite.kind === 'textBlock' && (layer.sprite.opacity ?? 1) <= 0) return;
         const at = this.entityPos(e, t, parentE);
-        let ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale());
+        let ext = entityExtent(layer.sprite, e, t, sizeAt(e, t), unit, this.fontScale(), Math.min(this.w, this.h));
         if (layer.sprite.kind === 'streak') {
           // A streak trails behind its position, along the way it's heading.
           const along = (headingAt(e, t, this.w, this.h) ?? 0) + rotationAt(e, t);
@@ -2297,7 +2298,7 @@ class SpecInstance implements SaverInstance {
 }
 
 /** Where an entity's mark is, about its position: an axis-aligned box, ignoring its own rotation. */
-function entityExtent(sprite: SpriteSpec, e: Entity, t: number, sz: number, unit: number, fontScale: number): { dx: number; dy: number; halfX: number; halfY: number } {
+function entityExtent(sprite: SpriteSpec, e: Entity, t: number, sz: number, unit: number, fontScale: number, shortSide: number): { dx: number; dy: number; halfX: number; halfY: number } {
   const half = { dx: 0, dy: 0, halfX: sz / 2, halfY: sz / 2 };
   const tall = e.size2 !== undefined && e.size > 0 ? e.size2 * (sz / e.size) : undefined;
   if (sprite.kind === 'rect') return { ...half, halfY: (tall ?? sz) / 2 };
@@ -2306,13 +2307,16 @@ function entityExtent(sprite: SpriteSpec, e: Entity, t: number, sz: number, unit
     return { dx: box.cx, dy: box.cy, halfX: box.halfX, halfY: box.halfY };
   }
   if (sprite.kind === 'textBlock') {
-    const fs = sprite.fontSize * unit;
-    const lines = breakTextBlock(textBlockText(sprite), (sprite.maxWidth * unit) / fs, textMetricsClassFor(sprite.font));
-    const width = sprite.maxWidth * unit;
+    // The painter sizes a block by the viewport whatever the scene's `units`.
+    const fs = sprite.fontSize * shortSide;
+    const lines = breakTextBlock(textBlockText(sprite), (sprite.maxWidth * shortSide) / fs, textMetricsClassFor(sprite.font));
+    const wrap = sprite.maxWidth * shortSide;
+    const width = lines.reduce((m, l) => Math.max(m, l.widthEm), 0) * fs;
     const height = lines.length * (sprite.lineHeight ?? 1.4) * fs;
-    // With an anchor `position` names a point of the text; without, the box's top-left.
-    const off = textBlockAnchorOffset(sprite, width, width, height);
-    return { dx: off.dx + width / 2, dy: off.dy + height / 2, halfX: width / 2, halfY: height / 2 };
+    // With an anchor `position` names a point of the text; without, the wrap box's top-left.
+    const off = textBlockAnchorOffset(sprite, wrap, width, height);
+    const inkLeft = sprite.align === 'center' ? (wrap - width) / 2 : sprite.align === 'right' ? wrap - width : 0;
+    return { dx: off.dx + inkLeft + width / 2, dy: off.dy + height / 2, halfX: width / 2, halfY: height / 2 };
   }
   if (sprite.kind === 'text') {
     // Real glyph widths are the platform's; a pointer only needs an estimate.

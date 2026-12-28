@@ -35,7 +35,7 @@ describe('layer info', () => {
 
   it('gives each entity its own entry in order, and none past the end', () => {
     const inst = mount(scene({ ...dot({ count: 3, info: [{ title: 'one' }, { title: 'two' }] }), layout: { type: 'list', gap: 0.2 } }));
-    expect(inst.hotspots().map((h) => h.info.title)).toEqual(['one', 'two']);
+    expect(inst.hotspots().map((h) => [h.entity, h.info.title])).toEqual([[0, 'one'], [1, 'two']]);
   });
 
   it('prefers the layer painted on top, and skips hidden ones', () => {
@@ -78,6 +78,22 @@ describe('layer info', () => {
     expect(mount(scene(streak)).hitTest(420, 250, 0)?.info.title).toBe('s');
     const wide = dot({ info: { title: 'w' }, sprite: { kind: 'polygon', radius: [0.05, 0.05], color: '#ffffff', path: 'M -1 -1 L 1 -1 L 1 1 L -1 1 Z', span: 'width' } });
     expect(mount(scene(wide)).hotspots()[0]!.halfWidth).toBeCloseTo(500);
+  });
+
+  it('boxes a short text block by its words, not its wrap width', () => {
+    const block = dot({ info: { title: 'b' }, sprite: { kind: 'textBlock', text: 'ok', maxWidth: 1.5, fontSize: 0.1, anchor: 'center' }, units: undefined });
+    const [h] = mount(scene(block)).hotspots();
+    expect(h!.halfWidth).toBeLessThan(80);
+    expect(h!.x).toBeCloseTo(500);
+  });
+
+  it('refuses a hole in the list, a blank title and a link with no host; counts an emoji as one', () => {
+    const holey: unknown[] = [{ title: 'a' }];
+    holey[2] = { title: 'c' };
+    for (const info of [holey, { title: '   ' }, { title: 't', href: 'https://?' }, { title: 't', href: 'https://:443' }]) {
+      expect(validateSpec(scene(dot({ info }))).valid, JSON.stringify(info)).toBe(false);
+    }
+    expect(validateSpec(scene(dot({ info: { title: '🟢'.repeat(120) } }))).valid).toBe(true);
   });
 
   it('keeps info out of colour glides and morph visibility', () => {
