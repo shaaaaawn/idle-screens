@@ -37,6 +37,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 cp "$BIN" "$APP/Contents/MacOS/IdleScreens"
 cp Info.plist "$APP/Contents/Info.plist"
+cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp -R web/dist/ "$APP/Contents/Resources/web/"
 
 # Build provenance for the About panel: local dev builds vs CI releases.

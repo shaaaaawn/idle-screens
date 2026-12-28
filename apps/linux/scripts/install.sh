@@ -55,6 +55,11 @@ as_root cp -r web/. "$web_dir/"
 as_root install -Dm644 packaging/config.toml.example "$prefix/share/doc/idle-screens/config.toml.example"
 as_root install -Dm644 packaging/omarchy/idle-screens-tray.desktop \
   "$prefix/share/applications/idle-screens-tray.desktop"
+# The launcher's icon (Icon=idle-screens), by name through the hicolor theme.
+as_root install -Dm644 packaging/icons/idle-screens.svg \
+  "$prefix/share/icons/hicolor/scalable/apps/idle-screens.svg"
+as_root install -Dm644 packaging/icons/idle-screens.png \
+  "$prefix/share/icons/hicolor/256x256/apps/idle-screens.png"
 
 mkdir -p "$config_dir"
 if [ ! -f "$config_dir/config.toml" ]; then
