@@ -8,7 +8,7 @@ on:
     branches: [main]
     # No `paths-ignore` here on purpose: a workflow that never starts leaves a
     # required `build` check pending forever. The `changes` job below decides
-    # instead, and a job skipped by `if:` reports as passing.
+    # instead: `build` always runs, and counts the jobs it skipped as passing.
   workflow_call:
     inputs:
       skip_e2e:
@@ -27,7 +27,7 @@ permissions:
 jobs:
   # Cheap gate (~10s): does this PR touch anything the JS build/test/e2e covers?
   # PRs that only touch native apps (their own CI), docs or changelogs skip
-  # `build`. Non-PR runs (workflow_call from release.yml) always build.
+  # `static`, `unit` and `e2e`. Non-PR runs (workflow_call from release.yml) always build.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -53,62 +53,91 @@ jobs:
           if [ -z "$changed" ] || [ -n "$relevant" ]; then code=true; else code=false; fi
           echo "code=$code" | tee -a "$GITHUB_OUTPUT"
 
-  build:
+  # The three jobs below run side by side and share this condition:
+  # Skip PRs with no JS-relevant changes, and mechanical changeset version-bump
+  # PRs (release.yml auto-merges them). Same-repo only for the latter: a fork
+  # can name its branch changeset-release/main, so the branch name alone must
+  # not be enough to skip this job.
+  # If `changes` itself fails, run anyway: skipped jobs count as passing in
+  # `build`, and would let an unbuilt PR merge.
+  static:
+    name: Types and lint
     needs: changes
-    # Skip PRs with no JS-relevant changes, and mechanical changeset version-bump
-    # PRs (release.yml auto-merges them). Same-repo only for the latter: a fork
-    # can name its branch changeset-release/main, so the branch name alone must
-    # not be enough to skip this job.
-    # If `changes` itself fails, build anyway: a skipped `build` would count as
-    # passing for required checks and let an unbuilt PR merge.
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && (github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    if: &relevant ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && (github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      # Build FIRST: packages typecheck against each other's emitted dist/*.d.ts,
-      # so a clean checkout must build before `pnpm typecheck` can resolve them.
-      - run: pnpm build
+      - uses: ./.github/actions/setup
       - run: pnpm typecheck
       - run: pnpm lint
-      - run: pnpm test:coverage
       # Verify the Mac app's web bundle still compiles against the workspace
       # packages on Linux (~3s) so mac-ci.yml doesn't have to burn a macos-26
       # runner on every JS-only PR.
       - name: Build mac web bundle (workspace integration check)
         working-directory: apps/mac/web
         run: node build.mjs
-      # Browsers live in ~/.cache/ms-playwright. Key on the resolved Playwright
-      # version (not pnpm-lock.yaml) so unrelated dependency bumps don't miss
-      # cache, re-download ~300 MB Chromium, or pile up orphan caches toward the
-      # 10 GB repo limit. OS libs are NOT in that cache — always run install-deps.
-      - name: Read Playwright version
-        if: ${{ inputs.skip_e2e != true }}
-        id: playwright-ver
+
+  unit:
+    name: Unit tests
+    needs: changes
+    if: *relevant
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      - run: pnpm test:coverage
+
+  e2e:
+    name: E2E (${{ matrix.name }})
+    needs: changes
+    # inputs.skip_e2e is only set on workflow_call; PRs leave it empty → run e2e.
+    if: ${{ inputs.skip_e2e != true && !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code == 'true') && (github.event_name != 'pull_request' || github.head_ref != 'changeset-release/main' || github.event.pull_request.head.repo.full_name != github.repository) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      # One machine's failure must not hide what the others would have said.
+      fail-fast: false
+      matrix:
+        # The fish tank has a machine to itself: a third of the run, and MQ3
+        # (18 WebGL mounts in one page) is ~90 s alone, so nothing beats that.
+        # Everything else is split evenly over three. --grep reads the file name
+        # too, and the two patterns are complements, so a new spec always runs.
+        include:
+          - { name: fish tank, args: --grep metaquarium.spec.ts }
+          - { name: 1/3, args: --grep-invert metaquarium.spec.ts --shard=1/3 }
+          - { name: 2/3, args: --grep-invert metaquarium.spec.ts --shard=2/3 }
+          - { name: 3/3, args: --grep-invert metaquarium.spec.ts --shard=3/3 }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+      # Not cached: a PR cannot read another PR's cache, and main runs no e2e to
+      # fill a shared one, so half the runs downloaded it anyway (~7 s).
+      # No --with-deps: ubuntu-latest ships Chrome, so the libraries are there.
+      # It added 22 MB of fonts from an apt mirror that twice took 5 minutes to
+      # send them. The Japanese one is the only one a test needs (X614).
+      - name: Install Playwright Chromium
+        run: pnpm --filter @idle-screens/playground exec playwright install chromium
+      - name: Install the Japanese font
+        if: matrix.name != 'fish tank'
         run: |
-          v=$(node -p "require('./node_modules/@playwright/test/package.json').version")
-          test -n "$v" || { echo "::error::could not resolve @playwright/test version"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-      - name: Cache Playwright browsers
-        # inputs.skip_e2e is only set on workflow_call; push/PR leave it empty → run e2e.
-        if: ${{ inputs.skip_e2e != true }}
-        id: playwright-cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright-ver.outputs.version }}-chromium
-      - name: Install Playwright Chromium + OS deps
-        if: ${{ inputs.skip_e2e != true && steps.playwright-cache.outputs.cache-hit != 'true' }}
-        run: pnpm --filter @idle-screens/playground exec playwright install --with-deps chromium
-      - name: Install Playwright OS deps only
-        if: ${{ inputs.skip_e2e != true && steps.playwright-cache.outputs.cache-hit == 'true' }}
-        run: pnpm --filter @idle-screens/playground exec playwright install-deps chromium
+          font="sudo apt-get install -y --no-install-recommends fonts-ipafont-gothic"
+          $font || { sudo apt-get update && $font; }
       - name: E2E (element + savers + determinism + config menu)
-        if: ${{ inputs.skip_e2e != true }}
-        run: pnpm test:e2e
+        run: pnpm test:e2e ${{ matrix.args }}
+
+  # The one check to require: it passes when every job above passed or was
+  # skipped on purpose, and fails when one failed or was cancelled.
+  build:
+    needs: [changes, static, unit, e2e]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          BAD: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          [ "$BAD" = false ]

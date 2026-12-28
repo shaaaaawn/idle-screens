@@ -14,7 +14,9 @@ const PORT = Number(process.env.PLAYGROUND_PORT) || 5188;
 export default defineConfig({
   testDir: './e2e',
   timeout: 30_000,
-  fullyParallel: false,
+  // Tests share nothing (each has its own page), and CI's shards can only cut
+  // between files unless this is on: metaquarium.spec.ts alone is a third of the run.
+  fullyParallel: true,
   // 1 retry absorbs the Vite cold-start "504 Outdated Optimize Dep" race: the first
   // attempt warms the optimize cache, the retry runs against a warm server.
   retries: 1,
@@ -26,10 +28,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      // Hermetic Playwright Chromium (CI caches ~/.cache/ms-playwright).
+      // Hermetic Playwright Chromium (CI installs it in every shard).
       // To skip the browser download entirely and use the Google Chrome that
       // ships on ubuntu-latest runners, set PLAYWRIGHT_CHROME_CHANNEL=chrome
-      // and drop `playwright install` (keep install-deps if needed). Tradeoff:
+      // and drop `playwright install`. Tradeoff:
       // less hermetic — Chrome version tracks the runner image, not PW.
       use: {
         ...devices['Desktop Chrome'],
