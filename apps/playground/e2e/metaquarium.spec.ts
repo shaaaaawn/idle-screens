@@ -101,6 +101,8 @@ test('MQ2: school variant spawns at least 6 fish', async ({ page }) => {
  * mounts, to cover a remount.
  */
 test('MQ3: a disposed tank leaves no live GL context behind', async ({ page }) => {
+  // Three tanks on a CPU renderer: ~10 s on CI, and the polls alone may take longer.
+  test.setTimeout(60_000);
   await page.addInitScript(() => {
     const made = new Set<WebGLRenderingContext>();
     (window as unknown as { __gl: typeof made }).__gl = made;
