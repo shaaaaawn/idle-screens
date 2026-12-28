@@ -1199,7 +1199,7 @@ function validateOneInfo(info: unknown, path: string, err: (p: string, m: string
   if (!isStr(info.title) || info.title.trim().length === 0 || chars(info.title) > 120) err(`${path}.title`, 'must be a string of 1 to 120 characters, not all spaces');
   if (info.detail !== undefined && (!isStr(info.detail) || chars(info.detail) > 400)) err(`${path}.detail`, 'must be a string of up to 400 characters');
   if (info.href !== undefined && (!isStr(info.href) || info.href.length > 2000 || !INFO_HREF.test(info.href))) err(`${path}.href`, "must be an https:// address or a root-relative path like '/status'");
-  if (info.tags !== undefined && (!Array.isArray(info.tags) || info.tags.length > 32 || !info.tags.every((t) => isStr(t) && t.length > 0 && chars(t) <= 80))) {
+  if (info.tags !== undefined && (!Array.isArray(info.tags) || info.tags.length > 32 || !Array.from(info.tags).every((t) => isStr(t) && t.length > 0 && chars(t) <= 80))) {
     err(`${path}.tags`, 'must be up to 32 strings of 1 to 80 characters');
   }
 }
@@ -1373,15 +1373,18 @@ function validateLayer(layer: unknown, path: string, err: (p: string, m: string)
       if (pairs) {
         const list = layer.links.pairs;
         const index = (n: unknown) => isNum(n) && Number.isInteger(n) && n >= 0 && n < LIMITS.maxPerLayer;
-        if (!Array.isArray(list) || list.length < 1 || list.length > LIMITS.maxTotal || !list.every((p) => Array.isArray(p) && p.length === 2 && p.every(index))) {
+        // `Array.from` so a hole is seen (and refused) rather than skipped.
+        const pair = (p: unknown) => Array.isArray(p) && p.length === 2 && Array.from(p).every(index);
+        if (!Array.isArray(list) || list.length < 1 || list.length > LIMITS.maxTotal || !Array.from(list).every(pair)) {
           err(`${path}.links.pairs`, `must be 1..${LIMITS.maxTotal} [from, to] pairs of entity indices`);
         }
         if (layer.links.to !== undefined) {
           const layers = isObj(spec) && Array.isArray(spec.layers) ? spec.layers : [];
           const target = layers.find((l) => isObj(l) && l.key === (layer.links as Record<string, unknown>).to) as Record<string, unknown> | undefined;
           if (!isStr(layer.links.to) || !target) err(`${path}.links.to`, `no layer with key '${String(layer.links.to)}'`);
+          else if (layer.links.to === layer.key) err(`${path}.links.to`, "names its own layer — leave 'to' out for wires within a layer");
           else if (target.transform !== undefined || target.group !== undefined || layer.transform !== undefined || layer.group !== undefined) {
-            warn(`${path}.links.to`, 'no-effect', "a link between layers doesn't follow either layer's transform or group — place both without one");
+            err(`${path}.links.to`, "a link between layers can't follow a transform or group — place both layers without one");
           }
         }
       } else {

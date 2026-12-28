@@ -3,7 +3,7 @@ import { analyzeFlashes, srgbToLinear } from '@idle-screens/validator';
 import { additivePlate, backgroundLuma, backgroundRgb, backgroundRgbAt, colourSeparation, hexLuma, hexRgb, legibilityRatio, multiplyPlate, relativeLuminance, sourceOverPlate, spriteHex, spriteInks, type Rgb } from './luma';
 import { buriedAreaOf, COHESION_T, cohesionOf, seamsWorthWarning } from './cohesion';
 import { FONT_PX_RE, UNPAINTED_COLOR, barFraction, entityColor, isShapedSprite, flattenSprite, gradientStopWeights, isPathPolygon, lineInkArea, partInkArea, partsCompositeAlone, pathFrame, pathInkArea, pathParts, polygonArea, polygonInkArea, polygonPoints, ruleArea, type PolygonSprite, type ResolvedPart } from './shapes';
-import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
+import { breakTextBlock, textBlockText, buildEntities, entityScales, linkEdges, linkFlowWidth, linkMaxDistPx, linkPairs, positionAt, revealState, rotationAt, textBlockAnchorOffset, textMetricsClassFor, textWidthEm, textWords, WARP_MAX_SCALE, type Entity } from './simulate';
 import { describeStructuralDifferences, morphNothingMorphable, readSpecPath, structuralSignature } from './steer';
 import { luminanceGrid } from './perceive';
 import { groupOf, mapBox, paintMap, paintOpacity, paintSize, paintStretch, type Box as ScreenBox, type Pt } from './paint';
@@ -452,11 +452,17 @@ export function adviseSpec(
         const positions = entities.map((e) => positionAt(e, 0, w, h));
         const to = layer.links.mode === 'pairs' ? layer.links.to : undefined;
         const targets = to === undefined ? undefined : allEntities[at.layers.findIndex((l) => l.key === to)]?.map((e) => positionAt(e, 0, w, h));
+        // A wire into another layer shows only while that layer does.
+        const far = to === undefined ? undefined : at.layers.find((l) => l.key === to);
+        const farA = !far || (far.opacity === undefined && far.group === undefined) ? 1 : paintOpacity(at, far);
         const edges = linkEdges(layer.links, positions, linkMaxDistPx(layer.links, scale), layer.wrap !== false, w, h, targets);
         const defaultWidth = scale === 1 ? 1 : 1 / LIMITS.referenceViewport;
         const lwPx = (layer.links.width ?? defaultWidth) * scale;
         const la = layer.links.alpha ?? 1;
-        for (const edge of edges) totalCoverage += paintA === 1 ? (edge.dist * lwPx * la) / (w * h) : (edge.dist * lwPx * la * paintA) / (w * h);
+        const flow = layer.links.flow;
+        const flowPx = flow ? linkFlowWidth(layer.links, defaultWidth, at.units) * scale * Math.min(1, (flow.length ?? flow.spacing / 4) / flow.spacing) * (flow.alpha ?? 1) : 0;
+        const ink = (lwPx * la + flowPx) * paintA * farA;
+        for (const edge of edges) totalCoverage += (edge.dist * ink) / (w * h);
       }
     }
     return { total: totalCoverage, additive: additiveInk };
@@ -1332,15 +1338,15 @@ function brightestAdditivePlate(
     // anything that moves may sweep a line across the box.
     // A static line also keeps its own `falloff` fade (`drawLinks`); a moving
     // one can close to any length, so it is judged unfaded.
-    // A far end in another layer may move on its own, so only a self-contained wire is judged in place.
-    const still = !moved && linkTo === undefined && entities.every((e) => e.motion === 'static');
+    const farStill = linkTo === undefined || (allEntities[spec.layers.findIndex((l) => l.key === linkTo)] ?? []).every((e) => e.motion === 'static');
+    const still = !moved && farStill && entities.every((e) => e.motion === 'static');
     let starts: Array<{ e: Entity; fade: number }>;
     if (still) {
       const positions = entities.map((e) => positionAt(e, 0, w, h));
       const maxDistPx = linkMaxDistPx(links, unitScale);
       const edges = linkEdges(links, positions, maxDistPx, false, w, h, targets);
       starts = edges
-        .filter(({ i, j }) => segmentReachesBox(positions[i]!, positions[j]!, lw / 2, box))
+        .filter(({ i, j }) => segmentReachesBox(positions[i]!, (targets ?? positions)[j]!, lw / 2, box))
         .map(({ i, dist }) => ({ e: entities[i]!, fade: links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1 }));
     } else starts = entities.map((e) => ({ e, fade: 1 }));
     for (const { e, fade } of starts) {
@@ -1349,6 +1355,12 @@ function brightestAdditivePlate(
       const plate = additivePlate(ground, hexRgb(lineInk(e)), a, blend);
       const lum = relativeLuminance(plate);
       if (!best || lum > best.lum) best = { rgb: plate, label: `${layer.key ? `\`${layer.key}\`` : `layers[${lj}]`} links`, lum };
+      // Flow dashes pass over the text too, in their own colour.
+      const flow = links.flow;
+      if (!flow) continue;
+      const over = additivePlate(ground, hexRgb(flow.color ?? lineInk(e)), (flow.alpha ?? 1) * fade, blend);
+      const overLum = relativeLuminance(over);
+      if (overLum > best.lum) best = { rgb: over, label: `${layer.key ? `\`${layer.key}\`` : `layers[${lj}]`} link flow`, lum: overLum };
     }
   }
   return best ? { rgb: best.rgb, label: best.label } : null;

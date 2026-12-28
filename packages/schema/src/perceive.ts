@@ -1225,8 +1225,9 @@ export function luminanceGrid(
         const pi = positions[edge.i]!;
         const pj = ends[edge.j]!;
         // A link lives as long as both its ends (a staggered layer's lifeA is only its gate).
-        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
-        const far = other ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, tPass, edge.j) : 1) : 1;
+        const env = layer.life?.stagger ? Math.min(lifeStaggerAt(layer.life, tPass, edge.i), other ? 1 : lifeStaggerAt(layer.life, tPass, edge.j)) : 1;
+        const farMark = other ? scene.byKey.get(toKey!)?.[edge.j] : undefined;
+        const far = !other ? 1 : farMark && alphaAt(farMark, tPass) > 0 ? otherA * (other.life?.stagger ? lifeStaggerAt(other.life, tPass, edge.j) : 1) : 0;
         if (env * far <= 0) continue;
         const faded = layer.links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - edge.dist / maxDistPx) : 1;
         // An S-curve stays inside its ends' box, so clipping the chord finds it too.

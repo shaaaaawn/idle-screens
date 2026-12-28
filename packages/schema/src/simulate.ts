@@ -963,7 +963,7 @@ export function linkMaxDistPx(links: { maxDist?: number }, scale: number): numbe
  * (Mystify — ignores k/maxDist, `closed` joins last to first); 'random' a fixed
  * golden-ratio-stride wiring filtered by maxDist (deterministic, no RNG draws).
  * An absent `k` reads as 1 and an absent `maxDist` (`Infinity` from
- * `linkMaxDistPx`) as no cutoff; the validator requires both outside chain mode.
+ * `linkMaxDistPx`) as no cutoff; the validator requires both outside chain and pairs modes.
  */
 export function linkEdges(
   links: { k?: number; maxDist?: number; mode?: 'nearest' | 'chain' | 'random' | 'pairs'; closed?: boolean; pairs?: [number, number][]; to?: string },

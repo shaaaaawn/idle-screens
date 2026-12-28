@@ -1027,16 +1027,19 @@ a scene can show that *this* goes to *that*.
 
 | Field | Meaning |
 |---|---|
-| `pairs` | required: `[from, to]` entity indices, 1..800. An index past a layer's end is skipped |
+| `pairs` | required: 1..800 pairs, each `[from, to]` as entity indices counted from 0. An index past a layer's end is skipped |
 | `to` | the `key` of the layer the second index counts in (default: this layer) |
 | `curve` | `"line"` (default), or `"x"` / `"y"`: an S-curve that leaves and arrives along that axis |
 | `flow` | `{ speed, spacing, length?, width?, color?, alpha? }`: dashes travelling start to end. Units as the spec's. `width` (default: twice the wire's) is at most 0.02 (21.6 px under `units: "px"`). Negative `speed` runs backwards; `speed` is at most 2 × `spacing` either way, so no point is passed more than twice a second |
 
 `color`, `alpha` and `width` work as in the other modes; with no `color` each
-wire takes its start mark's colour, so a palette on the source layer colours
-the routes. `curve` and `flow` work in every mode. A link is painted with its
+wire takes its start mark's colour if the source is a shape (circle, rect,
+polygon and the rest), so a palette there colours the routes; text and emoji
+sources give `#e6e8ef`. `curve` and `flow` work in every mode. A link is painted with its
 own layer, so put the layer that owns the wires before the layer they run to.
-A wire between layers does not follow either layer's `transform` or `group`.
+A wire between layers is refused if either layer has a `transform` or `group`.
+Under viewport units `links.flow.width` is at most 0.02, and `links.to` names
+another layer.
 Sequence morphs treat `links` as they always have, and native clients ignore
 `pairs`, `curve` and `flow`.
 

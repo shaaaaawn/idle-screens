@@ -1761,10 +1761,11 @@ class SpecInstance implements SaverInstance {
       }
       let a = links.alpha ?? alphaAt(ei, t);
       // A staggered layer's lifeA is only its gate; a link lives as long as both its ends.
-      if (life?.stagger) a *= Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j));
+      if (life?.stagger) a *= other ? lifeStaggerAt(life, t, i) : Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j));
       // A wire to another layer is there only while the mark at its far end is,
       // and so is the traffic on it.
-      const far = other ? otherA * (other.layer.life?.stagger ? lifeStaggerAt(other.layer.life, t, j) : 1) : 1;
+      // A mark that is between its `emit` events, or has no alpha, isn't there either.
+      const far = other ? (alphaAt(other.entities[j]!, t) > 0 ? otherA * (other.layer.life?.stagger ? lifeStaggerAt(other.layer.life, t, j) : 1) : 0) : 1;
       a *= far;
       const focus = Math.min(this.focusFactor(built, i), this.focusFactor(toLayer, j));
       a *= focus;
@@ -1796,7 +1797,7 @@ class SpecInstance implements SaverInstance {
         ctx.lineWidth = linkFlowWidth(links, defaultWidth, this.effSpec.units) * unitScale;
         ctx.strokeStyle = flow.color ?? resolvedColor;
         const faded = links.falloff && Number.isFinite(maxDistPx) ? Math.max(0, 1 - dist / maxDistPx) : 1;
-        ctx.globalAlpha = (flow.alpha ?? 1) * faded * far * focus * lifeA * (life?.stagger ? Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j)) : 1);
+        ctx.globalAlpha = (flow.alpha ?? 1) * faded * far * focus * lifeA * (life?.stagger ? (other ? lifeStaggerAt(life, t, i) : Math.min(lifeStaggerAt(life, t, i), lifeStaggerAt(life, t, j))) : 1);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.lineWidth = lw;
@@ -2132,7 +2133,8 @@ class SpecInstance implements SaverInstance {
     const info = built.layer.info;
     if (!focus || !info) return 1;
     const own = Array.isArray(info) ? info[entity] : info;
-    return own?.tags?.includes(focus.tag) ? 1 : focus.dim;
+    // An entity past the end of `info` has none, so it never dims.
+    return !own || own.tags?.includes(focus.tag) ? 1 : focus.dim;
   }
 
   focus(tag: string | null, opts: { dim?: number } = {}): void {

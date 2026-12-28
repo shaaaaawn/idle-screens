@@ -28,7 +28,7 @@ export interface ScenePeriod {
   period: number | null;
   /** One line per part that sets or breaks the period, e.g. `layers[2] pulse: 4000 ms`. */
   parts: string[];
-  /** What drives each of `parts`, index for index: `pulse`, `grow`, `rock`, `spin`, `path`, `orbit`, `emit`, `cycle`, `caret`, `background`, `timeline`. */
+  /** What drives each of `parts`, index for index: `pulse`, `grow`, `rock`, `spin`, `path`, `orbit`, `emit`, `cycle`, `caret`, `background`, `timeline`, `flow`. */
   kinds: PeriodKind[];
   /** Why it is null (empty otherwise). */
   reasons: string[];
@@ -122,7 +122,8 @@ export function scenePeriod(spec: SaverSpec, skip?: ReadonlySet<PeriodKind>): Sc
     if (layer.rock) add(`${at} rock`, layer.rock.period / rate, 'rock');
     if (layer.emit) add(`${at} emit`, layer.emit.every, 'emit');
     const flow = layer.links?.flow;
-    if (flow && flow.speed !== 0) add(`${at} flow`, (flow.spacing / Math.abs(flow.speed)) * 1000, 'flow');
+    // Unseen, or solid end to end, there is nothing to repeat.
+    if (flow && flow.speed !== 0 && flow.alpha !== 0 && (flow.length ?? flow.spacing / 4) < flow.spacing) add(`${at} flow`, (flow.spacing / Math.abs(flow.speed)) * 1000, 'flow');
     const spin = range(layer.spin);
     // A drawing that is n-fold symmetric about its pivot looks the same every 360°/n
     // of spin (X709); a circle or ring never shows its spin at all.

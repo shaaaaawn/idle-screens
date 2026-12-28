@@ -27,6 +27,7 @@ const wired = (links: object = {}): SaverSpec => ({
 /** A context that records each stroke's alpha and dash offset. */
 function mount(spec: SaverSpec) {
   const strokes: Array<{ alpha: number; offset: number; dashed: boolean }> = [];
+  const fills: number[] = [];
   let dash: number[] = [];
   const ctx: Record<string, unknown> = { globalAlpha: 1, lineDashOffset: 0, canvas: {} };
   const noop = () => {};
@@ -35,6 +36,7 @@ function mount(spec: SaverSpec) {
     get: (o, k: string) => {
       if (k in o) return o[k];
       if (k === 'stroke') return () => strokes.push({ alpha: o.globalAlpha as number, offset: o.lineDashOffset as number, dashed: dash.length > 0 });
+      if (k === 'fill') return () => fills.push(o.globalAlpha as number);
       if (k === 'setLineDash') return (d: number[]) => { dash = d; };
       if (k.startsWith('create')) return gradient;
       return () => ({ width: 0 });
@@ -45,7 +47,7 @@ function mount(spec: SaverSpec) {
   surface.getContext = (() => proxy) as never;
   const instance = compileSaver(spec).mount({ host: document.body, surface, width: 1000, height: 1000, dpr: 1, seed: 1, rng: createRng(1), reducedMotion: true }) as SaverInstance;
   instance.setPaused(true);
-  return { instance, strokes, clear: () => { strokes.length = 0; } };
+  return { instance, strokes, fills, clear: () => { strokes.length = 0; fills.length = 0; } };
 }
 
 describe('links: pairs', () => {
@@ -92,11 +94,12 @@ describe('links: pairs', () => {
   });
 
   it('dims everything off the focused tag, and repaints a paused scene', () => {
-    const { instance, strokes, clear } = mount(wired({ alpha: 1 }));
+    const { instance, strokes, fills, clear } = mount(wired({ alpha: 1 }));
     if (!hasHotspots(instance)) throw new Error('no hotspots');
     clear();
     instance.focus('a', { dim: 0.1 });
     expect(strokes.filter((s) => !s.dashed).map((s) => s.alpha)).toEqual([1, 0.1]);
+    expect(fills).toEqual([1, 0.1, 1]);
     clear();
     instance.focus(null);
     expect(strokes.filter((s) => !s.dashed).map((s) => s.alpha)).toEqual([1, 1]);
@@ -117,6 +120,7 @@ describe('links: pairs', () => {
     const { strokes, instance, clear } = mount(spec);
     clear();
     instance.renderFrame!(100, 1);
+    expect(strokes).toHaveLength(4);
     expect(strokes.every((s) => s.alpha === 0)).toBe(true);
   });
 
@@ -127,5 +131,18 @@ describe('links: pairs', () => {
     };
     expect(bright({ speed: 0.1, spacing: 0.1, length: 0.1, width: 0.02, color: '#ffffff' })).toBeGreaterThan(bright() * 1.05);
     expect(validateSpec(wired({ flow: { speed: 0, spacing: 0.1, width: 0.5 } })).errors.map((e) => e.path)).toContain('layers[0].links.flow.width');
+  });
+
+  it('refuses wires it could not draw honestly', () => {
+    const errorsFor = (change: (links: Record<string, unknown>, layer: Record<string, unknown>) => void) => {
+      const spec = structuredClone(wired()) as unknown as { layers: Array<Record<string, unknown>> };
+      const layer = spec.layers.find((l) => (l.links as { to?: string } | undefined)?.to !== undefined)!;
+      change(layer.links as Record<string, unknown>, layer);
+      return validateSpec(spec).errors.map((e) => e.path);
+    };
+    const path = (field: string) => expect.arrayContaining([expect.stringContaining(field)]);
+    expect(errorsFor((links, layer) => { links.to = layer.key; })).toEqual(path('links.to'));
+    expect(errorsFor((links) => { links.pairs = new Array(2); })).toEqual(path('links.pairs'));
+    expect(errorsFor((_, layer) => { layer.transform = { rotate: 10 }; })).toEqual(path('links.to'));
   });
 });
