@@ -144,3 +144,26 @@ jobs:
         run: |
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           [ "$BAD" = false ]
+
+      # Leave a note that this exact tree passed, so release.yml need not run
+      # CI again when main lands on it. Only when every job really ran: a
+      # skipped one tested nothing. On a PR the tree is GitHub's test merge, so
+      # a merge onto a base that has moved since finds no note and runs CI.
+      # Losing the note only costs that second run, so it never fails this one.
+      - id: tree
+        if: ${{ github.event_name == 'pull_request' && needs.static.result == 'success' && needs.unit.result == 'success' && needs.e2e.result == 'success' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          date -u > "$RUNNER_TEMP/ci-pass.txt"
+      - if: steps.tree.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: ci-pass-${{ steps.tree.outputs.sha }}
+          path: ${{ runner.temp }}/ci-pass.txt
+          retention-days: 30
+          overwrite: true

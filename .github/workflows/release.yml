@@ -1,7 +1,8 @@
 name: Release
 
 # On push to main:
-#   1) Product merge (has pending changesets) → slim CI (no e2e) → open
+#   1) Product merge (has pending changesets) → slim CI (no e2e), skipped if
+#      the PR's CI already passed on this exact tree → open
 #      "chore: version packages" PR → auto-merge it → publish in this same run.
 #   2) Version-packages commit (metadata only) → skip CI → publish (idempotent
 #      if step 1 already published; covers human merges / retries).
@@ -43,18 +44,60 @@ jobs:
             echo "is_version=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Product merges already had full CI (incl. e2e) on the PR. Re-running e2e
-  # here was the ~10–15m tax paid twice per release. Version commits skip CI.
-  ci:
+  # Did CI already pass on exactly this tree? ci.yml leaves a `ci-pass-<tree>`
+  # artifact when every job passed on a PR, and a merge usually lands the tree
+  # its PR just tested. The name alone proves nothing: this repo is public, and
+  # a fork's PR can upload any artifact. So it counts only from a green ci.yml
+  # run on a PR whose branch is in this repo. Any doubt (no note, expired, API
+  # error) runs CI. Pushes only: running Release by hand always runs CI.
+  tested:
     needs: classify
-    if: needs.classify.outputs.is_version != 'true'
+    if: github.event_name == 'push' && needs.classify.outputs.is_version != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.note.outputs.tested }}
+    steps:
+      - id: note
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TREE=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha) || TREE=
+          FOUND=
+          RUNS=
+          if [ -n "$TREE" ]; then
+            RUNS=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-pass-$TREE" \
+              --jq '.artifacts[] | select(.expired | not) | .workflow_run.id') || RUNS=
+          fi
+          for RUN in $RUNS; do
+            FOUND=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'select(
+              .path == ".github/workflows/ci.yml" and .event == "pull_request" and .conclusion == "success"
+              and .head_repository.full_name == .repository.full_name) | .id') || FOUND=
+            if [ -n "$FOUND" ]; then break; fi
+          done
+          if [ -n "$FOUND" ]; then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+            echo "Tree \`${TREE:0:7}\` already passed CI in [run $FOUND]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$FOUND); not running it again." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+            echo "No CI pass recorded for tree \`${TREE:0:7}\`; running CI." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Product merges already had full CI (incl. e2e) on the PR. Version commits
+  # skip CI. `!cancelled()` so a skipped or failed `tested` still runs it.
+  ci:
+    needs: [classify, tested]
+    if: ${{ !cancelled() && needs.classify.outputs.is_version != 'true' && needs.tested.outputs.tested != 'true' }}
     uses: ./.github/workflows/ci.yml
     with:
       skip_e2e: true
 
   release:
-    needs: [classify, ci]
-    if: always() && (needs.classify.outputs.is_version == 'true' || needs.ci.result == 'success')
+    needs: [classify, tested, ci]
+    if: ${{ !cancelled() && (needs.classify.outputs.is_version == 'true' || needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.tested.outputs.tested == 'true')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
