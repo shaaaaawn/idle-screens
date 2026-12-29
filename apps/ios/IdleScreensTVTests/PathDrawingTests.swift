@@ -246,6 +246,20 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertGreaterThan(Double(ras.anchor.y) / Double(ras.image.height), 0.9)
     }
 
+    /// A tile rasters its shapes for the size it shows, not the 1920-wide
+    /// scene it composes; a full-size view is unchanged.
+    func testATileRastersForTheSizeItShows() {
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 1), 2)
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: .nan), 2)
+        for fit in [0.1, 0.19, 0.25, 0.4] as [CGFloat] {
+            let scale = NativeSceneView.rasterScale(shownAt: fit)
+            XCTAssertGreaterThanOrEqual(scale, 3 * fit - 0.0001, "sharp at 3x")
+            XCTAssertLessThanOrEqual(scale, max(0.25, 3 * fit * 1.2), "and no more than a step over")
+        }
+        // A small move inside a step reuses the raster.
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 0.200), NativeSceneView.rasterScale(shownAt: 0.195))
+    }
+
     func testVisibilityCountsTheDrawingNotAHexagon() throws {
         // A thin path line: tiny real area — a hexagon of the same radius would read as lots of ink.
         let line = try layers(##"{"kind":"polygon","radius":[0.4,0.4],"color":"#ffffff","path":"M -1 -0.01 L 1 -0.01 L 1 0.01 L -1 0.01 Z"}"##)

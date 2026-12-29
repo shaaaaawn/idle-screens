@@ -131,8 +131,19 @@ enum PathRaster {
         let scale: CGFloat
     }
 
-    // NSCache is thread-safe; its values are immutable rasters.
-    nonisolated(unsafe) private static let cache = NSCache<NSString, RasterBox>()
+    // NSCache is thread-safe; its values are immutable rasters. Bounded by
+    // bytes: a full-screen shape at 4K is 33 MB, and a scroll down the wall
+    // kept 6 GB of them. A TV plays whole scenes from here, so it gets room
+    // for one; a phone only draws tiles.
+    nonisolated(unsafe) private static let cache: NSCache<NSString, RasterBox> = {
+        let c = NSCache<NSString, RasterBox>()
+        #if os(tvOS)
+        c.totalCostLimit = Int(ProcessInfo.processInfo.physicalMemory / 8)
+        #else
+        c.totalCostLimit = 256 << 20
+        #endif
+        return c
+    }()
     private final class RasterBox { let r: Raster; init(_ r: Raster) { self.r = r } }
 
     /// Longest image side, px — a screen-spanning drawing at 4K stays bounded.
@@ -184,7 +195,7 @@ enum PathRaster {
         }
         guard let cgImage = img.cgImage else { return nil }
         let out = Raster(image: cgImage, anchor: CGPoint(x: CGFloat(-x0) * s, y: CGFloat(-y0) * s), scale: s)
-        cache.setObject(RasterBox(out), forKey: key)
+        cache.setObject(RasterBox(out), forKey: key, cost: cgImage.bytesPerRow * cgImage.height)
         return out
     }
 

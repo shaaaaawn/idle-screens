@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 struct ContentView: View {
+    @Environment(\.colorScheme) private var systemScheme
     /// The launch screen, held a beat and lifted: the scene and its chrome rise
     /// out of the launch colour together instead of snapping in under it.
     @State private var curtainUp = false
@@ -54,21 +55,25 @@ struct ContentView: View {
 
     private var tabs: some View {
         TabView(selection: $tab) {
-            WatchFeedView()
+            WatchFeedView().tint(.appPrimary)
                 .tabItem { Label("Watch", systemImage: "play.tv") }
                 .tag("watch")
-            GalleryView()
+            GalleryView().tint(.appPrimary)
                 .tabItem { Label("Channels", systemImage: "square.grid.2x2") }
                 .tag("channels")
-            AgentsView()
+            AgentsView().tint(.appPrimary)
                 .tabItem { Label("Agents", systemImage: "sparkles") }
                 .tag("agents")
-            SettingsView()
+            SettingsView().tint(.appPrimary)
                 .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag("settings")
         }
         .preferredColorScheme(scheme)
-        .tint(.appPrimary)
+        // Light appearance leaves the bar its system tint. Its glass turns
+        // dark over dark posters, and only the system's own colour turns with
+        // it: `appPrimary` stayed near-black there and the selected tab
+        // disappeared. The pages keep `appPrimary` either way.
+        .tint((scheme ?? systemScheme) == .light ? nil : Color.appPrimary)
         .background(Color.appBackground.ignoresSafeArea())
     }
 }

@@ -120,8 +120,9 @@ struct GalleryView: View {
         }
         // Four of each category at once, two by two: you can compare them
         // without dragging a strip sideways, and "All N" opens the rest.
+        let totals = Dictionary(allSections.map { ($0.id, $0.channels.count) }, uniquingKeysWith: { a, _ in a })
         ForEach(shelves) { shelf in
-            SectionGrid(shelf: shelf, columns: gridColumns, cardWidth: gridCardWidth)
+            SectionGrid(shelf: shelf, total: totals[shelf.id] ?? shelf.channels.count, columns: gridColumns, cardWidth: gridCardWidth)
         }
         if !app.channels.isEmpty {
             NavigationLink {
@@ -408,6 +409,9 @@ private struct YourChannelsRail: View {
 private struct SectionGrid: View {
     @Environment(\.deviceScale) private var scale
     let shelf: HomeSection
+    /// Every channel on the shelf, the one leading the page included: what
+    /// "All N" opens.
+    let total: Int
     let columns: Int
     let cardWidth: CGFloat
 
@@ -431,9 +435,9 @@ private struct SectionGrid: View {
                         }
                     }
                     Spacer()
-                    if shelf.channels.count > shown.count {
+                    if total > shown.count {
                         HStack(spacing: 3) {
-                            Text("All \(shelf.channels.count)")
+                            Text("All \(total)")
                             Image(systemName: "chevron.right").font(.caption2.weight(.bold))
                         }
                         .font(.footnote.weight(.semibold))
@@ -443,7 +447,7 @@ private struct SectionGrid: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(shelf.channels.count <= shown.count)
+            .disabled(total <= shown.count)
 
             LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth), spacing: GalleryGrid.spacing, alignment: .top),
                                      count: columns),
@@ -651,6 +655,9 @@ private struct Poster: View {
             }
         }
         .clipShape(Self.shape)
+        // Clipping hides the scene's overhang but still takes its taps, and a
+        // landscape scene overhangs the poster beside it.
+        .contentShape(Self.shape)
         .overlay { Self.shape.strokeBorder(.white.opacity(0.09), lineWidth: 1) }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .ignore)
