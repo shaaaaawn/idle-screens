@@ -156,7 +156,7 @@ struct ChannelOverviewSheet: View {
             dismiss()
         } label: {
             ZStack {
-                Color(hex: channel.spec?.background?.primaryColor ?? "0A0A0F")
+                Color(hex: channel.spec?.background?.primaryColor ?? "111114")
                 if let spec = channel.spec {
                     // Drawn portrait like every other cell. The gallery's
                     // preview composes at 16:9 and crops, which made the LIVE

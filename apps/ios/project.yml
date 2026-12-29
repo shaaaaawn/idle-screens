@@ -49,6 +49,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The display face (Theme/Brand.swift).
+        UIAppFonts:
+          - StackSansNotch-SemiBold.ttf
+          - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
         # iPhone: sideways is allowed so the feed can turn; OrientationPolicy
         # (App/Orientation.swift) narrows it to portrait everywhere else.
@@ -169,6 +173,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The display face (Theme/Brand.swift).
+        UIAppFonts:
+          - StackSansNotch-SemiBold.ttf
+          - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
         # Top Shelf deep links: idlescreens://channel/<id> jumps straight
@@ -227,6 +235,8 @@ targets:
       - IdleScreensTVTests
       # The Top Shelf's pure half (the extension itself can't host tests).
       - path: IdleScreensTVTopShelf/TopShelfCatalog.swift
+      # The poster's words, held to the same cases on both apps.
+      - path: IdleScreensTests/PosterWordsTests.swift
       - path: IdleScreens/API/FeaturedOrder.swift
     dependencies:
       - target: IdleScreensTV

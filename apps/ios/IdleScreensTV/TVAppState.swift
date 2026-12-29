@@ -172,9 +172,7 @@ final class TVAppState {
         self.hidden = hidden
         self.keys = keys
         self.gallery = gallery
-        // The scenes fetched before, so the cached wall's posters are there
-        // on its first frame (each a channel's `/state` reduced to its spec).
-        self.details = ChannelDetails(gallery: gallery, cached: gallery.cachedDetails())
+        self.details = ChannelDetails(gallery: gallery)
         self.mcp = mcp
         self.ws = ws
         self.pair = pair

@@ -35,6 +35,11 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing code shown on your Apple TV.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>StackSansNotch-SemiBold.ttf</string>
+		<string>StackSansNotch-Bold.ttf</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

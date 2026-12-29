@@ -403,7 +403,7 @@ struct FeedPage: View {
     private var footScheme: ColorScheme { Color.isLight(hex: footHex) ? .light : .dark }
 
     private var backdropHex: String {
-        session.backdrop ?? live.spec?.background?.primaryColor ?? "0A0A0F"
+        session.backdrop ?? live.spec?.background?.primaryColor ?? "111114"
     }
 
     /// Paint the pages either side BEFORE the swipe reaches them. A page that
@@ -884,7 +884,7 @@ struct FeedPage: View {
         let presence = 1 - min(1, swipeProgress / 0.24)
         return VStack(alignment: .leading, spacing: 8) {
             Text(sceneTitle)
-                .font(.title2.weight(.bold))
+                .font(.brand(26, relativeTo: .title2))
                 .lineLimit(captionExpanded ? 4 : 2)
                 .minimumScaleFactor(0.8)
                 .captionEntrance(captionEntered, order: 0)
@@ -996,7 +996,7 @@ struct FeedPage: View {
             return app.scenes.scene(channelId: channelId, sceneId: stop.sceneId)?.label
                 ?? stop.event.summary ?? "an earlier scene"
         }
-        return session.sceneLabel ?? channel.saverLabel ?? channel.displayLabel
+        return PosterWords.title(scene: session.sceneLabel ?? channel.saverLabel, channel: channel.displayLabel)
     }
 
     /// The artist, then the small print.
@@ -1015,6 +1015,7 @@ struct FeedPage: View {
         let relay = origin == nil ? nil : event?.actor
         let actor = SteerLine.namedActor(credited?.actor ?? channel.lastSteer?.actor)
         let model = SteerLine.distinct(credited?.model ?? channel.lastSteer?.model, from: actor)
+            .map(PosterWords.modelName)
         let harness = SteerLine.distinct(credited?.harness ?? channel.lastSteer?.harness, from: actor, model)
         let when: String? = {
             if let event { return SteerLine.ago(Int(event.at)) }
@@ -1049,6 +1050,17 @@ struct FeedPage: View {
                     .font(.caption)
                     .opacity(0.78)
                     .lineLimit(1)
+            }
+            // What is on its way, while this page is showing what is on now.
+            if isLive, live.timeCard != nil {
+                TimelineView(.everyMinute) { context in
+                    if let next = PosterWords.comingUp(live.timeCard, lastEventAt: nil, now: context.date) {
+                        Text("\(next.when): \(next.what)")
+                            .font(.caption)
+                            .opacity(0.78)
+                            .lineLimit(captionExpanded ? 2 : 1)
+                    }
+                }
             }
         }
     }

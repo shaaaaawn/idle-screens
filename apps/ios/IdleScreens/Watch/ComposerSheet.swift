@@ -70,7 +70,7 @@ struct ComposerSheet: View {
                 .padding(20)
             }
             .background(Color.appBackground)
-            .navigationTitle("compose")
+            .navigationTitle("Compose")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {

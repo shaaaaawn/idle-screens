@@ -38,7 +38,7 @@ struct HeroChannelCard: View {
                              live: app.effectiveTier == .t3)
                 .background {
                     if app.lightweightGallery {
-                        Color(hex: spec.background?.primaryColor ?? "0A0A0F")
+                        Color(hex: spec.background?.primaryColor ?? "111114")
                     } else {
                         ProceduralChannelArt(channelId: channel.id)
                     }
@@ -52,13 +52,17 @@ struct HeroChannelCard: View {
             if kind.prefersServerThumb {
                 // The server's render of the real 3D tank once it has one; the
                 // native still meanwhile and on a 404.
-                ThumbImage(url: app.gallery.thumbURL(for: channel.id)) { still }
+                ThumbImage(urls: [app.gallery.thumbURL(for: channel.id)], maxPixels: 1600) { still }
             } else {
                 still
             }
         } else {
-            ThumbImage(url: app.gallery.thumbURL(for: channel.id)) {
-                ProceduralChannelArt(channelId: channel.id)
+            ThumbImage(urls: app.gallery.stillURLs(for: channel.id), maxPixels: 1600) {
+                if channel.detailLoaded {
+                    ProceduralChannelArt(channelId: channel.id)
+                } else {
+                    Color.appSurface
+                }
             }
         }
     }
@@ -80,7 +84,7 @@ struct HeroChannelCard: View {
             )
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.55), location: 0),
+                    .init(color: .black.opacity(0.7), location: 0),
                     .init(color: .clear, location: 0.55),
                 ],
                 startPoint: .leading, endPoint: .trailing
@@ -91,20 +95,41 @@ struct HeroChannelCard: View {
 
     private var lockup: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(channel.displayLabel)
+            if let kicker = channel.posterKicker {
+                Text(kicker)
+                    .font(.system(.callout, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Text(channel.posterTitle)
                 .font(.tvDisplay)
+                .tracking(-1)
                 .foregroundStyle(.white)
                 .lineLimit(1)
-            if let viewers = channel.viewers, viewers > 0 {
-                HStack(spacing: 10) {
-                    Circle()
-                        .fill(Color.appAccent)
-                        .frame(width: 12, height: 12)
-                    Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
-                }
-                .font(.tvSubtitle)
-                .foregroundStyle(.white.opacity(0.85))
+                .minimumScaleFactor(0.6)
+            if let credit = channel.posterCredit {
+                Text(credit)
+                    .font(.tvMeta)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .lineLimit(1)
             }
+            HStack(spacing: 28) {
+                if let viewers = channel.viewers, viewers > 0 {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(Color.appSuccess)
+                            .frame(width: 12, height: 12)
+                        Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
+                    }
+                }
+                TimelineView(.everyMinute) { context in
+                    if let next = channel.posterNext(now: context.date) {
+                        Text("\(next.when): \(next.what)").lineLimit(1)
+                    }
+                }
+            }
+            .font(.tvMeta)
+            .foregroundStyle(.white.opacity(0.72))
         }
         .padding(56)
         .accessibilityElement(children: .combine)

@@ -88,13 +88,12 @@ struct AppearancePicker: View {
         }
 
         private func screen(dark: Bool) -> some View {
-            let bg = Color(hex: dark ? "0A0A0F" : "F2F2F7")
-            let card = Color(hex: dark ? "1D1D28" : "FFFFFF")
+            let bg = Color(hex: dark ? "111114" : "F2F2F7")
+            let card = Color(hex: dark ? "26262C" : "FFFFFF")
             return ZStack(alignment: .top) {
                 bg
                 VStack(spacing: 5 * scale) {
-                    LinearGradient(colors: [Color(hex: "8B7CFF"), Color(hex: "5EEAD4")],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    ColorBars(rounding: 0)
                         .frame(height: 26 * scale)
                         .clipShape(RoundedRectangle(cornerRadius: 4 * scale))
                     ForEach(0..<3, id: \.self) { _ in

@@ -84,7 +84,7 @@ struct CastSheet: View {
                                 .foregroundStyle(Color.textSecondary)
                         }
                     }
-                    .tint(Color.appPrimary)
+                    .tint(Color.appSuccess)
                     if keepInSync, chosenScreens.contains(where: { !app.canSync($0) }) {
                         Text("Linux screens can't follow yet — they'll get this one send, not the rest.")
                             .font(.caption)
@@ -111,7 +111,7 @@ struct CastSheet: View {
             .safeAreaInset(edge: .bottom) {
                 Button(action: send) {
                     Group {
-                        if sending { ProgressView() } else { Text(actionTitle).font(.headline) }
+                        if sending { ProgressView() } else { Text(actionTitle).font(.headline).foregroundStyle(Color.appBackground) }
                     }
                     .frame(maxWidth: .infinity, minHeight: 50)
                 }

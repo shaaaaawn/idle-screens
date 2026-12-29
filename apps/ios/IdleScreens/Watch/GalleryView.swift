@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// The Channels tab, built for finding something: search and a chip row of
-/// filters, categories and tags; a rail of tall live tiles; then each category
-/// two-by-two, in the web home page's running order (`HomeSections`).
-/// Every tile is a live native render of the channel's scene — the content
-/// showcases itself.
+/// The Channels tab, built for finding something: search, a chip row of
+/// categories and filters, and a tag list; a rail of tall posters; then each
+/// category two-by-two, in the web home page's running order (`HomeSections`);
+/// then the way into all of them. Every poster is a live native render of the
+/// channel's scene — the content showcases itself.
 struct GalleryView: View {
     @Environment(\.deviceScale) private var scale
     @Environment(AppState.self) private var app
@@ -14,6 +14,7 @@ struct GalleryView: View {
     /// A category chip. Separate from `filter` because categories come from the
     /// server's shelves, not from a rule over the channel list.
     @State private var sectionId: String?
+    @State private var pickingTag = false
 
     /// Shelves are for wandering; the moment you ask for something specific
     /// — a search, a chip — you get one flat grid of answers instead.
@@ -24,14 +25,15 @@ struct GalleryView: View {
     private var results: [PublicChannel] {
         let pool = sectionId.flatMap { id in allSections.first { $0.id == id }?.channels } ?? app.channels
         let filtered = ChannelBrowse.apply(filter, to: pool, following: app.follows.followed)
-        return ChannelBrowse.search(query, in: filtered)
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return filtered }
+        return ChannelSearch.results(query: query, channels: filtered, categories: app.categories)
     }
 
     private var filters: [ChannelBrowse.Filter] {
-        var list: [ChannelBrowse.Filter] = [.all, .live, .fresh]
+        var list: [ChannelBrowse.Filter] = [.live, .fresh]
         if !app.follows.followed.isEmpty { list.append(.following) }
         list.append(.remixable)
-        return list + ChannelBrowse.topTags(in: app.channels).map { .tag($0) }
+        return list
     }
 
     var body: some View {
@@ -74,7 +76,21 @@ struct GalleryView: View {
                 }
             }
             .onPreferenceChange(GridWidthKey.self) { gridWidth = $0 }
-            .navigationTitle("channels")
+            .navigationTitle("Channels")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { pickingTag = true } label: { Label("Tags", systemImage: "tag") }
+                        .disabled(app.channels.isEmpty)
+                }
+            }
+            .sheet(isPresented: $pickingTag) {
+                TagPicker(tags: ChannelBrowse.tagCounts(in: app.channels), selected: selectedTag) { tag in
+                    // The whole library, whatever chip was on: the counts in
+                    // the list are the library's.
+                    sectionId = nil
+                    filter = tag.map { .tag($0) } ?? .all
+                }
+            }
             .refreshable { await app.loadGallery() }
         }
         .task {
@@ -106,6 +122,21 @@ struct GalleryView: View {
         // without dragging a strip sideways, and "All N" opens the rest.
         ForEach(shelves) { shelf in
             SectionGrid(shelf: shelf, columns: gridColumns, cardWidth: gridCardWidth)
+        }
+        if !app.channels.isEmpty {
+            NavigationLink {
+                ShelfGridView(title: "All channels", initial: app.channels)
+            } label: {
+                Text("All \(app.channels.count) channels")
+                    .font(.headline)
+                    .foregroundStyle(Color.appBackground)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Color.textPrimary, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, DeviceScale.margin(scale))
+            .padding(.bottom, 16)
+            .accessibilityIdentifier("all-channels")
         }
     }
 
@@ -145,21 +176,26 @@ struct GalleryView: View {
         Array(ChannelBrowse.apply(.live, to: app.channels, following: []).prefix(12))
     }
 
+    private var selectedTag: String? {
+        if case .tag(let tag) = filter { tag } else { nil }
+    }
+
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(filters.filter { if case .tag = $0 { return false }; return true }) { item in
-                    chip(item.title, selected: item == filter && (item != .all || sectionId == nil)) {
-                        filter = (item == filter && item != .all) ? .all : item
-                        if item == .all { sectionId = nil }
-                    }
+                chip("All", selected: filter == .all && sectionId == nil) {
+                    filter = .all
+                    sectionId = nil
+                }
+                if let selectedTag {
+                    chip("#\(selectedTag)", selected: true) { filter = .all }
                 }
                 ForEach(allSections) { section in
-                    chip(section.title, count: section.channels.count, selected: sectionId == section.id) {
+                    chip(section.title, selected: sectionId == section.id) {
                         sectionId = sectionId == section.id ? nil : section.id
                     }
                 }
-                ForEach(filters.filter { if case .tag = $0 { return true }; return false }) { item in
+                ForEach(filters) { item in
                     chip(item.title, selected: item == filter) {
                         filter = item == filter ? .all : item
                     }
@@ -169,17 +205,12 @@ struct GalleryView: View {
         }
     }
 
-    private func chip(_ title: String, count: Int? = nil, selected: Bool,
+    private func chip(_ title: String, selected: Bool,
                       action: @escaping () -> Void) -> some View {
         Button {
             withAnimation(.easeInOut(duration: 0.2)) { action() }
         } label: {
-            HStack(spacing: 5) {
-                Text(title)
-                if let count {
-                    Text("\(count)").opacity(0.55)
-                }
-            }
+            Text(title)
             .font(.footnote.weight(.semibold))
             .padding(.horizontal, 13)
             .padding(.vertical, 8)
@@ -211,8 +242,8 @@ struct GalleryView: View {
                     .padding(.horizontal, DeviceScale.margin(scale))
                 let columns = gridColumns
                 let width = gridCardWidth
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 12, alignment: .top), count: columns),
-                          alignment: .leading, spacing: 20) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: GalleryGrid.spacing, alignment: .top), count: columns),
+                          alignment: .leading, spacing: GalleryGrid.spacing) {
                     ForEach(found) { channel in
                         ChannelCard(channel: channel, width: width, peers: found)
                     }
@@ -295,7 +326,7 @@ private struct OnNowRail: View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
                 Text(title)
-                    .font(.title3.weight(.semibold))
+                    .font(.brand(21, relativeTo: .title3))
                     .foregroundStyle(Color.textPrimary)
                     .padding(.horizontal, DeviceScale.margin(scale))
                     .accessibilityAddTraits(.isHeader)
@@ -324,44 +355,9 @@ private struct OnNowRail: View {
     }
 
     private func tile(_ channel: PublicChannel) -> some View {
-        let viewers = channel.viewers ?? 0
-        return ChannelPreviewTile(channel: channel)
-            .frame(width: 132 * scale, height: 214 * scale)
-            .overlay {
-                LinearGradient(colors: [.black.opacity(0.35), .clear, .clear, .black.opacity(0.8)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .overlay(alignment: .topLeading) {
-                HStack(spacing: 5) {
-                    Circle().fill(viewers > 0 ? Color.appSuccess : Color.white.opacity(0.5))
-                        .frame(width: 6, height: 6)
-                    if viewers > 0 {
-                        Text("\(viewers)").font(.caption2.weight(.bold)).monospacedDigit()
-                    }
-                }
-                .foregroundStyle(.white)
-                .padding(9)
-            }
+        Poster(channel: channel, size: .feature)
+            .frame(width: 204 * scale, height: 306 * scale)
             .overlay(alignment: .topTrailing) { CardFollowButton(channelId: channel.id) }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(channel.displayLabel)
-                        .font(.footnote.weight(.semibold))
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    if let line = SteerLine.cardLine(for: channel) {
-                        Text(line).font(.caption2).opacity(0.75).lineLimit(1)
-                    }
-                }
-                .foregroundStyle(.white)
-                .padding(9)
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Color.appBorder.opacity(0.5), lineWidth: 1)
-            }
-            .accessibilityElement(children: .combine)
     }
 }
 
@@ -380,7 +376,7 @@ private struct YourChannelsRail: View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Your channels")
-                    .font(.title3.weight(.semibold))
+                    .font(.brand(21, relativeTo: .title3))
                     .foregroundStyle(Color.textPrimary)
                 Text(channels.count == 1 ? "1 channel" : "\(channels.count) channels")
                     .font(.caption)
@@ -423,12 +419,12 @@ private struct SectionGrid: View {
         VStack(alignment: .leading, spacing: 12) {
             NavigationLink {
                 ShelfGridView(title: shelf.title, subtitle: shelf.subtitle,
-                              ownedTags: shelf.ownedTags, initial: shelf.channels, sectionId: shelf.id)
+                              initial: shelf.channels, sectionId: shelf.id)
             } label: {
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shelf.title)
-                            .font(.title3.weight(.semibold))
+                            .font(.brand(21, relativeTo: .title3))
                             .foregroundStyle(Color.textPrimary)
                         if let subtitle = shelf.subtitle {
                             Text(subtitle).font(.caption).foregroundStyle(Color.textSecondary).lineLimit(1)
@@ -449,12 +445,11 @@ private struct SectionGrid: View {
             .buttonStyle(.plain)
             .disabled(shelf.channels.count <= shown.count)
 
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth), spacing: 12, alignment: .top),
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(cardWidth), spacing: GalleryGrid.spacing, alignment: .top),
                                      count: columns),
-                      alignment: .leading, spacing: 18) {
+                      alignment: .leading, spacing: GalleryGrid.spacing) {
                 ForEach(shown) { channel in
-                    ChannelCard(channel: channel, width: cardWidth, peers: shelf.channels,
-                                ownedTags: shelf.ownedTags)
+                    ChannelCard(channel: channel, width: cardWidth, peers: shelf.channels)
                 }
             }
         }
@@ -464,44 +459,42 @@ private struct SectionGrid: View {
 
 // MARK: - A whole shelf
 
-/// Everything in one category, as a grid you can sort — the answer to "show
-/// me all of these" that a sideways row never gives.
+/// Everything in one category, or every channel there is, as a grid you can
+/// sort and narrow to a tag — the answer to "show me all of these" that a
+/// sideways row never gives. The website's All channels page.
 private struct ShelfGridView: View {
     @Environment(\.deviceScale) private var scale
     let title: String
     var subtitle: String?
-    var ownedTags: Set<String> = []
     /// The shelf as it was when you tapped through…
     let initial: [PublicChannel]
     /// …and the id to find it again after a refresh, since the page outlives
-    /// the snapshot it was opened with.
+    /// the snapshot it was opened with. nil: every channel.
     var sectionId: String?
     @Environment(AppState.self) private var app
-    @State private var order: Order = .curated
+    @State private var picked: ChannelBrowse.Order?
+    @State private var tag: String?
+    @State private var pickingTag = false
 
     private var channels: [PublicChannel] {
-        guard let sectionId else { return initial }
+        guard let sectionId else { return app.channels }
         return HomeSections.build(channels: app.channels, categories: app.categories)
             .first { $0.id == sectionId }?.channels ?? initial
     }
 
-    enum Order: String, CaseIterable, Identifiable {
-        case curated = "Curated", recent = "Recently updated", watched = "Most watched", name = "A–Z"
-        var id: String { rawValue }
+    /// Only a shelf has an order somebody chose for it.
+    private var orders: [ChannelBrowse.Order] {
+        ChannelBrowse.Order.allCases.filter { $0 != .curated || sectionId != nil }
     }
 
-    private var sorted: [PublicChannel] {
-        switch order {
-        case .curated: channels
-        case .recent: channels.sorted { ($0.lastEventAt ?? 0, $1.id) > ($1.lastEventAt ?? 0, $0.id) }
-        case .watched: channels.sorted { ($0.viewers ?? 0, $1.id) > ($1.viewers ?? 0, $0.id) }
-        case .name: channels.sorted {
-            $0.displayLabel.localizedCaseInsensitiveCompare($1.displayLabel) == .orderedAscending
-        }
-        }
+    private var order: Binding<ChannelBrowse.Order> {
+        Binding(get: { picked ?? orders[0] }, set: { picked = $0 })
     }
 
     var body: some View {
+        let all = channels
+        let shown = ChannelBrowse.sorted(tag.map { ChannelBrowse.apply(.tag($0), to: all, following: []) } ?? all,
+                                         by: order.wrappedValue)
         GeometryReader { geo in
             let columns = GalleryGrid.columns(width: geo.size.width, scale: scale)
             let width = GalleryGrid.cardWidth(width: geo.size.width, columns: columns, scale: scale)
@@ -512,36 +505,163 @@ private struct ShelfGridView: View {
                             .font(.subheadline)
                             .foregroundStyle(Color.textSecondary)
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: 12, alignment: .top),
+                    HStack(spacing: 10) {
+                        Text(shown.count == 1 ? "1 channel" : "\(shown.count) channels")
+                            .font(.footnote)
+                            .foregroundStyle(Color.textSecondary)
+                        if let tag {
+                            Button { self.tag = nil } label: {
+                                Label("#\(tag)", systemImage: "xmark")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Color.appBackground)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(Color.textPrimary, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Tagged \(tag). Show all tags")
+                        }
+                    }
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(width), spacing: GalleryGrid.spacing, alignment: .top),
                                              count: columns),
-                              alignment: .leading, spacing: 20) {
-                        ForEach(sorted) { channel in
-                            ChannelCard(channel: channel, width: width, peers: sorted, ownedTags: ownedTags)
+                              alignment: .leading, spacing: GalleryGrid.spacing) {
+                        ForEach(shown) { channel in
+                            ChannelCard(channel: channel, width: width, peers: shown)
                         }
                     }
                 }
-                .padding(16)
+                .padding(.horizontal, DeviceScale.margin(scale))
+                .padding(.vertical, 12)
             }
         }
         .background(Color.appBackground.ignoresSafeArea())
         .refreshable { await app.loadGallery() }
-        .navigationTitle(title.lowercased())
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.large)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { pickingTag = true } label: { Label("Tags", systemImage: "tag") }
                 Menu {
-                    Picker("Sort", selection: $order) {
-                        ForEach(Order.allCases) { Text($0.rawValue).tag($0) }
+                    Picker("Sort", selection: order) {
+                        ForEach(orders) { Text($0.rawValue).tag($0) }
                     }
                 } label: {
                     Label("Sort", systemImage: "arrow.up.arrow.down")
                 }
             }
         }
+        .sheet(isPresented: $pickingTag) {
+            TagPicker(tags: ChannelBrowse.tagCounts(in: all), selected: tag) { tag = $0 }
+        }
+    }
+}
+
+/// Every tag with how many channels carry it, and a box to find one in.
+private struct TagPicker: View {
+    let tags: [(tag: String, count: Int)]
+    let selected: String?
+    /// The tag chosen; nil to stop narrowing.
+    let onPick: (String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var shown: [(tag: String, count: Int)] {
+        let wanted = ChannelSearch.normalize(query).joined(separator: " ")
+        return wanted.isEmpty ? tags : tags.filter { ChannelSearch.fold($0.tag).contains(wanted) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if selected != nil {
+                    Button("All tags") { pick(nil) }
+                        .foregroundStyle(Color.textPrimary)
+                        .houseRow()
+                }
+                ForEach(shown, id: \.tag) { item in
+                    Button { pick(item.tag) } label: {
+                        LabeledContent {
+                            HStack(spacing: 10) {
+                                Text("\(item.count)").monospacedDigit().foregroundStyle(Color.textSecondary)
+                                if item.tag == selected {
+                                    Image(systemName: "checkmark").foregroundStyle(Color.textPrimary)
+                                }
+                            }
+                        } label: {
+                            Text(item.tag).foregroundStyle(Color.textPrimary)
+                        }
+                    }
+                    .accessibilityAddTraits(item.tag == selected ? .isSelected : [])
+                    .houseRow()
+                }
+            }
+            .overlay {
+                if shown.isEmpty { ContentUnavailableView.search(text: query) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.appBackground.ignoresSafeArea())
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find a tag")
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .navigationTitle("Tags")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func pick(_ tag: String?) {
+        onPick(tag)
+        dismiss()
     }
 }
 
 // MARK: - Poster card
+
+/// A channel's poster, as the website draws it: the picture over the top four
+/// fifths of a 2:3 card, and the words on the dark below it. Always dark: it
+/// is artwork, in either appearance.
+private struct Poster: View {
+    let channel: PublicChannel
+    var size: PosterCaption.Size = .card
+
+    static let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+    var body: some View {
+        GeometryReader { geo in
+            ChannelPreviewTile(channel: channel)
+                .frame(width: geo.size.width, height: geo.size.height * 0.8)
+                .clipped()
+        }
+        .background(Brand.posterGround)
+        .overlay { PosterCaption(channel: channel, size: size) }
+        .overlay(alignment: .topLeading) {
+            if let viewers = channel.viewers, viewers > 0 {
+                HStack(spacing: 5) {
+                    Circle().fill(Color.appSuccess).frame(width: 6, height: 6)
+                    Text("\(viewers)").font(.caption2.weight(.semibold)).monospacedDigit()
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.55), in: Capsule())
+                .padding(8)
+            }
+        }
+        .clipShape(Self.shape)
+        .overlay { Self.shape.strokeBorder(.white.opacity(0.09), lineWidth: 1) }
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+    }
+
+    private var spoken: String {
+        guard let viewers = channel.viewers, viewers > 0 else { return channel.posterSpoken() }
+        return channel.posterSpoken() + ", \(viewers) watching"
+    }
+}
 
 private struct ChannelCard: View {
     @Environment(\.deviceScale) private var scale
@@ -551,85 +671,20 @@ private struct ChannelCard: View {
     /// The shelf this card sits in, so the viewer can page sideways through
     /// the row you actually entered from rather than the whole catalogue.
     var peers: [PublicChannel] = []
-    /// Tags the shelf title already says out loud. A "featured" chip on every
-    /// card of the Featured row is one word repeated four times.
-    var ownedTags: Set<String> = []
     @State private var showReport = false
-
-    private var tagLine: String? {
-        let tags = (channel.tags ?? []).filter { !ownedTags.contains($0) }
-        return tags.isEmpty ? nil : tags.prefix(3).joined(separator: " · ")
-    }
 
     var body: some View {
         NavigationLink(destination: ChannelFeedView(
             channels: peers.isEmpty ? [channel] : peers, start: channel.id, showsBack: true,
                                           onRefresh: { await app.loadGallery() })) {
-            VStack(alignment: .leading, spacing: 8) {
-                ChannelPreviewTile(channel: channel)
-                    // Portrait, the shape the scene plays in on this phone.
-                    .frame(width: width, height: width * 4 / 3)
-                    .overlay(alignment: .topLeading) {
-                        if let viewers = channel.viewers, viewers > 0 {
-                            Label("\(viewers)", systemImage: "eye.fill")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(.black.opacity(0.55), in: Capsule())
-                                .padding(6)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(Color.appBorder.opacity(0.5), lineWidth: 1)
-                    }
-                    // Follow without leaving the wall: the cheapest "yes" in
-                    // the app, so it is one tap from every card.
-                    .overlay(alignment: .topTrailing) { CardFollowButton(channelId: channel.id) }
-                    // A trackpad pointer on iPad: the card lifts under it.
-                    .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: 12))
-                    .hoverEffect(.lift)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 5) {
-                        // Claimed channels answer only to their token holder.
-                        // A symbol, not the web's emoji: it takes the text
-                        // colour and scales with Dynamic Type.
-                        if channel.isProtected == true {
-                            Image(systemName: "lock.fill")
-                                .font(.caption2)
-                                .foregroundStyle(Color.textTertiary)
-                                .accessibilityLabel("Claimed")
-                        }
-                        Text(channel.displayLabel)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(Color.textPrimary)
-                            .lineLimit(1)
-                        if channel.remixOf != nil {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.caption2)
-                                .foregroundStyle(Color.textTertiary)
-                                .accessibilityLabel(channel.remixOf.flatMap { $0.isEmpty ? nil : "Remixed from \($0)" } ?? "A remix")
-                        }
-                    }
-                    // The wall's liveliest fact: who touched this, and when.
-                    if let steered = SteerLine.cardLine(for: channel) {
-                        Text(steered)
-                            .font(.caption2)
-                            .foregroundStyle(Color.textSecondary)
-                            .lineLimit(1)
-                    }
-                    if let tagLine {
-                        Text(tagLine)
-                            .font(.caption2)
-                            .foregroundStyle(Color.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-                .frame(width: width, alignment: .leading)
-            }
+            Poster(channel: channel)
+                .frame(width: width, height: width * 3 / 2)
+                // Follow without leaving the wall: the cheapest "yes" in
+                // the app, so it is one tap from every card.
+                .overlay(alignment: .topTrailing) { CardFollowButton(channelId: channel.id) }
+                // A trackpad pointer on iPad: the card lifts under it.
+                .contentShape(.hoverEffect, Poster.shape)
+                .hoverEffect(.lift)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -754,32 +809,34 @@ struct ChannelPreviewTile: View {
             if kind.prefersServerThumb {
                 // The real 3D tank when the server has rendered one; the
                 // native still until then, and whenever the thumb 404s.
-                ShapedThumb(channelId: channel.id) { phase in
-                    if case .success(let image) = phase {
-                        image.resizable().scaledToFill()
-                    } else {
-                        still
-                    }
+                // Upright for an upright tile, so the tank is composed for
+                // the card, not cropped from TV art.
+                GeometryReader { geo in
+                    ThumbImage(urls: [app.gallery.thumbURL(for: channel.id, portrait: geo.size.height > geo.size.width)]) { still }
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
                 }
             } else {
                 still
             }
         } else {
-            ShapedThumb(channelId: channel.id) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable().scaledToFill()
-                default:
-                    ProceduralChannelArt(channelId: channel.id)
+            // Before its scene has loaded, and for a scene this phone cannot
+            // draw: the server's picture. Drawn art only once both are in.
+            GeometryReader { geo in
+                ThumbImage(urls: app.gallery.stillURLs(for: channel.id)) {
+                    if channel.detailLoaded {
+                        ProceduralChannelArt(channelId: channel.id)
+                    } else {
+                        Color.appSurface
+                    }
                 }
+                .frame(width: geo.size.width, height: geo.size.height)
+                .clipped()
             }
         }
     }
 }
 
-/// The server thumb in the tile's own shape: a card taller than it is wide
-/// asks for the upright picture (`?aspect=portrait`), a wide one for 16:9, so
-/// a tank on the iPhone grid is composed for the card, not cropped from TV art.
 /// A channel offered as the scene to mix in: its scene when known, a quiet
 /// ground until then. Fetches the scene as it shows, like a gallery tile —
 /// the listing is slim, so a picker that only offered channels whose scene
@@ -809,21 +866,5 @@ struct MixSourcePreview: View {
         }
         .onAppear { app.wantDetail(channel) }
         .onDisappear { app.unwantDetail(channel.id) }
-    }
-}
-
-private struct ShapedThumb<Content: View>: View {
-    @Environment(AppState.self) private var app
-    let channelId: String
-    @ViewBuilder let content: (AsyncImagePhase) -> Content
-
-    var body: some View {
-        GeometryReader { geo in
-            AsyncImage(url: app.gallery.thumbURL(for: channelId, portrait: geo.size.height > geo.size.width)) { phase in
-                content(phase)
-            }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .clipped()
-        }
     }
 }

@@ -98,9 +98,8 @@ final class AppState {
         self.pairedScreens = Self.loadPairedScreens()
         // The wall as it was last time, on the very first frame: launch opens
         // onto a channel, not onto a loading state. The slim list is a small
-        // file and the scenes are the ones fetched before (each reduced to
-        // its spec once); reading them here beats a frame of nothing.
-        let details = ChannelDetails(gallery: gallery, cached: gallery.cachedDetails())
+        // file; each scene is read from disk as something shows it.
+        let details = ChannelDetails(gallery: gallery)
         self.details = details
         let cached = hidden.visible(gallery.cachedChannels() ?? [])
         // The first launch after the update reads the full list an earlier

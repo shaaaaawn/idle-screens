@@ -102,7 +102,7 @@ final class PlayerChromeTests: XCTestCase {
         XCTAssertEqual(ChannelBrowse.apply(.live, to: channels, following: []).map(\.id), ["a"])
         XCTAssertEqual(ChannelBrowse.apply(.tag("ocean"), to: channels, following: []).count, 2)
         XCTAssertEqual(ChannelBrowse.apply(.following, to: channels, following: ["b"]).map(\.id), ["b"])
-        XCTAssertEqual(ChannelBrowse.search("#ocean alpha", in: channels).map(\.id), ["a"])
+        XCTAssertEqual(ChannelSearch.results(query: "#ocean alpha", channels: channels).map(\.id), ["a"])
         let tags = ChannelBrowse.topTags(in: channels, limit: 8, excluding: ["featured", "test"])
         XCTAssertEqual(tags.first, "ocean")
         XCTAssertFalse(tags.contains("featured"))

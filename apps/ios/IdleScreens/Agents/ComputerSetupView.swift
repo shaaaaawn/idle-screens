@@ -13,7 +13,7 @@ struct ComputerSetupView: View {
         List {
             Section {
                 ShareLink(item: AgentHandoff.setupNote(mcp: mcp)) {
-                    SettingsLabel(title: "Send setup to my computer", icon: "square.and.arrow.up", tint: .appPrimary)
+                    SettingsLabel(title: "Send setup to my computer", icon: "square.and.arrow.up", tint: .appTile)
                 }
             } footer: {
                 Text("AirDrop or message yourself the address, the Claude Code command and one-click install links for Cursor and VS Code.")
@@ -45,7 +45,7 @@ struct ComputerSetupView: View {
             .houseRow()
         }
         .houseList()
-        .navigationTitle("coding agents")
+        .navigationTitle("Coding agents")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

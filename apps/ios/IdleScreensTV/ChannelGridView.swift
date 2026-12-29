@@ -56,16 +56,20 @@ struct ChannelGridView: View {
             VStack(spacing: 0) {
                 // Fixed header — kept out of the ScrollView so focus-driven
                 // scrolling can never push it off screen.
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center) {
+                    HStack(spacing: 18) {
+                        ColorBars()
+                            .frame(width: 66, height: 40)
                         Text("idle screens")
-                            .font(.tvDisplay)
+                            .font(.tvWordmark)
                             .foregroundStyle(Color.textPrimary)
-                        Text("ambient channels · \(app.channels.count) live")
+                    }
+                    Spacer()
+                    if !app.channels.isEmpty {
+                        Text("\(app.channels.count) channels")
                             .font(.tvSubtitle)
                             .foregroundStyle(Color.textSecondary)
                     }
-                    Spacer()
                     // Settings lives in the top tab bar — no header chrome,
                     // so the grid is the only focus surface on this screen.
                 }
@@ -250,14 +254,14 @@ private struct FocusBackdrop: View {
     }
 
     /// A channel's key colour: its scene's ground, else a classic saver's
-    /// signature, else the app's own violet.
+    /// signature, else no colour of its own.
     static func keyColor(of channel: PublicChannel) -> Color {
         if let hex = channel.spec?.background?.primaryColor { return Color(hex: hex) }
         switch channel.classicSaverId {
         case "metaquarium": return Color(red: 0.05, green: 0.35, blue: 0.40)
         case "warp": return Color(red: 0.35, green: 0.40, blue: 0.85)
         case "rainstorm": return Color(red: 0.30, green: 0.45, blue: 0.60)
-        default: return .appPrimary
+        default: return .appSurfaceRaised
         }
     }
 }
@@ -305,12 +309,10 @@ private struct CardRow: View {
 
 // MARK: - Card
 
-/// A poster button with its caption BELOW it, deliberately outside the
-/// button. `.card` paints its own chrome behind whatever it wraps, so a
-/// label containing the text drew a slab of it across the poster's bottom
-/// edge — the single worst artifact on the grid. Keeping the button to the
-/// artwork also means focus lifts the poster alone, which is the Apple TV
-/// lockup: image moves, text stays put.
+/// A poster button with its words on the picture, as the website sets them.
+/// They are part of the artwork, inside its own clip: a caption stacked under
+/// the picture in the same label would sit on the slab `.card` paints behind
+/// whatever it wraps.
 struct ChannelCard: View {
     @Environment(TVAppState.self) private var app
     let channel: PublicChannel
@@ -327,76 +329,32 @@ struct ChannelCard: View {
 
     var body: some View {
         let _ = RenderProbe.hit("card.body")
-        VStack(alignment: .leading, spacing: TV.captionGap) {
-            Button {
-                app.selectChannel(channel.id, from: surface)
-            } label: {
-                ChannelPoster(channel: channel)
-            }
-            .buttonStyle(.card)
-            .focused($isFocused)
-            .onChange(of: isFocused) { if isFocused { focusReport?.id = channel.id } }
-            .accessibilityLabel(accessibilityLabel)
-            // Hold Select: the remote's long-press, where tvOS keeps the rare
-            // actions — the same Report and Hide the player has on Play/Pause.
-            .contextMenu {
-                Button { showReport = true } label: {
-                    Label("Report this channel…", systemImage: "flag")
-                }
-                Button(role: .destructive) { app.hideChannel(channel.id) } label: {
-                    Label("Hide this channel", systemImage: "eye.slash")
-                }
-            }
-            .reportChannelFlow(isPresented: $showReport, channelLabel: channel.displayLabel,
-                               report: { try await app.reportChannel(channel.id, reason: $0) },
-                               hide: { app.hideChannel(channel.id) })
-
-            caption
+        Button {
+            app.selectChannel(channel.id, from: surface)
+        } label: {
+            ChannelPoster(channel: channel)
         }
-    }
-
-    /// Title block. The focused card's caption comes up to full strength and
-    /// the rest sit back — the row reads as one selection, not twelve equal
-    /// labels competing at 10 feet.
-    private var caption: some View {
-        // A TV card is a poster and a name. Tags, agent, model and age are web
-        // detail; from the couch they are noise. Only a live signal stays.
-        VStack(alignment: .leading, spacing: 6) {
-            Text(channel.displayLabel)
-                .font(.tvCardTitle)
-                .foregroundStyle(Color.textPrimary.opacity(isFocused ? 1 : 0.72))
-                .lineLimit(1)
-            status
-        }
-        .animation(TV.focusAnimation, value: isFocused)
-        // The caption belongs to the poster above it; VoiceOver reads the
-        // button's label instead of these fragments.
-        .accessibilityHidden(true)
-    }
-
-    @ViewBuilder private var status: some View {
-        if channel.sleeping ?? false {
-            Label("sleeping", systemImage: "moon.zzz.fill")
-                .font(.tvMeta)
-                .foregroundStyle(Color.textSecondary.opacity(0.8))
-        } else if let viewers = channel.viewers, viewers > 0 {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Color.appAccent)
-                    .frame(width: 10, height: 10)
-                Text(viewers == 1 ? "1 watching" : "\(viewers) watching")
+        .buttonStyle(.card)
+        .focused($isFocused)
+        .onChange(of: isFocused) { if isFocused { focusReport?.id = channel.id } }
+        .accessibilityLabel(accessibilityLabel)
+        // Hold Select: the remote's long-press, where tvOS keeps the rare
+        // actions — the same Report and Hide the player has on Play/Pause.
+        .contextMenu {
+            Button { showReport = true } label: {
+                Label("Report this channel…", systemImage: "flag")
             }
-            .font(.tvMeta)
-            .foregroundStyle(Color.textSecondary)
-        } else {
-            // No signal still holds the line, so every row in the grid is the
-            // same height whether or not any card in it is being watched.
-            Text(" ").font(.tvMeta)
+            Button(role: .destructive) { app.hideChannel(channel.id) } label: {
+                Label("Hide this channel", systemImage: "eye.slash")
+            }
         }
+        .reportChannelFlow(isPresented: $showReport, channelLabel: channel.displayLabel,
+                           report: { try await app.reportChannel(channel.id, reason: $0) },
+                           hide: { app.hideChannel(channel.id) })
     }
 
     private var accessibilityLabel: String {
-        var parts = [channel.displayLabel]
+        var parts = [channel.posterSpoken()]
         if channel.sleeping ?? false {
             parts.append("sleeping")
         } else if let viewers = channel.viewers, viewers > 0 {
@@ -406,10 +364,12 @@ struct ChannelCard: View {
     }
 }
 
-/// The artwork alone — everything the focus engine lifts, and nothing else.
+/// The artwork with its words on it: everything the focus engine lifts.
 struct ChannelPoster: View {
     @Environment(TVAppState.self) private var app
     let channel: PublicChannel
+    /// Off where the words are set beside the picture (the player's shelves).
+    var captioned = true
 
     var body: some View {
         ZStack {
@@ -429,7 +389,7 @@ struct ChannelPoster: View {
                     // colour does that job without a second canvas per tile.
                     .background {
                         if app.lightweightGallery {
-                            Color(hex: spec.background?.primaryColor ?? "0A0A0F")
+                            Color(hex: spec.background?.primaryColor ?? "111114")
                         } else {
                             ProceduralChannelArt(channelId: channel.id)
                         }
@@ -446,19 +406,24 @@ struct ChannelPoster: View {
                 if kind.prefersServerThumb {
                     // The server's render of the real 3D tank once it has one; the
                     // native still meanwhile and on a 404.
-                    ThumbImage(url: app.gallery.thumbURL(for: channel.id)) { still }
+                    ThumbImage(urls: [app.gallery.thumbURL(for: channel.id)]) { still }
                 } else {
                     still
                 }
             } else {
-                ThumbImage(url: app.gallery.thumbURL(for: channel.id)) {
-                    ProceduralChannelArt(channelId: channel.id)
+                // Before its scene has loaded, and for a scene this TV cannot
+                // draw: the server's picture.
+                ThumbImage(urls: app.gallery.stillURLs(for: channel.id)) {
+                    if channel.detailLoaded {
+                        ProceduralChannelArt(channelId: channel.id)
+                    } else {
+                        Color.appSurface
+                    }
                 }
             }
 
             if channel.sleeping ?? false {
-                // Sleeping is a state worth seeing at a glance, so say it on
-                // the artwork rather than only in the caption below.
+                // Sleeping is a state worth seeing at a glance.
                 Color.black.opacity(0.55)
                 Image(systemName: "moon.zzz.fill")
                     .font(.system(.title3))
@@ -467,11 +432,28 @@ struct ChannelPoster: View {
         }
         .frame(maxWidth: .infinity)
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .overlay { if captioned { PosterCaption(channel: channel, size: .tv) } }
+        .overlay(alignment: .topLeading) { if captioned { watching } }
         // The listing is slim: the scene this draws is fetched as the poster
         // shows, and lands in `channel` when it does.
         .onAppear { app.wantDetail(channel) }
         .onDisappear { app.unwantDetail(channel.id) }
         .clipped()
         .clipShape(RoundedRectangle(cornerRadius: TV.cardRadius))
+    }
+
+    @ViewBuilder private var watching: some View {
+        if channel.sleeping != true, let viewers = channel.viewers, viewers > 0 {
+            HStack(spacing: 8) {
+                Circle().fill(Color.appSuccess).frame(width: 10, height: 10)
+                Text("\(viewers)").monospacedDigit()
+            }
+            .font(.system(.caption2, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.55), in: Capsule())
+            .padding(14)
+        }
     }
 }

@@ -8,6 +8,16 @@ struct IdleScreensApp: App {
     @State private var appState = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        // The page titles in the display face. The text only: a whole
+        // UINavigationBarAppearance would replace the system's glass bar.
+        if let face = UIFont(name: Brand.Face.semibold.rawValue, size: 34) {
+            UINavigationBar.appearance().largeTitleTextAttributes = [
+                .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: face),
+            ]
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -128,7 +128,7 @@ struct ColumnTitleText: View {
     var body: some View {
         if sizeClass == .regular {
             Text(title)
-                .font(.largeTitle.weight(.bold))
+                .font(.brand(34, relativeTo: .largeTitle))
                 .foregroundStyle(Color.textPrimary)
                 .padding(.top, 8)
                 .accessibilityAddTraits(.isHeader)

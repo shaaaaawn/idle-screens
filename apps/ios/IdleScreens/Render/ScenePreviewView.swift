@@ -55,7 +55,7 @@ struct ScenePreviewView: View {
                 }
             } else {
                 // One frame of background color while the compile task runs.
-                Color(hex: spec.background?.primaryColor ?? "0A0A0F")
+                Color(hex: spec.background?.primaryColor ?? "111114")
             }
         }
         .clipped()

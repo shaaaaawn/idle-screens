@@ -122,10 +122,12 @@ enum ScreensLayout {
 
 enum WidgetPalette {
     /// Screens are dark in either appearance, like the app's Watch tab.
-    static let ground = LinearGradient(colors: [Color(red: 0.06, green: 0.06, blue: 0.10), Color(red: 0.04, green: 0.04, blue: 0.06)],
+    static let ground = LinearGradient(colors: [Color(red: 0.102, green: 0.102, blue: 0.122), Color(red: 0.067, green: 0.067, blue: 0.078)],
                                        startPoint: .top, endPoint: .bottom)
-    static let violet = Color(red: 0.545, green: 0.486, blue: 1.0)
-    static let teal = Color(red: 0.369, green: 0.918, blue: 0.831)
+    /// Neutral, like the app's controls.
+    static let tint = Color(white: 0.96)
+    /// The app's "live" green (`Color.appSuccess`).
+    static let live = Color(red: 0.231, green: 0.647, blue: 0.365)
 }
 
 // MARK: - Views
@@ -164,12 +166,12 @@ struct ScreensWidgetView: View {
         HStack(spacing: 6) {
             if let status = entry.status {
                 Image(systemName: status.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                    .foregroundStyle(status.succeeded ? WidgetPalette.teal : .orange)
+                    .foregroundStyle(status.succeeded ? WidgetPalette.live : .orange)
                 Text(status.succeeded ? "\(status.channelLabel) · \(status.message)" : status.message)
                     .lineLimit(1)
             } else {
                 Image(systemName: screens.count == 1 ? screens[0].icon : "rectangle.on.rectangle")
-                    .foregroundStyle(WidgetPalette.violet)
+                    .foregroundStyle(WidgetPalette.tint)
                 Text(nowShowing).lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -253,7 +255,7 @@ struct ChannelTile: View {
             }
             .overlay {
                 RoundedRectangle(cornerRadius: compact ? 10 : 8, style: .continuous)
-                    .strokeBorder(onScreen ? WidgetPalette.teal : .white.opacity(0.08), lineWidth: onScreen ? 2 : 1)
+                    .strokeBorder(onScreen ? WidgetPalette.live : .white.opacity(0.08), lineWidth: onScreen ? 2 : 1)
             }
             if !compact {
                 HStack(spacing: 3) {
@@ -285,7 +287,7 @@ struct TileArt: View {
 
     var body: some View {
         let h = Self.hash(seed)
-        let palette: [Color] = [WidgetPalette.violet, WidgetPalette.teal, Color(red: 1, green: 0.84, blue: 0.04)]
+        let palette: [Color] = [WidgetPalette.tint, WidgetPalette.live, Color(red: 1, green: 0.84, blue: 0.04)]
         let a = palette[Int(h % 3)], b = palette[Int((h / 3) % 3)]
         GeometryReader { geo in
             ZStack {
@@ -323,7 +325,7 @@ struct EmptyScreensView: View {
         VStack(alignment: .leading, spacing: 6) {
             Image(systemName: noChannels ? "heart" : "tv")
                 .font(.title3)
-                .foregroundStyle(WidgetPalette.violet)
+                .foregroundStyle(WidgetPalette.tint)
             Text(title).font(.headline).foregroundStyle(.white)
             Text(detail).font(.caption).foregroundStyle(.white.opacity(0.65))
             Spacer(minLength: 0)

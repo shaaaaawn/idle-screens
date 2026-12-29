@@ -21,7 +21,7 @@ struct RecordedSceneView: View {
     var body: some View {
         ZStack {
             if let spec = scene.spec {
-                Color(hex: spec.background?.primaryColor ?? "0A0A0F")
+                Color(hex: spec.background?.primaryColor ?? "111114")
                 if let layers {
                     if SceneVisibility.verdict(layers: layers, background: spec.background) == .invisible {
                         // This scene would render as a black/blank tile or

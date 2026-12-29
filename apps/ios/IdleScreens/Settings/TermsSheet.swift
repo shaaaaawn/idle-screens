@@ -28,7 +28,7 @@ struct TermsSheet: View {
                                 Text(rule)
                             } icon: {
                                 Image(systemName: "checkmark.circle")
-                                    .foregroundStyle(Color.appAccent)
+                                    .foregroundStyle(Color.appSuccess)
                             }
                             .font(.body)
                         }
@@ -49,6 +49,7 @@ struct TermsSheet: View {
                     } label: {
                         Text("Agree and continue")
                             .font(.headline)
+                            .foregroundStyle(Color.appBackground)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
                     }

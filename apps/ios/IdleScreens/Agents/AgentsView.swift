@@ -23,7 +23,7 @@ struct AgentsView: View {
     var body: some View {
         NavigationStack {
             List {
-                ListColumnTitle(title: "agents")
+                ListColumnTitle(title: "Agents")
 
                 Section {
                     MCPHero(mcp: mcp, onCopy: { copy(mcp, "address copied") },
@@ -43,7 +43,7 @@ struct AgentsView: View {
                     Button { showingChannels = true } label: {
                         HStack {
                             SettingsLabel(title: app.credentials.isEmpty ? "Start a channel" : "Your channels",
-                                          icon: "rectangle.stack.fill", tint: .appPrimary,
+                                          icon: "rectangle.stack.fill", tint: .appTile,
                                           detail: app.credentials.isEmpty ? nil : "\(app.credentials.count)")
                             Image(systemName: "chevron.right")
                                 .font(.footnote.weight(.semibold))
@@ -51,14 +51,14 @@ struct AgentsView: View {
                         }
                     }
                     NavigationLink { MCPExplorerView() } label: {
-                        SettingsLabel(title: "Inside the MCP", icon: "server.rack", tint: .teal)
+                        SettingsLabel(title: "Inside the MCP", icon: "server.rack", tint: .appTile)
                     }
                 }
                 .houseRow()
             }
             .houseList()
             .scrollDismissesKeyboard(.interactively)
-            .modifier(ColumnTitle(title: "agents"))
+            .modifier(ColumnTitle(title: "Agents"))
             .navigationDestination(isPresented: $showingSetup) { ComputerSetupView() }
             .overlay(alignment: .bottom) {
                 if let toast {
@@ -183,7 +183,7 @@ private struct MCPHero: View {
                 Label("MCP server", systemImage: "sparkles")
                     .font(.caption.weight(.bold))
                     .textCase(.uppercase)
-                    .foregroundStyle(Color(hex: "C9C1FF"))
+                    .foregroundStyle(.white.opacity(0.6))
                 Spacer()
                 ShareLink(item: mcp) {
                     Image(systemName: "square.and.arrow.up")
@@ -195,7 +195,7 @@ private struct MCPHero: View {
             }
 
             Text("Any agent can paint your screens.")
-                .font(.title2.weight(.bold))
+                .font(.brand(24, relativeTo: .title2))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -252,15 +252,9 @@ private struct MCPHero: View {
         }
         .padding(20 * scale)
         .background {
-            ZStack {
-                LinearGradient(colors: [Color(hex: "241C5C"), Color(hex: "0E0B24")],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-                RadialGradient(colors: [Color(hex: "8B7CFF").opacity(0.55), .clear],
-                               center: .topTrailing, startRadius: 0, endRadius: 260 * scale)
-                RadialGradient(colors: [Color(hex: "5EEAD4").opacity(0.28), .clear],
-                               center: .bottomLeading, startRadius: 0, endRadius: 220 * scale)
-            }
+            Color(hex: "1A1A1F")
         }
+        .overlay(alignment: .top) { ColorBars(rounding: 0).frame(height: 4) }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)

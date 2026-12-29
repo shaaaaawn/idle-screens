@@ -213,28 +213,6 @@ private struct MainTabView: View {
     }
 }
 
-/// The brand icon, drawn: seven test-card bars in a rounded square. Same
-/// colours and corner as `brand/generate.py`, which draws the app icon.
-private struct ColorBarsMark: View {
-    private static let bars: [UInt32] = [
-        0xC0C0C0, 0xC0C000, 0x00C0C0, 0x00C000, 0xC000C0, 0xC00000, 0x0000C0,
-    ]
-
-    var body: some View {
-        GeometryReader { geo in
-            HStack(spacing: 0) {
-                ForEach(Self.bars, id: \.self) { rgb in
-                    Color(red: Double(rgb >> 16 & 0xFF) / 255,
-                          green: Double(rgb >> 8 & 0xFF) / 255,
-                          blue: Double(rgb & 0xFF) / 255)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: geo.size.width * 10 / 56))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// Branded boot moment: wordmark over the launch-screen color, so the system
 /// launch screen dissolves into an identical frame instead of flashing to the
 /// grid mid-load.
@@ -245,8 +223,8 @@ private struct BootSplashView: View {
         ZStack {
             Color.appBackground.ignoresSafeArea()
             HStack(spacing: 20) {
-                ColorBarsMark()
-                    .frame(width: 56, height: 56)
+                ColorBars()
+                    .frame(width: 84, height: 56)
                     .opacity(glow ? 1 : 0.35)
                     .animation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true),
                                value: glow)

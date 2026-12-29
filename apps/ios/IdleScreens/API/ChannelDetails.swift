@@ -61,7 +61,7 @@ struct ChannelDetail: Equatable, Sendable {
 
         /// The reduced form of a `/state` (or full listing row) body.
         static func from(_ data: Data) -> Reduced? {
-            guard var reduced = try? JSONDecoder().decode(Reduced.self, from: data) else { return nil }
+            guard let reduced = try? JSONDecoder().decode(Reduced.self, from: data) else { return nil }
             guard reduced.resolvedSpec != nil, reduced.scene?.spec != nil else { return reduced }
             // The decoder falls back to `scene.spec` when `resolvedSpec` does
             // not read as a spec, so drop it only if the poster comes out the
@@ -105,6 +105,10 @@ struct ChannelDetail: Equatable, Sendable {
 /// - A detail is kept by `lastEvent.at`. One that is at least as new as the
 ///   listing's row is never fetched again, on this launch or the next: the
 ///   reduced `/state` is on disk (`GalleryClient.fetchDetail`).
+/// - A scene kept on disk is read when its tile first asks, not at launch:
+///   reading all of them there held the first frame for seconds, longer with
+///   every channel ever seen. It is shown at once, and the network is asked
+///   only when the listing says it is out of date.
 /// - Arrivals are handed over in batches (`onArrive`), not one by one: each
 ///   write to the app's `channels` re-evaluates the whole wall, and the
 ///   lowest Apple TV this ships to feels every one.
@@ -118,6 +122,9 @@ final class ChannelDetails {
     private var queue: [String] = []
     private var running: Set<String> = []
     private var failedAt: [String: Date] = [:]
+    /// The listing's time for each queued channel, to judge a disk copy by.
+    private var wantedAt: [String: Int] = [:]
+    private var readFromDisk: Set<String> = []
     /// Wanted and not since let go, counted per asker: a channel on screen
     /// twice, or prefetched while a page shows it, stays until the last one
     /// lets go. What `refresh` re-asks for.
@@ -161,6 +168,7 @@ final class ChannelDetails {
             return
         }
         if let failed = failedAt[id], Date().timeIntervalSince(failed) < Self.retryAfter { return }
+        wantedAt[id] = channel.lastEventAt
         queue.removeAll { $0 == id }
         queue.append(id)
         pump()
@@ -237,11 +245,29 @@ final class ChannelDetails {
         while running.count < Self.maxRunning, let id = queue.popLast() {
             running.insert(id)
             let gallery = self.gallery
+            let tryDisk = known[id] == nil && readFromDisk.insert(id).inserted
             Task { [weak self] in
+                if tryDisk, let kept = await gallery.cachedDetail(id), self?.keep(id, kept) == true { return }
                 let detail = try? await gallery.fetchDetail(channelId: id)
                 self?.landed(id, detail, wasRunning: true)
             }
         }
+    }
+
+    /// Show the scene read from disk. True when it is current, so there is
+    /// nothing to fetch.
+    private func keep(_ id: String, _ detail: ChannelDetail) -> Bool {
+        // Something newer landed meanwhile (`fetchNow`, a row read whole).
+        if known[id] == nil {
+            known[id] = detail
+            arrived[id] = detail
+            scheduleFlush()
+        }
+        guard isFresh(id, lastEventAt: again[id] ?? wantedAt[id]) else { return false }
+        again[id] = nil
+        running.remove(id)
+        pump()
+        return true
     }
 
     private func landed(_ id: String, _ detail: ChannelDetail?, wasRunning: Bool) {
