@@ -29,34 +29,51 @@ struct ThumbImage<Fallback: View>: View {
         .task(id: urls) {
             guard loaded != urls else { return }
             var found: UIImage?
+            var unreachable = false
             for url in urls {
-                found = await Self.still(at: url, maxPixels: maxPixels)
+                switch await Self.still(at: url, maxPixels: maxPixels) {
+                case .picture(let picture): found = picture
+                case .unusable: break
+                case .unreachable: unreachable = true
+                }
                 if found != nil { break }
             }
             // Scrolled away mid-load: say nothing, so coming back tries again.
             guard !Task.isCancelled else { return }
             image = found
-            loaded = urls
+            // A request that never got a real answer (offline, timed out, a
+            // server error) is asked again the next time the view appears.
+            loaded = found == nil && unreachable ? nil : urls
         }
     }
 
-    private static func still(at url: URL, maxPixels: Int) async -> UIImage? {
+    private enum Answer: Sendable {
+        case picture(UIImage)
+        /// The server answered, with nothing this view can show.
+        case unusable
+        case unreachable
+    }
+
+    /// Off the main actor, like the decode and the check it calls: posters
+    /// arrive while the wall is scrolling.
+    private nonisolated static func still(at url: URL, maxPixels: Int) async -> Answer {
         guard let (data, response) = try? await URLSession.shared.data(from: url),
               let http = response as? HTTPURLResponse,
-              isStill(status: http.statusCode, requested: url, answered: http.url,
+              http.statusCode < 500 else { return .unreachable }
+        guard isStill(status: http.statusCode, requested: url, answered: http.url,
                       type: http.value(forHTTPHeaderField: "Content-Type")),
               let image = decoded(data, maxPixels: maxPixels),
-              hasVisibleContent(image) else { return nil }
-        return image
+              hasVisibleContent(image) else { return .unusable }
+        return .picture(image)
     }
 
     /// A raster picture of the channel that was asked for.
-    static func isStill(status: Int, requested: URL, answered: URL?, type: String?) -> Bool {
+    nonisolated static func isStill(status: Int, requested: URL, answered: URL?, type: String?) -> Bool {
         guard status == 200, answered?.absoluteString == requested.absoluteString, let type else { return false }
         return ["image/jpeg", "image/png", "image/webp"].contains { type.hasPrefix($0) }
     }
 
-    private static func decoded(_ data: Data, maxPixels: Int) -> UIImage? {
+    private nonisolated static func decoded(_ data: Data, maxPixels: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -68,7 +85,7 @@ struct ThumbImage<Fallback: View>: View {
 
     /// Mean luminance over a 16×16 downsample — rejects black/near-black
     /// frames the same way SceneVisibility rejects invisible specs.
-    static func hasVisibleContent(_ image: UIImage) -> Bool {
+    nonisolated static func hasVisibleContent(_ image: UIImage) -> Bool {
         let size = CGSize(width: 16, height: 16)
         let renderer = UIGraphicsImageRenderer(size: size)
         let small = renderer.image { _ in

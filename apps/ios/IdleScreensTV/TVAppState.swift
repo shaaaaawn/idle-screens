@@ -344,12 +344,16 @@ final class TVAppState {
         resetTimeline()
         scheduleRotation()
         UserDefaults.standard.set(channelId, forKey: Self.lastChannelKey)
-        // Instant first frame: the gallery payload carries each channel's
-        // inline spec, so render it immediately instead of holding a spinner
-        // through the WS handshake. The WS snapshot replaces it on arrival
-        // (and classic channels have no decodable inline spec, so they keep
-        // the spinner until the snapshot routes them to the thumb stream).
-        if let cached = channels.first(where: { $0.id == channelId })?.spec {
+        // Instant first frame: render the scene the row already carries, else
+        // the one saved on disk, instead of holding a spinner through the WS
+        // handshake. A resume or a deep link can come before the row (or its
+        // scene) has loaded, and offline the disk copy is all there is. The WS
+        // snapshot replaces it on arrival (and classic channels have no
+        // decodable spec, so they keep the spinner until the snapshot routes
+        // them to the thumb stream).
+        let row = channels.first(where: { $0.id == channelId })
+        let saved = row?.access == "private" ? nil : row?.spec ?? gallery.detailOnDisk(channelId)?.spec
+        if let cached = saved {
             compiledScene = cached.compile(seed: cached.seed ?? 42, budget: sceneBudget)
             setGround(cached, seed: cached.seed ?? 42)
             complexityCap = SceneComplexity.precap(for: compiledScene, renderClass: renderClass)

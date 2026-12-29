@@ -258,24 +258,21 @@ struct GalleryView: View {
 
     /// `default` is the channel the product curates nightly to represent
     /// itself, so it leads — a billboard that changes identity between visits
-    /// teaches nobody what this place is. Featured-plus-richness stays as the
-    /// fallback for when `default` isn't in the payload.
+    /// teaches nobody what this place is. When `default` isn't in the payload,
+    /// the fallback reads listing fields only: scenes load as tiles appear, so
+    /// a pick made from them would change mid-scroll.
     private var heroChannel: PublicChannel? {
         if let curated = app.channels.first(where: { $0.id == "default" }) {
             return curated
         }
         let featured = app.channels.filter { $0.tags?.contains("featured") == true }
         let pool = featured.isEmpty ? app.channels : featured
-        return pool.max { Self.richness($0) < Self.richness($1) }
+        return pool.max { Self.standing($0) < Self.standing($1) }
     }
 
-    private static func richness(_ channel: PublicChannel) -> Double {
-        guard let spec = channel.spec else { return -1 }
-        var score = Double(spec.layers.count)
-        if spec.background?.stops?.isEmpty == false { score += 2 }
-        score += Double(spec.layers.reduce(0) { $0 + min($1.count, 100) }) / 50
-        score += Double(channel.viewers ?? 0)
-        return score
+    /// Awake first, then watched, then lately steered.
+    private static func standing(_ channel: PublicChannel) -> (Int, Int, Int) {
+        (channel.sleeping == true ? 0 : 1, channel.viewers ?? 0, channel.lastEventAt ?? 0)
     }
 
     /// The same running order as the web home and the Apple TV — Featured,

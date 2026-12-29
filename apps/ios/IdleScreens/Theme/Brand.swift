@@ -14,7 +14,7 @@ enum Brand {
     static let posterGround = Color(hex: "0C0C0F")
 
     /// Stack Sans Notch (SIL Open Font License; the licence ships beside the
-    /// font files). Registered through `UIAppFonts`; `BrandTests` fails if a
+    /// font files). Registered through `UIAppFonts`; `PosterWordsTests` fails if a
     /// target loses it, because a missing custom font falls back silently.
     enum Face: String, CaseIterable {
         case semibold = "StackSansNotch-SemiBold"
