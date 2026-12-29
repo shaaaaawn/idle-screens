@@ -83,6 +83,12 @@ actor GalleryClient {
     /// caller's actor: a scene can take half a second to decode (every path
     /// in it is parsed and flattened), so this never runs on the main thread.
     nonisolated func cachedDetail(_ channelId: String) async -> ChannelDetail? {
+        detailOnDisk(channelId)
+    }
+
+    /// The same read, on the caller's thread: for the one scene the launch
+    /// waits for, never for a list of them.
+    nonisolated func detailOnDisk(_ channelId: String) -> ChannelDetail? {
         guard let bytes = try? Data(contentsOf: detailFileURL(channelId, in: detailsDirectoryURL())) else { return nil }
         return ChannelDetail(reduced: bytes)
     }

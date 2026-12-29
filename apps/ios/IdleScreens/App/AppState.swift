@@ -94,14 +94,20 @@ final class AppState {
                                      key: { store.token(for: $0) })
         self.pairClient = PairClient(baseURL: baseURL, transport: transport)
         self.store = store
-        self.credentials = store.load()
+        let keys = store.load()
+        self.credentials = keys
         self.pairedScreens = Self.loadPairedScreens()
         // The wall as it was last time, on the very first frame: launch opens
         // onto a channel, not onto a loading state. The slim list is a small
-        // file; each scene is read from disk as something shows it.
-        let details = ChannelDetails(gallery: gallery)
-        self.details = details
+        // file. Of the scenes, only the one Watch opens on is read here, so
+        // the curtain lifts on a picture; the rest are read as they are shown.
         let cached = hidden.visible(gallery.cachedChannels() ?? [])
+        let held = Set(keys.map(\.channelId))
+        let first = ChannelFeed.latestFirst(cached) { held.contains($0.id) }.first
+        var known: [String: ChannelDetail] = [:]
+        if let first { known[first.id] = gallery.detailOnDisk(first.id) }
+        let details = ChannelDetails(gallery: gallery, cached: known)
+        self.details = details
         // The first launch after the update reads the full list an earlier
         // build cached, scenes inline: keep them for the slim rows to come.
         details.absorb(cached)

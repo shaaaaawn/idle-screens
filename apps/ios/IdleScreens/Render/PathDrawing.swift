@@ -133,7 +133,7 @@ enum PathRaster {
 
     /// 256 MB on a phone, which only draws tiles; a TV plays whole scenes.
     #if os(tvOS)
-    private static let cache = RasterCache(limit: 512 << 20)
+    private static let cache = RasterCache(limit: min(512 << 20, Int(ProcessInfo.processInfo.physicalMemory / 8)))
     #else
     private static let cache = RasterCache(limit: 256 << 20)
     #endif
