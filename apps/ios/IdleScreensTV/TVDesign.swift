@@ -18,18 +18,18 @@ enum TV {
     static let sectionGap: CGFloat = 64
     /// Shelf header → its cards.
     static let headerGap: CGFloat = 28
-    /// Between cards. Rows need more than columns: captions sit under each
-    /// card, so equal gaps would read as the caption belonging to the row below.
+    /// Between cards. Equal both ways: a card carries its own words, so there
+    /// is no caption to tie to the picture above it.
     static let columnGap: CGFloat = 48
-    static let rowGap: CGFloat = 56
-    /// Poster → its caption. Tight enough to bind them into one object.
+    static let rowGap: CGFloat = 48
+    /// A picture → the words under it (the player's shelves).
     static let captionGap: CGFloat = 16
 
     // MARK: Shape
 
-    static let cardRadius: CGFloat = 16
-    static let heroRadius: CGFloat = 24
-    static let panelRadius: CGFloat = 28
+    static let cardRadius: CGFloat = 12
+    static let heroRadius: CGFloat = 16
+    static let panelRadius: CGFloat = 20
 
     // MARK: Motion
 
@@ -45,12 +45,14 @@ enum TV {
 /// body 29 · caption 25) AND scale with the Larger Text accessibility
 /// setting, which hardcoded point sizes silently ignore.
 extension Font {
-    /// Wordmark and hero titles.
-    static let tvDisplay = Font.system(.largeTitle, weight: .bold)
+    /// Beside the bars, top left.
+    static let tvWordmark = Font.brand(44, relativeTo: .title3)
+    /// The hero's title.
+    static let tvDisplay = Font.brand(76, relativeTo: .largeTitle)
     /// Screen titles inside a surface (pairing, empty states).
-    static let tvScreenTitle = Font.system(.title2, weight: .bold)
-    /// Shelf headers — the Apple TV row-title weight.
-    static let tvShelfTitle = Font.system(.headline, weight: .semibold)
+    static let tvScreenTitle = Font.brand(57, relativeTo: .title2)
+    /// Shelf headers.
+    static let tvShelfTitle = Font.brand(40, relativeTo: .headline)
     /// Card titles. Semibold because regular weight thins out on TV panels.
     static let tvCardTitle = Font.system(.body, weight: .semibold)
     /// Lead-in text above a title (category, tags). Always paired with

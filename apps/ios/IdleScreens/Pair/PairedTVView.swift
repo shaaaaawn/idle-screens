@@ -136,7 +136,7 @@ struct PairedTVView: View {
         } message: {
             Text(revokeFailure ?? "")
         }
-        .navigationTitle("screens & sync")
+        .navigationTitle("Screens & sync")
         .navigationBarTitleDisplayMode(embedded ? .inline : .automatic)
         .background(Color.appBackground.ignoresSafeArea())
     }

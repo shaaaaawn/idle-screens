@@ -141,7 +141,7 @@ struct SearchView: View {
             .filter { $0.sleeping != true }.prefix(6))
         if !recent.isEmpty {
             VStack(alignment: .leading, spacing: TV.headerGap) {
-                Text("Recently steered")
+                Text("Recent")
                     .font(.tvShelfTitle)
                     .foregroundStyle(Color.textPrimary)
                 grid(recent)

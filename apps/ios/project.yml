@@ -29,7 +29,7 @@ targets:
         # Date-based build number (YYYYMMDDnn): monotonic by construction, so a
         # later rebuild is always accepted without having to remember what the
         # last uploaded build was.
-        CURRENT_PROJECT_VERSION: "2026111809"
+        CURRENT_PROJECT_VERSION: "2026122908"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: Z4P3N45225
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -49,6 +49,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The display face (Theme/Brand.swift).
+        UIAppFonts:
+          - StackSansNotch-SemiBold.ttf
+          - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
         # iPhone: sideways is allowed so the feed can turn; OrientationPolicy
         # (App/Orientation.swift) narrows it to portrait everywhere else.
@@ -88,7 +92,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hermosalabs.idlescreens.widgets
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "2026111809"
+        CURRENT_PROJECT_VERSION: "2026122908"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: Z4P3N45225
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -149,7 +153,7 @@ targets:
         # Date-based build number (YYYYMMDDnn): monotonic by construction, so a
         # later rebuild is always accepted without having to remember what the
         # last uploaded build was.
-        CURRENT_PROJECT_VERSION: "2026111810"
+        CURRENT_PROJECT_VERSION: "2026122908"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: Z4P3N45225
         TARGETED_DEVICE_FAMILY: "3"
@@ -169,6 +173,10 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen:
           UIColorName: LaunchBackground
+        # The display face (Theme/Brand.swift).
+        UIAppFonts:
+          - StackSansNotch-SemiBold.ttf
+          - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
         ITSAppUsesNonExemptEncryption: false
         # Top Shelf deep links: idlescreens://channel/<id> jumps straight
@@ -191,7 +199,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hermosalabs.idlescreens.topshelf
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "2026111810"
+        CURRENT_PROJECT_VERSION: "2026122908"
         # TVServices' content types aren't Sendable, so the async override
         # can't exist in Swift 6 language mode at all. This target is 60
         # standalone lines with no shared state — Swift 5 mode is honest.
@@ -227,6 +235,8 @@ targets:
       - IdleScreensTVTests
       # The Top Shelf's pure half (the extension itself can't host tests).
       - path: IdleScreensTVTopShelf/TopShelfCatalog.swift
+      # The poster's words, held to the same cases on both apps.
+      - path: IdleScreensTests/PosterWordsTests.swift
       - path: IdleScreens/API/FeaturedOrder.swift
     dependencies:
       - target: IdleScreensTV

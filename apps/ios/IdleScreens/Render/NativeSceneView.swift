@@ -696,7 +696,7 @@ struct NativeSceneView: View {
                 // frame. The raster is drawn at r / its snapped radius.
                 let w = space.width > 0 ? space.width : dim, h = space.height > 0 ? space.height : dim
                 guard let ras = PathRaster.raster(drawing, color: entity.color, r: r, width: w, height: h,
-                                                  scale: Self.rasterScale) else { return }
+                                                  scale: rasterScale(in: ctx)) else { return }
                 let uniform = drawing.span == "box"
                 let k = uniform ? r / pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : 1
                 var layer = ctx
@@ -809,6 +809,22 @@ struct NativeSceneView: View {
 
     /// Path-drawing raster density, px per point (Apple TV renders at 1×–2×).
     static let rasterScale: CGFloat = 2
+
+    /// `rasterScale`, less when the scene is drawn small. A tile composes at
+    /// 1920×1080 and is shrunk into place, so rastering at the scene's own
+    /// size made a 160 pt card hold 4K bitmaps. Three pixels per point shown,
+    /// in quarter-octave steps so a moving group does not re-raster per frame.
+    private func rasterScale(in ctx: GraphicsContext) -> CGFloat {
+        guard referenceSize != nil else { return Self.rasterScale }
+        // The longer axis: a group may stretch one and not the other.
+        let t = ctx.transform
+        return Self.rasterScale(shownAt: max(hypot(t.a, t.b), hypot(t.c, t.d)))
+    }
+
+    static func rasterScale(shownAt fit: CGFloat) -> CGFloat {
+        guard fit.isFinite, fit > 0 else { return rasterScale }
+        return min(rasterScale, max(0.25, pow(2, ceil(log2(3 * fit) * 4) / 4)))
+    }
 
     // MARK: - Shape geometry (port of packages/schema/src/shapes.ts)
 

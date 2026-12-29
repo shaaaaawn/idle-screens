@@ -50,6 +50,55 @@ final class AppStateFlowTests: XCTestCase {
         XCTAssertNil(dead.galleryError, "an error is only worth showing when there is nothing else to show")
     }
 
+    // MARK: - The scene saved on disk
+
+    /// A TV with `channel`'s scene on disk and a listing row that carries none,
+    /// as on a resume or a deep link. Its own host, so its own disk cache.
+    private func makeAppWithSavedScene(_ channel: String, access: String) async throws -> TVAppState {
+        let base = URL(string: "https://saved-\(channel).test")!
+        let transport = StubTransport(routes: [
+            "/api/channels": "[{\"id\":\"\(channel)\",\"label\":\"Saved\",\"tags\":[],\"access\":\"\(access)\"}]",
+            "/c/\(channel)/state": "{\"resolvedSpec\":\(dots)}",
+        ])
+        let gallery = GalleryClient(baseURL: base, transport: transport)
+        let app = TVAppState(gallery: gallery,
+                             mcp: MCPClient(baseURL: base, transport: transport),
+                             ws: ChannelWSClient(),
+                             pair: PairClient(baseURL: base, transport: transport),
+                             baseURL: base)
+        await app.loadGallery()
+        _ = try await gallery.fetchDetail(channelId: channel)
+        return app
+    }
+
+    func testSelectingAChannelShowsTheSceneSavedOnDisk() async throws {
+        let app = try await makeAppWithSavedScene("kept", access: "public")
+        XCTAssertNil(app.channels.first?.spec, "only the disk has the scene")
+        app.selectChannel("kept")
+        for _ in 0..<100 where app.compiledScene.isEmpty {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(app.compiledScene.first?.entities.count, 3)
+    }
+
+    func testTheSavedSceneNeverDrawsOverTheSocketsScene() async throws {
+        let app = try await makeAppWithSavedScene("late", access: "public")
+        app.selectChannel("late")
+        app.handle(.scene(spec: json(dots.replacingOccurrences(of: "#fff", with: "#00ff00")), seed: 1))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(app.compiledScene.first?.entities.first?.color, "#00ff00")
+    }
+
+    /// Saved while the channel was public (so `/state` here names no access:
+    /// a private scene is never written), then listed as private.
+    func testAPrivateRowShowsNoSavedScene() async throws {
+        let app = try await makeAppWithSavedScene("locked", access: "private")
+        XCTAssertEqual(app.channels.first?.access, "private")
+        app.selectChannel("locked")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(app.compiledScene.isEmpty)
+    }
+
     // MARK: - Surfing
 
     /// Report → Hide while watching: the channel leaves the wall and the

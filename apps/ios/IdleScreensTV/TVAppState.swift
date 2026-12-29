@@ -172,9 +172,7 @@ final class TVAppState {
         self.hidden = hidden
         self.keys = keys
         self.gallery = gallery
-        // The scenes fetched before, so the cached wall's posters are there
-        // on its first frame (each a channel's `/state` reduced to its spec).
-        self.details = ChannelDetails(gallery: gallery, cached: gallery.cachedDetails())
+        self.details = ChannelDetails(gallery: gallery)
         self.mcp = mcp
         self.ws = ws
         self.pair = pair
@@ -231,6 +229,7 @@ final class TVAppState {
     /// When the listing last came back from the network.
     private(set) var galleryLoadedAt: Date?
     private var galleryRefreshTask: Task<Void, Never>?
+    private var savedSceneTask: Task<Void, Never>?
 
     /// Keep the wall current while the app stays open: a TV left on the grid
     /// for days used to show the list it launched with. Refreshes every
@@ -346,15 +345,23 @@ final class TVAppState {
         resetTimeline()
         scheduleRotation()
         UserDefaults.standard.set(channelId, forKey: Self.lastChannelKey)
-        // Instant first frame: the gallery payload carries each channel's
-        // inline spec, so render it immediately instead of holding a spinner
-        // through the WS handshake. The WS snapshot replaces it on arrival
-        // (and classic channels have no decodable inline spec, so they keep
-        // the spinner until the snapshot routes them to the thumb stream).
-        if let cached = channels.first(where: { $0.id == channelId })?.spec {
-            compiledScene = cached.compile(seed: cached.seed ?? 42, budget: sceneBudget)
-            setGround(cached, seed: cached.seed ?? 42)
-            complexityCap = SceneComplexity.precap(for: compiledScene, renderClass: renderClass)
+        // Instant first frame: render the scene the row already carries, else
+        // the one saved on disk, instead of holding a spinner through the WS
+        // handshake. A resume or a deep link can come before the row (or its
+        // scene) has loaded, and offline the disk copy is all there is. The WS
+        // snapshot replaces it on arrival (and classic channels have no
+        // decodable spec, so they keep the spinner until the snapshot routes
+        // them to the thumb stream).
+        let row = channels.first(where: { $0.id == channelId })
+        savedSceneTask?.cancel()
+        if row?.access != "private" {
+            if let spec = row?.spec {
+                showSaved(spec)
+            } else if row?.detailLoaded != true {
+                // A row whose scene is known and has none (a classic saver, an
+                // empty channel) must not show the one it had before.
+                showSavedFromDisk(channelId)
+            }
         }
         openSocket(channelId: channelId, watching: true)
         // The channels Up and Down land on next, so their first frame is
@@ -364,6 +371,28 @@ final class TVAppState {
                let row = channels.first(where: { $0.id == id }) {
                 details.want(row)
             }
+        }
+    }
+
+    private func showSaved(_ spec: SpecSubset) {
+        compiledScene = spec.compile(seed: spec.seed ?? 42, budget: sceneBudget)
+        setGround(spec, seed: spec.seed ?? 42)
+        complexityCap = SceneComplexity.precap(for: compiledScene, renderClass: renderClass)
+    }
+
+    /// The disk copy can take half a second to decode, so it is read off the
+    /// main actor and drawn only if nothing newer got there first: another
+    /// channel, the socket's scene, or an answer that this one is gated or
+    /// gone.
+    private func showSavedFromDisk(_ channelId: String) {
+        let gallery = self.gallery
+        savedSceneTask = Task { [weak self] in
+            let spec = await gallery.cachedDetail(channelId)?.spec
+            guard let self, let spec, !Task.isCancelled,
+                  self.selectedChannelId == channelId, self.timeline == .live,
+                  self.currentSpecJSON == nil, self.compiledScene.isEmpty,
+                  self.privateGate == nil, !self.channelMissing else { return }
+            self.showSaved(spec)
         }
     }
 

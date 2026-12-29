@@ -13,16 +13,16 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             List {
-                ListColumnTitle(title: "settings")
+                ListColumnTitle(title: "Settings")
 
                 Section {
                     NavigationLink { PairedTVView(embedded: true) } label: {
-                        SettingsLabel(title: "Screens", icon: "tv", tint: .blue, detail: screensDetail)
+                        SettingsLabel(title: "Screens", icon: "tv", tint: .appTile, detail: screensDetail)
                     }
                     if app.isSyncing {
                         HStack {
                             SettingsLabel(title: "Syncing \(app.syncTargets.count == 1 ? "1 screen" : "\(app.syncTargets.count) screens")",
-                                          icon: "dot.radiowaves.left.and.right", tint: .green)
+                                          icon: "dot.radiowaves.left.and.right", tint: .appTile)
                             Button("Stop") { withAnimation { app.stopSync() } }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -36,7 +36,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { KeysView() } label: {
                         HStack {
-                            SettingsLabel(title: "Keys", icon: "key.fill", tint: .orange,
+                            SettingsLabel(title: "Keys", icon: "key.fill", tint: .appTile,
                                           detail: app.credentials.isEmpty ? "None" : "\(app.credentials.count)")
                             // Worth seeing from here: a key that is not on this device.
                             if missingKeys > 0 {
@@ -47,14 +47,14 @@ struct SettingsView: View {
                         }
                     }
                     NavigationLink { FollowingView() } label: {
-                        SettingsLabel(title: "Following", icon: "heart.fill", tint: .pink,
+                        SettingsLabel(title: "Following", icon: "heart.fill", tint: .appTile,
                                       detail: app.follows.followed.isEmpty ? "None" : "\(app.follows.followed.count)")
                     }
                     // Report → Hide. Only once there is one: an empty
                     // "hidden" row would read as an accusation.
                     if !app.hidden.ids.isEmpty {
                         NavigationLink { HiddenChannelsView() } label: {
-                            SettingsLabel(title: "Hidden", icon: "eye.slash.fill", tint: .gray,
+                            SettingsLabel(title: "Hidden", icon: "eye.slash.fill", tint: .appTile,
                                           detail: "\(app.hidden.ids.count)")
                         }
                     }
@@ -76,12 +76,12 @@ struct SettingsView: View {
 
                 Section("Help") {
                     if let url = Self.link("/support") {
-                        ExternalLinkRow(title: "Support", icon: "questionmark", tint: .green, url: url)
+                        ExternalLinkRow(title: "Support", icon: "questionmark", tint: .appTile, url: url)
                     }
                     if let url = Self.mailURL {
                         // App Review expects a way to report content from
                         // inside the app.
-                        ExternalLinkRow(title: "Report content or email us", icon: "envelope.fill", tint: .blue, url: url)
+                        ExternalLinkRow(title: "Report content or email us", icon: "envelope.fill", tint: .appTile, url: url)
                     }
                 }
                 .houseRow()
@@ -92,14 +92,14 @@ struct SettingsView: View {
                         LabeledContent("Server", value: Self.serverHost)
                     }
                     if let url = Self.link("/") {
-                        ExternalLinkRow(title: "idlescreens.com", icon: "safari", tint: .indigo, url: url)
+                        ExternalLinkRow(title: "idlescreens.com", icon: "safari", tint: .appTile, url: url)
                     }
                     // App Store Connect requires both policies to be reachable.
                     if let url = Self.link("/privacy") {
-                        ExternalLinkRow(title: "Privacy policy", icon: "hand.raised.fill", tint: .gray, url: url)
+                        ExternalLinkRow(title: "Privacy policy", icon: "hand.raised.fill", tint: .appTile, url: url)
                     }
                     if let url = Self.link("/terms") {
-                        ExternalLinkRow(title: "Terms of use", icon: "doc.text.fill", tint: .gray, url: url)
+                        ExternalLinkRow(title: "Terms of use", icon: "doc.text.fill", tint: .appTile, url: url)
                     }
                 } header: {
                     Text("About")
@@ -116,7 +116,7 @@ struct SettingsView: View {
                 async let gallery: Void = app.loadGallery()
                 _ = await (screens, gallery)
             }
-            .modifier(ColumnTitle(title: "settings"))
+            .modifier(ColumnTitle(title: "Settings"))
         }
     }
 

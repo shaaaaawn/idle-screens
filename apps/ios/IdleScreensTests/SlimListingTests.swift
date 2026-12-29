@@ -220,7 +220,8 @@ final class SlimGalleryClientTests: XCTestCase {
         XCTAssertNotNil(detail.spec)
         // A new client on the same host — a cold launch — has it without asking.
         let cold = GalleryClient(baseURL: baseURL, transport: MockTransport())
-        XCTAssertEqual(cold.cachedDetails()["swan-lake"], detail)
+        let kept = await cold.cachedDetail("swan-lake")
+        XCTAssertEqual(kept, detail)
     }
 
     /// The first launch after the update: the full list the old build cached
@@ -236,10 +237,10 @@ final class SlimGalleryClientTests: XCTestCase {
 
         _ = try await client.fetchChannels()
         XCTAssertFalse(FileManager.default.fileExists(atPath: legacy.path), "migrated, then removed")
-        let details = client.cachedDetails()
-        XCTAssertEqual(Set(details.keys), ["swan-lake", "reef-at-noon", "lobby"])
+        XCTAssertEqual(Set(painted.map(\.id)), ["swan-lake", "reef-at-noon", "lobby"])
         for row in painted {
-            XCTAssertEqual(details[row.id], ChannelDetail(row: row), row.id)
+            let kept = await client.cachedDetail(row.id)
+            XCTAssertEqual(kept, ChannelDetail(row: row), row.id)
         }
     }
 
@@ -253,7 +254,8 @@ final class SlimGalleryClientTests: XCTestCase {
             (try JSONSerialization.jsonObject(with: slim) as! [[String: Any]]).filter { $0["id"] as? String != "lobby" })
         transport.handler = { _ in (withoutLobby, 200) }
         _ = try await client.fetchChannels()
-        XCTAssertNil(client.cachedDetails()["lobby"])
+        let gone = await client.cachedDetail("lobby")
+        XCTAssertNil(gone)
     }
 }
 
@@ -325,6 +327,57 @@ final class ChannelDetailsTests: XCTestCase {
         for row in wanted { details.want(row) }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(transport.requests.count, before)
+    }
+
+    /// The next launch: a scene on disk is shown without asking the network,
+    /// unless the listing has moved on, and then it is shown while it asks.
+    func testASceneOnDiskIsShownFirstAndFetchedOnlyWhenOutOfDate() async throws {
+        let states = try states()
+        let online = MockTransport()
+        online.handler = { request in (states[request.url?.path ?? ""] ?? Data(), 200) }
+        let kept = try await GalleryClient(baseURL: baseURL, transport: online).fetchDetail(channelId: "lobby")
+        let at = try XCTUnwrap(kept.lastEventAt)
+
+        func slim(_ at: Int) -> PublicChannel {
+            PublicChannel(channelId: "lobby", label: "lobby", tags: nil, viewers: nil, lastEventAt: at, detailLoaded: false)
+        }
+
+        let offline = MockTransport()
+        offline.handler = { _ in (Data(), 500) }
+        let current = ChannelDetails(gallery: GalleryClient(baseURL: baseURL, transport: offline))
+        let shown = Task { await arrivals(current, count: 1) }
+        current.want(slim(at))
+        let first = await shown.value
+        XCTAssertEqual(first["lobby"], kept)
+        XCTAssertEqual(offline.requests.count, 0, "current: nothing to ask")
+
+        let stale = ChannelDetails(gallery: GalleryClient(baseURL: baseURL, transport: offline))
+        let old = Task { await arrivals(stale, count: 1) }
+        stale.want(slim(at + 1))
+        let second = await old.value
+        XCTAssertEqual(second["lobby"], kept, "an old poster beats none")
+        for _ in 0..<200 where offline.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(offline.requests.map { $0.url?.path }, ["/c/lobby/state"])
+    }
+
+    /// A channel that has since gone private: what was kept while it was
+    /// public is not shown, whatever the phone's key says.
+    func testAPrivateRowNeverShowsTheSceneKeptWhileItWasPublic() async throws {
+        let states = try states()
+        let online = MockTransport()
+        online.handler = { request in (states[request.url?.path ?? ""] ?? Data(), 200) }
+        _ = try await GalleryClient(baseURL: baseURL, transport: online).fetchDetail(channelId: "lobby")
+
+        let refusing = MockTransport()
+        refusing.handler = { _ in (Data(#"{"code":"private"}"#.utf8), 403) }
+        let details = ChannelDetails(gallery: GalleryClient(baseURL: baseURL, transport: refusing))
+        var shown: [String: ChannelDetail] = [:]
+        details.onArrive = { shown.merge($0) { $1 } }
+        details.want(PublicChannel(channelId: "lobby", label: "lobby", tags: nil, viewers: nil, access: "private"))
+        for _ in 0..<200 where refusing.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(refusing.requests.isEmpty)
+        XCTAssertTrue(shown.isEmpty)
     }
 
     /// The listing says the channel changed since: the scene is fetched again.

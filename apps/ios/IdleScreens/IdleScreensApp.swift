@@ -8,12 +8,38 @@ struct IdleScreensApp: App {
     @State private var appState = AppState()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        Self.setTitleFace()
+    }
+
+    /// The page titles in the display face. The text only: a whole
+    /// UINavigationBarAppearance would replace the system's glass bar. A font
+    /// set this way is measured once, so it is set again, on the bars already
+    /// showing too, when the reader changes the text size.
+    private static func setTitleFace() {
+        guard let face = UIFont(name: Brand.Face.semibold.rawValue, size: 34) else { return }
+        let title: [NSAttributedString.Key: Any] = [
+            .font: UIFontMetrics(forTextStyle: .largeTitle).scaledFont(for: face),
+        ]
+        UINavigationBar.appearance().largeTitleTextAttributes = title
+        func update(_ view: UIView) {
+            if let bar = view as? UINavigationBar { bar.largeTitleTextAttributes = title }
+            view.subviews.forEach(update)
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach(update)
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 // Inside the environment modifier: the gate reads AppState.
                 .termsGate()
                 .environment(appState)
+                .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
+                    Self.setTitleFace()
+                }
                 .onOpenURL { url in
                     // A widget tile for a channel only the app can send.
                     if appState.handleRemoteLink(url) { return }

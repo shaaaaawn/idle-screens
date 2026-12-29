@@ -75,24 +75,25 @@ actor GalleryClient {
             let dir = detailsDirectoryURL()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? bytes.write(to: detailFileURL(channelId, in: dir), options: .atomic)
+        } else {
+            // It was public once: what was kept then goes too.
+            try? FileManager.default.removeItem(at: detailFileURL(channelId, in: detailsDirectoryURL()))
         }
         return detail
     }
 
-    /// Every channel's scene fetched before, by id. Read once, at launch,
-    /// so the cached wall's posters are there on its first frame.
-    nonisolated func cachedDetails() -> [String: ChannelDetail] {
-        let dir = detailsDirectoryURL()
-        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        else { return [:] }
-        var out: [String: ChannelDetail] = [:]
-        for file in files where file.pathExtension == "json" {
-            guard let id = file.deletingPathExtension().lastPathComponent.removingPercentEncoding,
-                  let bytes = try? Data(contentsOf: file),
-                  let detail = ChannelDetail(reduced: bytes) else { continue }
-            out[id] = detail
-        }
-        return out
+    /// A channel's scene as it was last fetched, if it ever was. Off the
+    /// caller's actor: a scene can take half a second to decode (every path
+    /// in it is parsed and flattened), so this never runs on the main thread.
+    nonisolated func cachedDetail(_ channelId: String) async -> ChannelDetail? {
+        detailOnDisk(channelId)
+    }
+
+    /// The same read, on the caller's thread: for the one scene the launch
+    /// waits for, never for a list of them.
+    nonisolated func detailOnDisk(_ channelId: String) -> ChannelDetail? {
+        guard let bytes = try? Data(contentsOf: detailFileURL(channelId, in: detailsDirectoryURL())) else { return nil }
+        return ChannelDetail(reduced: bytes)
     }
 
     /// A channel that left the listing takes its scene off disk with it.
@@ -161,7 +162,7 @@ actor GalleryClient {
     }
 
     /// Last successfully fetched channel list, or nil if never fetched. The
-    /// slim rows carry no scene; `cachedDetails()` has the ones fetched before,
+    /// slim rows carry no scene; `cachedDetail(_:)` has the ones fetched before,
     /// which is what keeps a cached wall renderable offline. On the first
     /// launch after the update this is the full list an earlier build cached
     /// (scenes inline) until the first slim fetch replaces it.
@@ -339,6 +340,17 @@ actor GalleryClient {
         guard portrait, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         parts.queryItems = [URLQueryItem(name: "aspect", value: "portrait")]
         return parts.url ?? url
+    }
+
+    /// Where to look for a channel's still, best first. The link card
+    /// (`/c/:channelId/og.jpg`) is a JPEG of the scene for nearly every
+    /// channel; `/thumb` is one only for the 3D tanks, and an SVG otherwise.
+    nonisolated func stillURLs(for channelId: String) -> [URL] {
+        let card = baseURL
+            .appendingPathComponent("c")
+            .appendingPathComponent(channelId)
+            .appendingPathComponent("og.jpg")
+        return [card, thumbURL(for: channelId)]
     }
 
     /// `GET /channel/:channelId` — the hosted viewer web page.

@@ -56,7 +56,7 @@ struct MyChannelsView: View {
                         .cardStyle()
                     } else {
                         VStack(alignment: .leading, spacing: 12) {
-                            Text("your channels")
+                            Text("Your channels")
                                 .font(.title3.weight(.semibold))
                                 .foregroundStyle(Color.textPrimary)
                             LazyVGrid(
@@ -96,7 +96,7 @@ struct MyChannelsView: View {
             .navigationDestination(for: ChannelCredential.self) { credential in
                 ChannelDeckView(credential: credential)
             }
-            .navigationTitle("your channels")
+            .navigationTitle("Your channels")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {

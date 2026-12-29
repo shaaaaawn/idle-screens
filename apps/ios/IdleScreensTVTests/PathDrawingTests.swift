@@ -246,6 +246,72 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertGreaterThan(Double(ras.anchor.y) / Double(ras.image.height), 0.9)
     }
 
+    /// A tile rasters its shapes for the size it shows, not the 1920-wide
+    /// scene it composes; a full-size view is unchanged.
+    func testATileRastersForTheSizeItShows() {
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 1), 2)
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: .nan), 2)
+        for fit in [0.1, 0.19, 0.25, 0.4] as [CGFloat] {
+            let scale = NativeSceneView.rasterScale(shownAt: fit)
+            XCTAssertGreaterThanOrEqual(scale, 3 * fit - 0.0001, "sharp at 3x")
+            XCTAssertLessThanOrEqual(scale, max(0.25, 3 * fit * 1.2), "and no more than a step over")
+        }
+        // A small move inside a step reuses the raster.
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 0.21), NativeSceneView.rasterScale(shownAt: 0.23))
+    }
+
+    /// Over its limit the cache drops what has not been drawn lately, and
+    /// never what a playing scene is drawing: evicting that redrew it per frame.
+    func testTheRasterCacheKeepsWhatIsOnScreenAndDropsTheRest() throws {
+        final class Clock: @unchecked Sendable { var t: TimeInterval = 0 }
+        let clock = Clock()
+        let cache = RasterCache(limit: 100, now: { clock.t })
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+
+        for n in 0..<5 { cache.store(ras, for: "scene\(n)", cost: 60); clock.t += 0.3 }
+        XCTAssertEqual(cache.bytes, 300, "a scene three times the limit keeps every shape")
+
+        clock.t += 10
+        XCTAssertNotNil(cache.raster(for: "scene0"))
+        cache.store(ras, for: "tile", cost: 40)
+        XCTAssertEqual(cache.bytes, 100, "back to the limit once the rest went unused")
+        XCTAssertNotNil(cache.raster(for: "scene0"), "still drawn")
+        XCTAssertNil(cache.raster(for: "scene1"))
+
+        clock.t += 10
+        cache.trim(to: 0)
+        XCTAssertEqual(cache.bytes, 0, "a memory warning takes everything idle")
+    }
+
+    /// A scene that bakes its shapes once stops asking; the cache must come
+    /// back under its limit without another store to prompt it.
+    func testTheRasterCacheTrimsItselfOnceNothingIsDrawn() async throws {
+        let cache = RasterCache(limit: 100)
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        for n in 0..<5 { cache.store(ras, for: "baked\(n)", cost: 60) }
+        XCTAssertEqual(cache.bytes, 300)
+        for _ in 0..<60 where cache.bytes > 100 { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertLessThanOrEqual(cache.bytes, 100)
+    }
+
+    /// A memory warning while a scene is up: what was on screen then goes too,
+    /// once nothing draws it, though the cache is under its limit.
+    func testAMemoryWarningComesBackForWhatWasOnScreen() async throws {
+        let cache = RasterCache(limit: 1000)
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        cache.store(ras, for: "shown", cost: 60)
+        cache.trim(to: 0)
+        XCTAssertEqual(cache.bytes, 60, "still on screen")
+        for _ in 0..<60 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertEqual(cache.bytes, 0)
+    }
+
     func testVisibilityCountsTheDrawingNotAHexagon() throws {
         // A thin path line: tiny real area — a hexagon of the same radius would read as lots of ink.
         let line = try layers(##"{"kind":"polygon","radius":[0.4,0.4],"color":"#ffffff","path":"M -1 -0.01 L 1 -0.01 L 1 0.01 L -1 0.01 Z"}"##)

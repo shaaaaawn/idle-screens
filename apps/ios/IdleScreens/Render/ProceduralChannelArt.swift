@@ -15,7 +15,7 @@ struct ProceduralChannelArt: View {
     }
 
     /// Dark backdrop tones (from the app palette + spec examples).
-    private static let darks = ["#0A0A0F", "#14141C", "#1D1D28", "#0a1628", "#02030d"]
+    private static let darks = ["#111114", "#1A1A1F", "#222228", "#0a1628", "#02030d"]
     /// Glow tones — violet / teal / amber, like the app icon.
     private static let glows = ["#8B7CFF", "#5EEAD4", "#FFD60A"]
 

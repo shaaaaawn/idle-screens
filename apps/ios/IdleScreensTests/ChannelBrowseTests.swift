@@ -36,12 +36,45 @@ final class ChannelBrowseTests: XCTestCase {
         let claude = PublicChannel.Steer(actor: "Spin", harness: "pi", model: "claude-opus", summary: nil)
         let all = [channel("tides", label: "Low Tide", tags: ["ocean"], steer: claude),
                    channel("reef", tags: ["ocean"]), channel("warp", saver: "Starfield")]
-        XCTAssertEqual(ChannelBrowse.search("ocean", in: all).map(\.id), ["tides", "reef"])
-        XCTAssertEqual(ChannelBrowse.search("claude OCEAN", in: all).map(\.id), ["tides"])
-        XCTAssertEqual(ChannelBrowse.search("#ocean spin", in: all).map(\.id), ["tides"])
-        XCTAssertEqual(ChannelBrowse.search("starfield", in: all).map(\.id), ["warp"])
-        XCTAssertEqual(ChannelBrowse.search("   ", in: all).count, 3)
-        XCTAssertTrue(ChannelBrowse.search("nothing-here", in: all).isEmpty)
+        func ids(_ query: String) -> [String] { ChannelSearch.results(query: query, channels: all).map(\.id) }
+        XCTAssertEqual(ids("ocean"), ["reef", "tides"], "equal matches go by id")
+        XCTAssertEqual(ids("claude OCEAN"), ["tides"])
+        XCTAssertEqual(ids("#ocean spin"), ["tides"])
+        XCTAssertEqual(ids("starfield"), ["warp"])
+        XCTAssertTrue(ids("nothing-here").isEmpty)
+    }
+
+    func testSearchFoldsAccentsAndHyphensAndReadsWhatIsNext() {
+        let next = TimeCard(next: .init(label: "The Last Shell", at: Date().timeIntervalSince1970 * 1000, quiet: nil))
+        let past = TimeCard(next: .init(label: "The Last Shell", at: 0, quiet: nil))
+        let all = [channel("field-lines", label: "Magnets"), channel("cafe", label: "Café Noir"),
+                   PublicChannel(channelId: "pyro", label: "Pyro", tags: nil, viewers: nil, timeCard: next),
+                   PublicChannel(channelId: "over", label: "Over", tags: nil, viewers: nil, timeCard: past)]
+        XCTAssertEqual(ChannelSearch.results(query: "field lines", channels: all).map(\.id), ["field-lines"])
+        XCTAssertEqual(ChannelSearch.results(query: "CAFE", channels: all).map(\.id), ["cafe"])
+        XCTAssertEqual(ChannelSearch.results(query: "last shell", channels: all).map(\.id), ["pyro"], "a card long past names nothing")
+    }
+
+    func testSortOrders() {
+        func row(_ id: String, _ label: String, viewers: Int, created: Int, steered: Int) -> PublicChannel {
+            PublicChannel(channelId: id, label: label, tags: nil, viewers: viewers, createdAt: created, lastEventAt: steered)
+        }
+        let all = [row("a", "Take 10", viewers: 0, created: 3, steered: 1),
+                   row("b", "Take 2", viewers: 5, created: 1, steered: 2),
+                   row("c", "aurora", viewers: 0, created: 2, steered: 2)]
+        func ids(_ order: ChannelBrowse.Order) -> [String] { ChannelBrowse.sorted(all, by: order).map(\.id) }
+        XCTAssertEqual(ids(.curated), ["a", "b", "c"])
+        XCTAssertEqual(ids(.recent), ["b", "c", "a"], "a tie keeps one order")
+        XCTAssertEqual(ids(.new), ["a", "c", "b"])
+        XCTAssertEqual(ids(.name), ["c", "b", "a"], "numbers in names count up")
+        XCTAssertEqual(ids(.watching), ["b", "a", "c"])
+    }
+
+    func testTagCountsPutTheCommonOnesFirst() {
+        let all = [channel("a", tags: ["ocean", "calm"]), channel("b", tags: ["ocean", "ocean"]), channel("c", tags: ["art"])]
+        let counts = ChannelBrowse.tagCounts(in: all)
+        XCTAssertEqual(counts.map(\.tag), ["ocean", "art", "calm"])
+        XCTAssertEqual(counts.map(\.count), [2, 1, 1])
     }
 
     func testTopTagsNeedTwoChannelsAndSkipHousekeeping() {

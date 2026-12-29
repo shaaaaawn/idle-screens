@@ -33,7 +33,7 @@ struct PairView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Pair your iPhone")
                             .font(.tvKicker)
-                            .foregroundStyle(Color.appAccent)
+                            .foregroundStyle(Color.appSuccess)
                         Text("Steer this TV\nfrom your phone")
                             .font(.tvScreenTitle)
                             .foregroundStyle(.white)
@@ -41,8 +41,8 @@ struct PairView: View {
 
                     VStack(alignment: .leading, spacing: 22) {
                         PairStep(number: 1, text: "Open the idle screens app on iPhone")
-                        PairStep(number: 2, text: "Tap Pair TV in the VJ tab")
-                        PairStep(number: 3, text: "Scan the code — or type it in")
+                        PairStep(number: 2, text: "In Settings, open Screens")
+                        PairStep(number: 3, text: "Scan this code, or type it in")
                     }
 
                     Text("Pairing lets your phone switch channels and VJ scenes on this TV. The code works once.")
@@ -152,7 +152,7 @@ private struct PairStep: View {
                 .font(.system(.caption, design: .rounded, weight: .bold))
                 .foregroundStyle(.black)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(Color.appAccent))
+                .background(Circle().fill(Color.appSuccess))
             Text(text)
                 .font(.tvBody)
                 .foregroundStyle(.white.opacity(0.85))
@@ -222,7 +222,7 @@ private struct PairedCard: View {
         VStack(spacing: 26) {
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: checkSize))
-                .foregroundStyle(Color.appAccent)
+                .foregroundStyle(Color.appSuccess)
                 .symbolRenderingMode(.hierarchical)
                 .scaleEffect(appeared ? 1 : 0.6)
                 .animation(.spring(duration: 0.5, bounce: 0.4), value: appeared)
@@ -235,7 +235,7 @@ private struct PairedCard: View {
                 .multilineTextAlignment(.center)
         }
         .frame(minWidth: 496, minHeight: 400)
-        .glassBadge(tint: Color.appAccent, shape: RoundedRectangle(cornerRadius: TV.panelRadius))
+        .glassBadge(tint: Color.appSuccess, shape: RoundedRectangle(cornerRadius: TV.panelRadius))
         .onAppear { appeared = true }
         .transition(.opacity)
     }

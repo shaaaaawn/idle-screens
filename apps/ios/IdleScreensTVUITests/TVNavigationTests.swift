@@ -10,8 +10,24 @@ final class TVNavigationTests: XCTestCase {
     private func focusedLabel(_ app: XCUIApplication) -> String? {
         // firstMatch, not element(matching:): a focused cell and its button can
         // both report hasFocus, and resolving an ambiguous query fails the test.
-        let el = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
-        return el.exists ? el.label : nil
+        // Buttons first: asking about every element on the wall takes seconds.
+        let focused = { NSPredicate(format: "hasFocus == true") }
+        let button = app.buttons.matching(focused()).firstMatch
+        if button.exists { return button.label }
+        let cell = app.cells.matching(focused()).firstMatch
+        guard cell.exists else { return nil }
+        return cell.label.isEmpty ? cell.staticTexts.firstMatch.label : cell.label
+    }
+
+    /// The focused label once it differs from `last`. Between cards nothing
+    /// reports focus, so one look at a fixed delay misses rows.
+    private func nextFocusedLabel(_ app: XCUIApplication, after last: String?) -> String? {
+        let deadline = Date().addingTimeInterval(4)
+        repeat {
+            if let label = focusedLabel(app), label != last { return label }
+            usleep(150_000)
+        } while Date() < deadline
+        return nil
     }
 
     /// Launch on the Channels wall and wait for the gallery to take focus.
@@ -25,10 +41,12 @@ final class TVNavigationTests: XCTestCase {
         // focus is on the wall itself (the hero) rather than a fixed sleep.
         // Polled on the test's own thread, not via an NSPredicate block, which
         // XCTWaiter may evaluate off the main actor that XCUIElement lives on.
-        let hasFocus = NSPredicate(format: "hasFocus == true")
         func onWall() -> Bool {
-            app.descendants(matching: .any).matching(hasFocus).firstMatch.exists
-                && !app.tabBars.descendants(matching: .any).matching(hasFocus).firstMatch.exists
+            // Made per call: NSPredicate is not Sendable, and Swift 6.3
+            // refuses to hand the same one to two queries.
+            let hasFocus = { NSPredicate(format: "hasFocus == true") }
+            return app.buttons.matching(hasFocus()).firstMatch.exists
+                && !app.tabBars.buttons.matching(hasFocus()).firstMatch.exists
         }
         let deadline = Date().addingTimeInterval(30)
         while !onWall(), Date() < deadline { usleep(500_000) }
@@ -42,11 +60,10 @@ final class TVNavigationTests: XCTestCase {
     /// last row of Featured — three presses in, every press after it ignored.
     func testDownKeepsScrollingPastTheFirstShelf() {
         let app = launchOnWall()
-        var seen: [String] = []
+        var seen = [focusedLabel(app)].compactMap { $0 }
         for _ in 0..<10 {
             XCUIRemote.shared.press(.down)
-            usleep(900_000)
-            if let label = focusedLabel(app), seen.last != label { seen.append(label) }
+            if let label = nextFocusedLabel(app, after: seen.last) { seen.append(label) }
         }
         XCTAssertGreaterThanOrEqual(seen.count, 8, "focus stopped moving down the wall: \(seen)")
     }
@@ -54,6 +71,18 @@ final class TVNavigationTests: XCTestCase {
     /// Settings → Pair iPhone → Back returns to Settings. The pairing screen
     /// had nothing to focus, so focus fell to the tab bar and Back left the
     /// app.
+    /// Coming back to Channels from another tab leaves focus on the tab bar;
+    /// the launch's own jump to the hero must not fire again from there.
+    func testComingBackToChannelsLeavesFocusOnTheTabBar() {
+        let app = launchOnWall()
+        let remote = XCUIRemote.shared
+        for button in [XCUIRemote.Button.up, .right, .left] {
+            remote.press(button)
+            sleep(2)
+        }
+        XCTAssertEqual(focusedLabel(app), "Channels")
+    }
+
     func testBackFromPairingReturnsToSettings() {
         let app = launchOnWall()
         let remote = XCUIRemote.shared

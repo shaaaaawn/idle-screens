@@ -51,7 +51,7 @@ struct KeysView: View {
             .houseRow()
         }
         .houseList()
-        .navigationTitle("keys")
+        .navigationTitle("Keys")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $showingAddKey) { AddExistingChannelSheet() }
         .sheet(item: $handoff) { TokenHandoffSheet(handoff: $0) }
@@ -119,7 +119,7 @@ struct KeysView: View {
         } label: {
             HStack(spacing: 12) {
                 SettingsIcon(systemName: token == nil ? "key.slash" : (role?.icon ?? "key.fill"),
-                             tint: token == nil ? .appDanger : .appPrimary)
+                             tint: token == nil ? .appDanger : .appTile)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(credential.label)
                         .foregroundStyle(Color.textPrimary)
@@ -233,7 +233,7 @@ struct FollowingView: View {
             }
         }
         .houseList()
-        .navigationTitle("following")
+        .navigationTitle("Following")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -283,7 +283,7 @@ struct HiddenChannelsView: View {
                         }
                         .swipeActions {
                             Button("Show again") { Task { await app.unhideChannel(id) } }
-                                .tint(.appPrimary)
+                                .tint(.appTile)
                         }
                     }
                 } footer: {
@@ -293,7 +293,7 @@ struct HiddenChannelsView: View {
             }
         }
         .houseList()
-        .navigationTitle("hidden")
+        .navigationTitle("Hidden")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

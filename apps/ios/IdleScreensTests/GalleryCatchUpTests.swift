@@ -37,7 +37,7 @@ final class SteerLineTests: XCTestCase {
         XCTAssertEqual(
             SteerLine.text(for: channel(minutesAgo: 36, actor: "Spin", harness: "claude-code",
                                         model: "claude-fable-5-1"), now: now),
-            "steered 36m ago · claude-code · claude-fable-5-1")
+            "steered 36m ago · claude-code · Claude Fable 5.1")
     }
 
     /// Agents pass `agent: "pi"` while the harness is also `pi`. The wall once
@@ -84,20 +84,5 @@ final class PublicChannelCatchUpTests: XCTestCase {
         let channel = try XCTUnwrap(JSONDecoder().decode([PublicChannel].self, from: json).first)
         XCTAssertNil(channel.isProtected)
         XCTAssertNil(channel.lastSteer)
-    }
-}
-
-final class CardLineTests: XCTestCase {
-    func testCardLineLeadsWithArtistAndModelAndDropsTheHarness() {
-        let now = Date(timeIntervalSince1970: 2_000_000_000)
-        let at = Int(now.timeIntervalSince1970 * 1000) - 36 * 60 * 1000
-        func channel(_ steer: PublicChannel.Steer?) -> PublicChannel {
-            PublicChannel(channelId: "c", label: nil, tags: nil, viewers: nil, lastEventAt: at, lastSteer: steer)
-        }
-        let full = PublicChannel.Steer(actor: "Spin", harness: "claude-code", model: "claude-fable-5-1", summary: nil)
-        XCTAssertEqual(SteerLine.cardLine(for: channel(full), now: now), "Spin · claude-fable-5-1 · 36m ago")
-        let anon = PublicChannel.Steer(actor: "agent", harness: "cli", model: "glm-5.3", summary: nil)
-        XCTAssertEqual(SteerLine.cardLine(for: channel(anon), now: now), "glm-5.3 · 36m ago")
-        XCTAssertEqual(SteerLine.cardLine(for: channel(nil), now: now), "36m ago")
     }
 }

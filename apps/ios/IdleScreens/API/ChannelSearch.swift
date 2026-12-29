@@ -20,7 +20,7 @@ enum ChannelSearch {
         // the word themselves.
         var categoryTitles: [String: [String]] = [:]
         for category in categories {
-            let title = category.displayTitle.lowercased()
+            let title = fold(category.displayTitle)
             for id in category.channelIds {
                 categoryTitles[id, default: []].append(title)
             }
@@ -52,16 +52,24 @@ enum ChannelSearch {
     // MARK: - Internals
 
     static func normalize(_ query: String) -> [String] {
-        query.lowercased()
+        fold(query)
             .split(whereSeparator: { !$0.isLetter && !$0.isNumber })
             .map(String.init)
             .filter { !$0.isEmpty }
     }
 
+    /// Lower case, accents off, hyphens as spaces, as the website's search
+    /// folds: "field lines" finds `field-lines`, "cafe" finds "Café".
+    static func fold(_ text: String) -> String {
+        text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+    }
+
     private static func score(channel: PublicChannel, token: String,
                               categoryTitles: [String]) -> Double {
-        let label = channel.displayLabel.lowercased()
-        let id = channel.id.lowercased()
+        let label = fold(channel.displayLabel)
+        let id = fold(channel.id)
         var best = 0.0
 
         if label == token { best = max(best, 100) }
@@ -72,7 +80,7 @@ enum ChannelSearch {
         else if id.contains(token) { best = max(best, 25) }
 
         for tag in channel.tags ?? [] {
-            let tag = tag.lowercased()
+            let tag = fold(tag)
             if tag == token { best = max(best, 50) }
             else if tag.contains(token) { best = max(best, 20) }
         }
@@ -81,14 +89,14 @@ enum ChannelSearch {
             best = max(best, 15)
         }
         // The saver id is how someone finds every warp channel at once.
-        if let saver = channel.classicSaverId?.lowercased() {
+        if let saver = channel.classicSaverId.map(fold) {
             if saver == token { best = max(best, 45) }
             else if saver.contains(token) { best = max(best, 18) }
         }
         // The scene's own name is what is actually on screen — someone who
         // saw "Warp Tunnel" searches for that, not for the channel that
         // happened to be showing it.
-        if let scene = channel.saverLabel?.lowercased() {
+        if let scene = channel.saverLabel.map(fold) {
             if scene == token { best = max(best, 70) }
             else if scene.hasPrefix(token) { best = max(best, 45) }
             else if scene.contains(token) { best = max(best, 30) }
@@ -97,10 +105,14 @@ enum ChannelSearch {
         // because people browse this catalog by the agent and model behind a
         // scene as much as by its name.
         for credit in [channel.lastSteer?.actor, channel.lastSteer?.model,
-                       channel.lastSteer?.harness].compactMap({ $0?.lowercased() })
+                       channel.lastSteer?.harness].compactMap({ $0.map(fold) })
         where credit != "agent" {
             if credit == token { best = max(best, 35) }
             else if credit.contains(token) { best = max(best, 22) }
+        }
+        // What it plays next: the weakest claim, but a real one.
+        if let next = PosterWords.upcoming(channel.timeCard), fold(next).contains(token) {
+            best = max(best, 10)
         }
         return best
     }

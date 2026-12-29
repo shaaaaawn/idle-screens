@@ -407,7 +407,7 @@ struct ScreenSaverView: View {
     }
 
     private var liveTitle: String {
-        currentChannel?.saverLabel ?? channelLabel
+        currentChannel?.posterTitle ?? channelLabel
     }
 
     private var pastTitle: String {
@@ -535,7 +535,7 @@ private struct PrivateGateView: View {
                 Text("PRIVATE CHANNEL")
                     .font(.tvKicker)
                     .kerning(2.2)
-                    .foregroundStyle(Color.appAccent)
+                    .foregroundStyle(Color.appSuccess)
                 Text(gate == .refused
                      ? "This TV's key no longer opens it"
                      : "This TV needs a key to show it")

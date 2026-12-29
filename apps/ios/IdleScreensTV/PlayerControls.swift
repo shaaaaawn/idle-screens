@@ -331,11 +331,11 @@ struct PlayerPanelView: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: TV.columnGap) {
                 if let channel {
-                    lockup(id: "live", title: channel.saverLabel ?? channel.displayLabel,
+                    lockup(id: "live", title: channel.posterTitle,
                            meta: "Live", accent: true,
                            marker: app.timeline == .live || app.timeline == .held ? "PLAYING" : nil,
                            action: onLive) {
-                        ChannelPoster(channel: channel)
+                        ChannelPoster(channel: channel, captioned: false)
                     }
                 }
                 ForEach(Array(app.historyStops.enumerated()), id: \.element.id) { i, stop in
@@ -363,7 +363,7 @@ struct PlayerPanelView: View {
                     lockup(id: "channel-\(other.id)", title: other.displayLabel,
                            meta: nil, accent: false, marker: nil,
                            action: { onChannel(other.id) }) {
-                        ChannelPoster(channel: other)
+                        ChannelPoster(channel: other, captioned: false)
                     }
                 }
             }
@@ -408,7 +408,7 @@ struct PlayerPanelView: View {
 
     private var infoTitle: String {
         if let pastEvent { return app.pastScene?.label ?? PlayerChrome.sceneTitle(pastEvent) }
-        return channel?.saverLabel ?? channel?.displayLabel ?? (app.selectedChannelId ?? "")
+        return channel?.posterTitle ?? (app.selectedChannelId ?? "")
     }
 
     /// Why the scene exists, in the agent's own words, when the history has

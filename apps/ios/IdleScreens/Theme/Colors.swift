@@ -5,23 +5,29 @@ extension Color {
     // Each colour is a light/dark pair. The chrome (Channels, Agents,
     // Settings, sheets) follows the appearance chosen in Settings; the Watch
     // feed and the TV app pin dark, so they always resolve the right-hand
-    // value. Light is iOS's grouped-list greys with the brand violet darkened
-    // enough to pass as text on white (#6655DD ≈ 5.6:1; #8B7CFF is 3.3:1).
-    static let appBackground    = Color(light: "F2F2F7", dark: "0A0A0F")
-    static let appSurface       = Color(light: "FFFFFF", dark: "14141C")
-    static let appSurfaceRaised = Color(light: "E9E9F0", dark: "1D1D28")
-    static let appBorder        = Color(light: "D5D5DE", dark: "2A2A38")
-    static let appPrimary       = Color(light: "6655DD", dark: "8B7CFF")
-    static let appAccent        = Color(light: "0E8A7B", dark: "5EEAD4")
-    static let appSuccess       = Color(light: "248A3D", dark: "30D158")
+    // value. Dark is the website's own wall (`site/src/styles/base.css`); light
+    // is iOS's grouped-list greys. Controls are neutral in both: colour
+    // belongs to the pictures, and to the test card's bars (`Brand.bars`).
+    static let appBackground    = Color(light: "F2F2F7", dark: "111114")
+    static let appSurface       = Color(light: "FFFFFF", dark: "1A1A1F")
+    static let appSurfaceRaised = Color(light: "E9E9ED", dark: "26262C")
+    static let appBorder        = Color(light: "D5D5DA", dark: "2E2E36")
+    /// The tint: what is selected, or can be tapped. Near-white on the dark
+    /// wall, so anything FILLED with it needs `appBackground` for its label,
+    /// and a switch or an icon tile needs another colour.
+    static let appPrimary       = Color(light: "1F1F24", dark: "F4F4F5")
+    /// Something is live, or worked.
+    static let appSuccess       = Color(light: "248A3D", dark: "3BA55D")
+    /// Behind a white symbol, in either appearance.
+    static let appTile          = Color(light: "71717A", dark: "52525B")
     /// Softer than system red — errors here are recoverable ("that code
     /// expired"), and full-saturation red reads as damage.
     static let appDanger        = Color(light: "D93F3F", dark: "FF6B6B")
     /// "It didn't answer" — a condition to notice, not a failure to fix.
     static let appWarning       = Color(light: "B36A00", dark: "FFB454")
     static let textPrimary      = Color(light: "111114", dark: "FFFFFF")
-    static let textSecondary    = Color(light: "6C6C72", dark: "8E8E93")
-    static let textTertiary     = Color(light: "9C9CA3", dark: "48484A")
+    static let textSecondary    = Color(light: "63636B", dark: "A1A1AA")
+    static let textTertiary     = Color(light: "676770", dark: "8E8E97")
 
     /// A pair that resolves against the view's colour scheme, so a subtree
     /// pinned dark (`.environment(\.colorScheme, .dark)`) gets the dark value
@@ -57,7 +63,7 @@ extension ShapeStyle where Self == Color {
     static var appSurfaceRaised: Color { Color.appSurfaceRaised }
     static var appBorder: Color        { Color.appBorder }
     static var appPrimary: Color       { Color.appPrimary }
-    static var appAccent: Color        { Color.appAccent }
+    static var appTile: Color          { Color.appTile }
     static var appSuccess: Color       { Color.appSuccess }
     static var appDanger: Color        { Color.appDanger }
     static var appWarning: Color       { Color.appWarning }

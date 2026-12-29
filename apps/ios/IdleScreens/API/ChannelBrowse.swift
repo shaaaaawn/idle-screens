@@ -56,27 +56,39 @@ enum ChannelBrowse {
         }
     }
 
-    /// Every word must match somewhere — name, id, a tag, the scene, or
-    /// whoever last steered it — so "claude ocean" narrows rather than widens.
-    static func search(_ query: String, in channels: [PublicChannel]) -> [PublicChannel] {
-        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !words.isEmpty else { return channels }
-        return channels.filter { channel in
-            let haystack = ([channel.id, channel.label, channel.saverLabel,
-                             channel.lastSteer?.actor, channel.lastSteer?.model,
-                             channel.lastSteer?.harness] as [String?])
-                .compactMap { $0 }
-                .appending(contentsOf: channel.tags ?? [])
-                .joined(separator: " ")
-                .lowercased()
-            return words.allSatisfy { word in
-                let term = word.hasPrefix("#") ? String(word.dropFirst()) : word
-                // A bare "#" normalizes to an empty term, which `contains`
-                // would treat as a match on everything — reject it instead.
-                guard !term.isEmpty else { return false }
-                return haystack.contains(term)
+    /// The orders a page of channels can be put in, as the website offers
+    /// them. `curated` is a shelf's own running order.
+    enum Order: String, CaseIterable, Identifiable {
+        case curated = "Curated", recent = "Recent", new = "Newest", name = "A to Z", watching = "Watching"
+        var id: String { rawValue }
+    }
+
+    static func sorted(_ channels: [PublicChannel], by order: Order) -> [PublicChannel] {
+        /// Largest first, ties by id so a refresh never shuffles them.
+        func descending(_ key: (PublicChannel) -> Int?) -> [PublicChannel] {
+            channels.sorted { (key($0) ?? 0, $1.id) > (key($1) ?? 0, $0.id) }
+        }
+        switch order {
+        case .curated: return channels
+        case .recent: return descending(\.lastEventAt)
+        case .new: return descending(\.createdAt)
+        case .watching: return descending(\.viewers)
+        case .name:
+            return channels.sorted {
+                let order = $0.displayLabel.localizedStandardCompare($1.displayLabel)
+                return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
             }
         }
+    }
+
+    /// Every tag with how many of `channels` carry it, the common ones first.
+    static func tagCounts(in channels: [PublicChannel]) -> [(tag: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for channel in channels {
+            for tag in Set(channel.tags ?? []) { counts[tag, default: 0] += 1 }
+        }
+        return counts.map { (tag: $0.key, count: $0.value) }
+            .sorted { ($0.count, $1.tag) > ($1.count, $0.tag) }
     }
 
     /// The tags worth a chip: used by at least two channels, most used first.
@@ -91,8 +103,4 @@ enum ChannelBrowse {
             .sorted { ($0.value, $1.key) > ($1.value, $0.key) }
             .prefix(limit).map(\.key)
     }
-}
-
-private extension Array {
-    func appending(contentsOf other: [Element]) -> [Element] { self + other }
 }
