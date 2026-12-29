@@ -131,20 +131,12 @@ enum PathRaster {
         let scale: CGFloat
     }
 
-    // NSCache is thread-safe; its values are immutable rasters. Bounded by
-    // bytes: a full-screen shape at 4K is 33 MB, and a scroll down the wall
-    // kept 6 GB of them. A TV plays whole scenes from here, so it gets room
-    // for one; a phone only draws tiles.
-    nonisolated(unsafe) private static let cache: NSCache<NSString, RasterBox> = {
-        let c = NSCache<NSString, RasterBox>()
-        #if os(tvOS)
-        c.totalCostLimit = min(512 << 20, Int(ProcessInfo.processInfo.physicalMemory / 8))
-        #else
-        c.totalCostLimit = 256 << 20
-        #endif
-        return c
-    }()
-    private final class RasterBox { let r: Raster; init(_ r: Raster) { self.r = r } }
+    /// 256 MB on a phone, which only draws tiles; a TV plays whole scenes.
+    #if os(tvOS)
+    private static let cache = RasterCache(limit: 512 << 20)
+    #else
+    private static let cache = RasterCache(limit: 256 << 20)
+    #endif
 
     /// Longest image side, px — a screen-spanning drawing at 4K stays bounded.
     static let maxSide: CGFloat = 4096
@@ -160,8 +152,8 @@ enum PathRaster {
         let uniform = d.span == "box"
         let rKey = uniform ? pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : r
         let fr = uniform ? (sx: rKey, sy: rKey, ox: fr0.ox, oy: fr0.oy) : fr0
-        let key = "\(d.key)|\(color)|\(String(format: "%.2f|%.2f|%.2f", fr.sx, fr.sy, rKey))|\(scale)" as NSString
-        if let hit = cache.object(forKey: key) { return hit.r }
+        let key = "\(d.key)|\(color)|\(String(format: "%.2f|%.2f|%.2f", fr.sx, fr.sy, rKey))|\(scale)"
+        if let hit = cache.raster(for: key) { return hit }
 
         // Bounds in points (unit → frame), padded for strokes.
         var x0 = Double.infinity, x1 = -Double.infinity, y0 = Double.infinity, y1 = -Double.infinity
@@ -195,7 +187,7 @@ enum PathRaster {
         }
         guard let cgImage = img.cgImage else { return nil }
         let out = Raster(image: cgImage, anchor: CGPoint(x: CGFloat(-x0) * s, y: CGFloat(-y0) * s), scale: s)
-        cache.setObject(RasterBox(out), forKey: key, cost: cgImage.bytesPerRow * cgImage.height)
+        cache.store(out, for: key, cost: cgImage.bytesPerRow * cgImage.height)
         return out
     }
 

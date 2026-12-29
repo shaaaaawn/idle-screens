@@ -28,6 +28,7 @@
 		0F3CC7041A45521C9BA9CFB1 /* SpecTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39188ADF328EE80DAD0DE53F /* SpecTimelineTests.swift */; };
 		107D251FD96DBFE5EBB60E21 /* shapes-golden.json in Resources */ = {isa = PBXBuildFile; fileRef = E313F8B6BF9FA32F0FEA5403 /* shapes-golden.json */; };
 		10C23D5204DA666533C4BA39 /* SpriteSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E14B7DC8B4215FD925DF86 /* SpriteSceneView.swift */; };
+		1330A65EE175FFEFB5E31C46 /* RasterCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F72DCFB2F11FD312DD66D7A /* RasterCache.swift */; };
 		13743AA338CEEE94C89F7238 /* ThumbStreamView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F528250DFE95CB117C8E225 /* ThumbStreamView.swift */; };
 		1480C18C2E6D7EA6F3A0C166 /* AppIntentsMetadataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE9C244BE04FA673FC5B53E4 /* AppIntentsMetadataTests.swift */; };
 		14B781DF3BD5E3350A3E747F /* NativeSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B5A0CBD688755360E23C34 /* NativeSceneView.swift */; };
@@ -265,6 +266,7 @@
 		D0C146161293CCBE489D72F6 /* TextBlockHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD719448D47D15060E8247C6 /* TextBlockHelpers.swift */; };
 		D1F0B16A27B5C1CB5A4F8A25 /* ScreenRemote.swift in Sources */ = {isa = PBXBuildFile; fileRef = D364939AB0B6E9F8E87757A0 /* ScreenRemote.swift */; };
 		D36DD88415C1ACD5B7EAC184 /* FinishPass.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BFF12880480101A58CD1FC1 /* FinishPass.swift */; };
+		D3DF22A2D968213785F36B36 /* RasterCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F72DCFB2F11FD312DD66D7A /* RasterCache.swift */; };
 		D4C9198F2930D3C9519A9BD8 /* HTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F91811078EA268B821748D /* HTTPTransport.swift */; };
 		D4FBC95422BB049FDE941EE9 /* ChannelSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD34AEFE8D91BEC6F5688296 /* ChannelSearch.swift */; };
 		D5AC132AD68D7A9B2158A80A /* FeaturedOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = E340EC74ACDF9F31C8DB9151 /* FeaturedOrder.swift */; };
@@ -402,6 +404,7 @@
 		0E393D04E499C2B42C170AC0 /* ChannelSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelSearchTests.swift; sourceTree = "<group>"; };
 		0F1BDAE027051C919D382E88 /* SceneVisibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneVisibility.swift; sourceTree = "<group>"; };
 		0F528250DFE95CB117C8E225 /* ThumbStreamView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbStreamView.swift; sourceTree = "<group>"; };
+		0F72DCFB2F11FD312DD66D7A /* RasterCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RasterCache.swift; sourceTree = "<group>"; };
 		0FBF837BCCFEBE958D2C8464 /* StackSansNotch-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "StackSansNotch-SemiBold.ttf"; sourceTree = "<group>"; };
 		12F4EA8390083638D37E38F2 /* PlayModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayModeTests.swift; sourceTree = "<group>"; };
 		131CF06414AB247D1E968AFF /* ChannelOverviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelOverviewSheet.swift; sourceTree = "<group>"; };
@@ -665,6 +668,7 @@
 				14A24552587F88E406CA6FB5 /* PosterCaption.swift */,
 				87EA16DECCBE319A1BBDEC0E /* PreviewBudget.swift */,
 				6A90895DB785841700E11AEB /* ProceduralChannelArt.swift */,
+				0F72DCFB2F11FD312DD66D7A /* RasterCache.swift */,
 				21E7FC58CC5ADF102F507CE7 /* RenderGuard.swift */,
 				45CE8442FAB6BAE6EBE48E89 /* RenderProbe.swift */,
 				7214A81CE63D6662D8A7D288 /* SceneComplexity.swift */,
@@ -1425,6 +1429,7 @@
 				BD1B092B13C5715173498921 /* PosterWords.swift in Sources */,
 				C0CEE7C272851FC8C239F9BA /* PreviewBudget.swift in Sources */,
 				A6C866C7D63E623487C94777 /* ProceduralChannelArt.swift in Sources */,
+				D3DF22A2D968213785F36B36 /* RasterCache.swift in Sources */,
 				E499270D742E29F81E597D65 /* RecordedSceneStore.swift in Sources */,
 				A7FEF522E56C9E1F4D26F706 /* RecordedSceneView.swift in Sources */,
 				5E27FA5CD7533E45184E97AE /* RemoteIntents.swift in Sources */,
@@ -1515,6 +1520,7 @@
 				40B56C74787367A4E4B1BA76 /* PosterWords.swift in Sources */,
 				DF8A7035A12B4E95BFF21BD8 /* PreviewBudget.swift in Sources */,
 				A286AB92111C75F2E85539A9 /* ProceduralChannelArt.swift in Sources */,
+				1330A65EE175FFEFB5E31C46 /* RasterCache.swift in Sources */,
 				681D25A267DF2F6C0A3617E5 /* RenderGuard.swift in Sources */,
 				90301F12ACE8017CB4C5EF5D /* RenderProbe.swift in Sources */,
 				E6CE138C31C453D94C329FA0 /* ReportChannelFlow.swift in Sources */,
@@ -1713,7 +1719,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = IdleScreensTVTopShelf/IdleScreensTVTopShelf.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026111810;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensTVTopShelf/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1756,7 +1762,7 @@
 				CODE_SIGN_ENTITLEMENTS = IdleScreensTVTopShelf/IdleScreensTVTopShelf.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 2026111810;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensTVTopShelf/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1840,7 +1846,7 @@
 				CODE_SIGN_ENTITLEMENTS = IdleScreensTV/IdleScreensTV.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 2026111810;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1862,7 +1868,7 @@
 				ASSETCATALOG_COMPILER_LAUNCHIMAGE_NAME = LaunchImage;
 				CODE_SIGN_ENTITLEMENTS = IdleScreensTV/IdleScreensTV.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026111810;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensTV/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1919,7 +1925,7 @@
 				CODE_SIGN_ENTITLEMENTS = IdleScreens/IdleScreens.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026111809;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreens/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1959,7 +1965,7 @@
 				CODE_SIGN_ENTITLEMENTS = IdleScreens/IdleScreens.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 2026111809;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreens/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1999,7 +2005,7 @@
 				CODE_SIGN_ENTITLEMENTS = IdleScreensWidgets/IdleScreensWidgets.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 2026111809;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -2085,7 +2091,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = IdleScreensWidgets/IdleScreensWidgets.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2026111809;
+				CURRENT_PROJECT_VERSION = 2026122902;
 				DEVELOPMENT_TEAM = Z4P3N45225;
 				INFOPLIST_FILE = IdleScreensWidgets/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
