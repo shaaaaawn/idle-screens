@@ -84,8 +84,9 @@ struct HeroChannelCard: View {
             )
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.7), location: 0),
-                    .init(color: .clear, location: 0.55),
+                    .init(color: .black.opacity(0.75), location: 0),
+                    .init(color: .black.opacity(0.6), location: 0.3),
+                    .init(color: .clear, location: 0.65),
                 ],
                 startPoint: .leading, endPoint: .trailing
             )

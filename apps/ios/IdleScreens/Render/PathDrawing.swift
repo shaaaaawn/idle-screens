@@ -138,7 +138,7 @@ enum PathRaster {
     nonisolated(unsafe) private static let cache: NSCache<NSString, RasterBox> = {
         let c = NSCache<NSString, RasterBox>()
         #if os(tvOS)
-        c.totalCostLimit = Int(ProcessInfo.processInfo.physicalMemory / 8)
+        c.totalCostLimit = min(512 << 20, Int(ProcessInfo.processInfo.physicalMemory / 8))
         #else
         c.totalCostLimit = 256 << 20
         #endif

@@ -142,6 +142,14 @@ struct ChannelGridView: View {
                         .padding(.bottom, TV.gutter)
                     }
                     .defaultFocus($heroFocused, true)
+                    // tvOS 27 gives launch focus to the tab bar whatever the
+                    // default says. Ask once, when the hero first exists, and
+                    // never after a card has had focus.
+                    .task(id: layout.hero != nil) {
+                        guard layout.hero != nil, focus.id == nil else { return }
+                        try? await Task.sleep(for: .milliseconds(300))
+                        if focus.id == nil { heroFocused = true }
+                    }
                 }
             }
             .background(FocusBackdrop(focus: focus))
