@@ -257,7 +257,7 @@ final class PathDrawingTests: XCTestCase {
             XCTAssertLessThanOrEqual(scale, max(0.25, 3 * fit * 1.2), "and no more than a step over")
         }
         // A small move inside a step reuses the raster.
-        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 0.200), NativeSceneView.rasterScale(shownAt: 0.195))
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 0.21), NativeSceneView.rasterScale(shownAt: 0.23))
     }
 
     func testVisibilityCountsTheDrawingNotAHexagon() throws {
