@@ -36,8 +36,8 @@ final class ChannelBrowseTests: XCTestCase {
         let claude = PublicChannel.Steer(actor: "Spin", harness: "pi", model: "claude-opus", summary: nil)
         let all = [channel("tides", label: "Low Tide", tags: ["ocean"], steer: claude),
                    channel("reef", tags: ["ocean"]), channel("warp", saver: "Starfield")]
-        func ids(_ query: String) -> Set<String> { Set(ChannelSearch.results(query: query, channels: all).map(\.id)) }
-        XCTAssertEqual(ids("ocean"), ["tides", "reef"])
+        func ids(_ query: String) -> [String] { ChannelSearch.results(query: query, channels: all).map(\.id) }
+        XCTAssertEqual(ids("ocean"), ["reef", "tides"], "equal matches go by id")
         XCTAssertEqual(ids("claude OCEAN"), ["tides"])
         XCTAssertEqual(ids("#ocean spin"), ["tides"])
         XCTAssertEqual(ids("starfield"), ["warp"])
@@ -45,12 +45,14 @@ final class ChannelBrowseTests: XCTestCase {
     }
 
     func testSearchFoldsAccentsAndHyphensAndReadsWhatIsNext() {
-        let next = TimeCard(next: .init(label: "The Last Shell", at: 0, quiet: nil))
+        let next = TimeCard(next: .init(label: "The Last Shell", at: Date().timeIntervalSince1970 * 1000, quiet: nil))
+        let past = TimeCard(next: .init(label: "The Last Shell", at: 0, quiet: nil))
         let all = [channel("field-lines", label: "Magnets"), channel("cafe", label: "Café Noir"),
-                   PublicChannel(channelId: "pyro", label: "Pyro", tags: nil, viewers: nil, timeCard: next)]
+                   PublicChannel(channelId: "pyro", label: "Pyro", tags: nil, viewers: nil, timeCard: next),
+                   PublicChannel(channelId: "over", label: "Over", tags: nil, viewers: nil, timeCard: past)]
         XCTAssertEqual(ChannelSearch.results(query: "field lines", channels: all).map(\.id), ["field-lines"])
         XCTAssertEqual(ChannelSearch.results(query: "CAFE", channels: all).map(\.id), ["cafe"])
-        XCTAssertEqual(ChannelSearch.results(query: "last shell", channels: all).map(\.id), ["pyro"])
+        XCTAssertEqual(ChannelSearch.results(query: "last shell", channels: all).map(\.id), ["pyro"], "a card long past names nothing")
     }
 
     func testSortOrders() {

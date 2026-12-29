@@ -16,6 +16,7 @@ struct ChannelGridView: View {
     /// focus state). A Bool for one view changes only when focus enters or
     /// leaves the hero — not on every swipe through the shelves.
     @FocusState private var heroFocused: Bool
+    @State private var launchFocusPending = true
 
     /// Cards per row on the home wall.
     static let columnCount = 3
@@ -144,12 +145,18 @@ struct ChannelGridView: View {
                     .defaultFocus($heroFocused, true)
                     // tvOS 27 gives launch focus to the tab bar whatever the
                     // default says. Ask once, when the hero first exists, and
-                    // never after a card has had focus.
+                    // never after a card has had focus or the viewer has gone
+                    // to another tab: coming back lands on the tab bar, and
+                    // taking focus from there would trap them here.
                     .task(id: layout.hero != nil) {
-                        guard layout.hero != nil, focus.id == nil else { return }
+                        guard layout.hero != nil, launchFocusPending, app.selectedChannelId == nil else { return }
                         try? await Task.sleep(for: .milliseconds(300))
+                        guard !Task.isCancelled, launchFocusPending, app.selectedChannelId == nil else { return }
+                        launchFocusPending = false
                         if focus.id == nil { heroFocused = true }
                     }
+                    // Not when the player covers it (a resumed channel).
+                    .onDisappear { if app.selectedChannelId == nil { launchFocusPending = false } }
                 }
             }
             .background(FocusBackdrop(focus: focus))
@@ -441,7 +448,7 @@ struct ChannelPoster: View {
         .frame(maxWidth: .infinity)
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .overlay { if captioned { PosterCaption(channel: channel, size: .tv) } }
-        .overlay(alignment: .topLeading) { if captioned { watching } }
+        .overlay(alignment: .topLeading) { watching }
         // The listing is slim: the scene this draws is fetched as the poster
         // shows, and lands in `channel` when it does.
         .onAppear { app.wantDetail(channel) }

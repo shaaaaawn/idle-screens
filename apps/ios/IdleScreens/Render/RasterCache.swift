@@ -66,6 +66,13 @@ final class RasterCache: @unchecked Sendable {
 
     func trim(to bytes: Int) {
         lock.withLock { sweep(to: bytes, at: now()) }
+        // What was on screen just now may be gone in a moment, and under the
+        // limit nothing else would come back for it.
+        guard self.bytes > bytes else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.keepFor + 0.5) { [weak self] in
+            guard let self else { return }
+            lock.withLock { self.sweep(to: bytes, at: self.now()) }
+        }
     }
 
     /// Call with `lock` held. Sprites bake their shapes once and never ask

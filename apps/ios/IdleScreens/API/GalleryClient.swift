@@ -75,6 +75,9 @@ actor GalleryClient {
             let dir = detailsDirectoryURL()
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             try? bytes.write(to: detailFileURL(channelId, in: dir), options: .atomic)
+        } else {
+            // It was public once: what was kept then goes too.
+            try? FileManager.default.removeItem(at: detailFileURL(channelId, in: detailsDirectoryURL()))
         }
         return detail
     }

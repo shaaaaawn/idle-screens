@@ -28,6 +28,8 @@ struct ThumbImage<Fallback: View>: View {
         }
         .task(id: urls) {
             guard loaded != urls else { return }
+            // Another channel's picture is worse than the fallback.
+            image = nil
             var found: UIImage?
             var unreachable = false
             for url in urls {
@@ -84,6 +86,7 @@ struct ThumbImage<Fallback: View>: View {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,
+                  kCGImageSourceCreateThumbnailWithTransform: true,
                   kCGImageSourceThumbnailMaxPixelSize: maxPixels,
                   kCGImageSourceShouldCacheImmediately: true,
               ] as CFDictionary) else { return nil }
@@ -93,19 +96,18 @@ struct ThumbImage<Fallback: View>: View {
     /// Mean luminance over a 16×16 downsample — rejects black/near-black
     /// frames the same way SceneVisibility rejects invisible specs.
     nonisolated static func hasVisibleContent(_ image: UIImage) -> Bool {
-        let size = CGSize(width: 16, height: 16)
-        let renderer = UIGraphicsImageRenderer(size: size)
-        let small = renderer.image { _ in
-            image.draw(in: CGRect(origin: .zero, size: size))
-        }
-        guard let cg = small.cgImage,
-              let data = cg.dataProvider?.data,
-              let bytes = CFDataGetBytePtr(data) else { return true }
-        let bytesPerPixel = cg.bitsPerPixel / 8
-        let count = CFDataGetLength(data) / bytesPerPixel
+        // Drawn into a layout of our own: the system's default puts blue first.
+        let side = 16, count = side * side
+        guard let cg = image.cgImage,
+              let small = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                    space: CGColorSpaceCreateDeviceRGB(),
+                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return true }
+        small.interpolationQuality = .medium
+        small.draw(cg, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let bytes = small.data?.assumingMemoryBound(to: UInt8.self) else { return true }
         var total = 0.0
         for i in 0..<count {
-            let p = i * bytesPerPixel
+            let p = i * 4
             total += 0.2126 * Double(bytes[p]) + 0.7152 * Double(bytes[p + 1])
                 + 0.0722 * Double(bytes[p + 2])
         }

@@ -360,6 +360,26 @@ final class ChannelDetailsTests: XCTestCase {
         XCTAssertEqual(offline.requests.map { $0.url?.path }, ["/c/lobby/state"])
     }
 
+    /// A channel that has since gone private: what was kept while it was
+    /// public is not shown, whatever the phone's key says.
+    func testAPrivateRowNeverShowsTheSceneKeptWhileItWasPublic() async throws {
+        let states = try states()
+        let online = MockTransport()
+        online.handler = { request in (states[request.url?.path ?? ""] ?? Data(), 200) }
+        _ = try await GalleryClient(baseURL: baseURL, transport: online).fetchDetail(channelId: "lobby")
+
+        let refusing = MockTransport()
+        refusing.handler = { _ in (Data(#"{"code":"private"}"#.utf8), 403) }
+        let details = ChannelDetails(gallery: GalleryClient(baseURL: baseURL, transport: refusing))
+        var shown: [String: ChannelDetail] = [:]
+        details.onArrive = { shown.merge($0) { $1 } }
+        details.want(PublicChannel(channelId: "lobby", label: "lobby", tags: nil, viewers: nil, access: "private"))
+        for _ in 0..<200 where refusing.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(refusing.requests.isEmpty)
+        XCTAssertTrue(shown.isEmpty)
+    }
+
     /// The listing says the channel changed since: the scene is fetched again.
     func testANewerListingRowRefetchesTheScene() async throws {
         let transport = MockTransport()

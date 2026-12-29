@@ -69,6 +69,16 @@ enum PosterWords {
     /// How long "Due at" stands on a page left open.
     private static let dueFor: Double = 6 * 3_600_000
 
+    private static func label(_ next: TimeCard.Next) -> String { next.quiet == true ? "Quiet hours" : next.label }
+
+    private static func stands(_ next: TimeCard.Next, _ nowMs: Double) -> Bool { nowMs - next.at < dueFor }
+
+    /// What a poster may still name as coming: nil once it is long past.
+    static func upcoming(_ card: TimeCard?, now: Date = Date()) -> String? {
+        guard let next = card?.next, stands(next, now.timeIntervalSince1970 * 1000) else { return nil }
+        return label(next)
+    }
+
     /// When something happens there, and what: what the channel is held on
     /// first, then what is next, then when anyone last did anything. Times are
     /// on the viewer's own clock; a bare time on a wall of channels can only
@@ -86,13 +96,13 @@ enum PosterWords {
         }
         if card?.paused == true { return Pair(when: "Paused", what: "Back later") }
         let next = card?.next
-        let what = next.map { $0.quiet == true ? "Quiet hours" : $0.label } ?? ""
+        let what = next.map(label) ?? ""
         if let next, next.at > nowMs { return Pair(when: "Next at \(at(next.at))", what: what) }
         if let cue = card?.cue, cue.expiresAt.map({ $0 > nowMs }) ?? true {
             return Pair(when: "Next, on cue", what: cue.label)
         }
         // The listing is as old as the page: this was booked, and may have been cancelled since.
-        if let next, nowMs - next.at < dueFor { return Pair(when: "Due at \(at(next.at))", what: what) }
+        if let next, stands(next, nowMs) { return Pair(when: "Due at \(at(next.at))", what: what) }
         if let lastEventAt, lastEventAt > 0 { return Pair(when: "Last active", what: ago(Double(lastEventAt), now: now)) }
         return nil
     }
@@ -132,9 +142,10 @@ extension PublicChannel {
         PosterWords.comingUp(timeCard, lastEventAt: lastEventAt, now: now)
     }
 
-    /// What VoiceOver says for a card: the words on it, in order.
-    func posterSpoken(now: Date = Date()) -> String {
-        [posterKicker, posterTitle, posterNext(now: now).map { "\($0.when): \($0.what)" }]
+    /// What VoiceOver says for a card: the words on it, in order. `credited`
+    /// for the tall posters, the only ones with room for who made it.
+    func posterSpoken(credited: Bool = false, now: Date = Date()) -> String {
+        [posterKicker, posterTitle, credited ? posterCredit : nil, posterNext(now: now).map { "\($0.when): \($0.what)" }]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }

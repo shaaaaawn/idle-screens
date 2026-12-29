@@ -298,6 +298,20 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertLessThanOrEqual(cache.bytes, 100)
     }
 
+    /// A memory warning while a scene is up: what was on screen then goes too,
+    /// once nothing draws it, though the cache is under its limit.
+    func testAMemoryWarningComesBackForWhatWasOnScreen() async throws {
+        let cache = RasterCache(limit: 1000)
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        cache.store(ras, for: "shown", cost: 60)
+        cache.trim(to: 0)
+        XCTAssertEqual(cache.bytes, 60, "still on screen")
+        for _ in 0..<60 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertEqual(cache.bytes, 0)
+    }
+
     func testVisibilityCountsTheDrawingNotAHexagon() throws {
         // A thin path line: tiny real area — a hexagon of the same radius would read as lots of ink.
         let line = try layers(##"{"kind":"polygon","radius":[0.4,0.4],"color":"#ffffff","path":"M -1 -0.01 L 1 -0.01 L 1 0.01 L -1 0.01 Z"}"##)

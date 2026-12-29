@@ -363,7 +363,7 @@ struct PlayerPanelView: View {
                     lockup(id: "channel-\(other.id)", title: other.displayLabel,
                            meta: nil, accent: false, marker: nil,
                            action: { onChannel(other.id) }) {
-                        ChannelPoster(channel: other)
+                        ChannelPoster(channel: other, captioned: false)
                     }
                 }
             }

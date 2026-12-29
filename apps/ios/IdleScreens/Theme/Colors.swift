@@ -27,7 +27,7 @@ extension Color {
     static let appWarning       = Color(light: "B36A00", dark: "FFB454")
     static let textPrimary      = Color(light: "111114", dark: "FFFFFF")
     static let textSecondary    = Color(light: "63636B", dark: "A1A1AA")
-    static let textTertiary     = Color(light: "8A8A93", dark: "71717A")
+    static let textTertiary     = Color(light: "676770", dark: "8E8E97")
 
     /// A pair that resolves against the view's colour scheme, so a subtree
     /// pinned dark (`.environment(\.colorScheme, .dark)`) gets the dark value

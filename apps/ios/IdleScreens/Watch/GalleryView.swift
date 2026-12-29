@@ -567,8 +567,11 @@ private struct TagPicker: View {
     @State private var query = ""
 
     private var shown: [(tag: String, count: Int)] {
-        let wanted = ChannelSearch.normalize(query).joined(separator: " ")
-        return wanted.isEmpty ? tags : tags.filter { ChannelSearch.fold($0.tag).contains(wanted) }
+        let words = ChannelSearch.normalize(query)
+        return tags.filter { item in
+            let tag = ChannelSearch.fold(item.tag)
+            return words.allSatisfy(tag.contains)
+        }
     }
 
     var body: some View {
@@ -662,8 +665,9 @@ private struct Poster: View {
     }
 
     private var spoken: String {
-        guard let viewers = channel.viewers, viewers > 0 else { return channel.posterSpoken() }
-        return channel.posterSpoken() + ", \(viewers) watching"
+        let words = channel.posterSpoken(credited: size == .feature)
+        guard let viewers = channel.viewers, viewers > 0 else { return words }
+        return words + ", \(viewers) watching"
     }
 }
 

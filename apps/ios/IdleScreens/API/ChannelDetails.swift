@@ -125,6 +125,10 @@ final class ChannelDetails {
     /// The listing's time for each queued channel, to judge a disk copy by.
     private var wantedAt: [String: Int] = [:]
     private var readFromDisk: Set<String> = []
+    /// Rows that are private now. The disk only holds scenes read while a
+    /// channel was public, and one that has since closed must not show its
+    /// old scene to a phone whose key is refused.
+    private var gated: Set<String> = []
     /// Wanted and not since let go, counted per asker: a channel on screen
     /// twice, or prefetched while a page shows it, stays until the last one
     /// lets go. What `refresh` re-asks for.
@@ -162,6 +166,7 @@ final class ChannelDetails {
     func want(_ channel: PublicChannel) {
         let id = channel.id
         shown[id, default: 0] += 1
+        if channel.access == "private" { gated.insert(id) } else { gated.remove(id) }
         guard !isFresh(id, lastEventAt: channel.lastEventAt) else { return }
         if running.contains(id) {
             if let at = channel.lastEventAt { again[id] = max(again[id] ?? 0, at) }
@@ -245,7 +250,7 @@ final class ChannelDetails {
         while running.count < Self.maxRunning, let id = queue.popLast() {
             running.insert(id)
             let gallery = self.gallery
-            let tryDisk = known[id] == nil && readFromDisk.insert(id).inserted
+            let tryDisk = known[id] == nil && !gated.contains(id) && readFromDisk.insert(id).inserted
             Task { [weak self] in
                 if tryDisk, let kept = await gallery.cachedDetail(id), self?.keep(id, kept) == true { return }
                 let detail = try? await gallery.fetchDetail(channelId: id)

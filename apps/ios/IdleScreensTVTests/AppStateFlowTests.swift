@@ -89,6 +89,8 @@ final class AppStateFlowTests: XCTestCase {
         XCTAssertEqual(app.compiledScene.first?.entities.first?.color, "#00ff00")
     }
 
+    /// Saved while the channel was public (so `/state` here names no access:
+    /// a private scene is never written), then listed as private.
     func testAPrivateRowShowsNoSavedScene() async throws {
         let app = try await makeAppWithSavedScene("locked", access: "private")
         XCTAssertEqual(app.channels.first?.access, "private")

@@ -71,6 +71,18 @@ final class TVNavigationTests: XCTestCase {
     /// Settings → Pair iPhone → Back returns to Settings. The pairing screen
     /// had nothing to focus, so focus fell to the tab bar and Back left the
     /// app.
+    /// Coming back to Channels from another tab leaves focus on the tab bar;
+    /// the launch's own jump to the hero must not fire again from there.
+    func testComingBackToChannelsLeavesFocusOnTheTabBar() {
+        let app = launchOnWall()
+        let remote = XCUIRemote.shared
+        for button in [XCUIRemote.Button.up, .right, .left] {
+            remote.press(button)
+            sleep(2)
+        }
+        XCTAssertEqual(focusedLabel(app), "Channels")
+    }
+
     func testBackFromPairingReturnsToSettings() {
         let app = launchOnWall()
         let remote = XCUIRemote.shared

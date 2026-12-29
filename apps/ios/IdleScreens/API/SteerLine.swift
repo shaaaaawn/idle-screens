@@ -44,8 +44,9 @@ enum SteerLine {
         guard let at = channel.lastEventAt, at > 0 else { return nil }
         let by = namedActor(channel.lastSteer?.actor)
         let via = distinct(channel.lastSteer?.harness, from: by)
-        let on = distinct(channel.lastSteer?.model, from: by, via)
-        return (["steered \(ago(at, now: now))"] + [via, on.map(PosterWords.modelName)].compactMap { $0 })
+        // Checked as written and as shown: either can repeat another label.
+        let on = distinct(distinct(channel.lastSteer?.model, from: by, via).map(PosterWords.modelName), from: by, via)
+        return (["steered \(ago(at, now: now))"] + [via, on].compactMap { $0 })
             .joined(separator: " · ")
     }
 }

@@ -357,7 +357,9 @@ final class TVAppState {
         if row?.access != "private" {
             if let spec = row?.spec {
                 showSaved(spec)
-            } else {
+            } else if row?.detailLoaded != true {
+                // A row whose scene is known and has none (a classic saver, an
+                // empty channel) must not show the one it had before.
                 showSavedFromDisk(channelId)
             }
         }

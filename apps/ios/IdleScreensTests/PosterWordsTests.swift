@@ -133,4 +133,40 @@ final class PosterWordsTests: XCTestCase {
         XCTAssertFalse(Still.isStill(status: 404, requested: asked, answered: asked, type: "image/jpeg"))
         XCTAssertFalse(Still.isStill(status: 200, requested: asked, answered: asked, type: nil))
     }
+
+    func testOnlyANotNowAnswerIsAskedAgain() {
+        typealias Still = ThumbImage<EmptyView>
+        for status in [408, 429, 500, 503] { XCTAssertTrue(Still.isTransient(status: status), "\(status)") }
+        for status in [200, 304, 403, 404] { XCTAssertFalse(Still.isTransient(status: status), "\(status)") }
+    }
+
+    /// Near-black is judged by brightness as an eye sees it, so the channels
+    /// have to be read in the right order: this blue is dark, this red is not.
+    func testABlackStillIsToldFromADimOne() {
+        func still(_ color: UIColor) -> UIImage {
+            UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+            }
+        }
+        typealias Still = ThumbImage<EmptyView>
+        XCTAssertFalse(Still.hasVisibleContent(still(.black)))
+        XCTAssertTrue(Still.hasVisibleContent(still(UIColor(red: 40 / 255, green: 0, blue: 0, alpha: 1))))
+        XCTAssertFalse(Still.hasVisibleContent(still(UIColor(red: 0, green: 0, blue: 40 / 255, alpha: 1))))
+    }
+
+    func testTheSpokenWordsIncludeTheCreditOnlyWhereItIsShown() {
+        let steer = PublicChannel.Steer(actor: "Spin", harness: "pi", model: "claude-opus-5-6",
+                                        summary: "published Tidepool (seed 4)")
+        let row = PublicChannel(channelId: "a", label: "Shore", tags: nil, viewers: nil,
+                                saverLabel: "Tidepool", lastSteer: steer)
+        XCTAssertEqual(row.posterSpoken(credited: true), "Shore, Tidepool, Made by Spin with Claude Opus 5.6")
+        XCTAssertEqual(row.posterSpoken(), "Shore, Tidepool")
+    }
+
+    func testASteerLineNeverSaysTheModelTwice() {
+        let steer = PublicChannel.Steer(actor: "Spin", harness: "Claude Opus 5.6", model: "claude-opus-5-6", summary: nil)
+        let row = PublicChannel(channelId: "a", label: "Shore", tags: nil, viewers: nil, lastEventAt: 1000, lastSteer: steer)
+        XCTAssertEqual(SteerLine.text(for: row, now: Date(timeIntervalSince1970: 1)), "steered just now · Claude Opus 5.6")
+    }
 }

@@ -111,7 +111,7 @@ enum ChannelSearch {
             else if credit.contains(token) { best = max(best, 22) }
         }
         // What it plays next: the weakest claim, but a real one.
-        if let next = channel.timeCard?.next?.label, fold(next).contains(token) {
+        if let next = PosterWords.upcoming(channel.timeCard), fold(next).contains(token) {
             best = max(best, 10)
         }
         return best

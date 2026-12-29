@@ -816,7 +816,9 @@ struct NativeSceneView: View {
     /// in quarter-octave steps so a moving group does not re-raster per frame.
     private func rasterScale(in ctx: GraphicsContext) -> CGFloat {
         guard referenceSize != nil else { return Self.rasterScale }
-        return Self.rasterScale(shownAt: hypot(ctx.transform.a, ctx.transform.b))
+        // The longer axis: a group may stretch one and not the other.
+        let t = ctx.transform
+        return Self.rasterScale(shownAt: max(hypot(t.a, t.b), hypot(t.c, t.d)))
     }
 
     static func rasterScale(shownAt fit: CGFloat) -> CGFloat {
