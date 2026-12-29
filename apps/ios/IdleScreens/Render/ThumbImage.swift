@@ -41,8 +41,9 @@ struct ThumbImage<Fallback: View>: View {
             // Scrolled away mid-load: say nothing, so coming back tries again.
             guard !Task.isCancelled else { return }
             image = found
-            // A request that never got a real answer (offline, timed out, a
-            // server error) is asked again the next time the view appears.
+            // A request that never got a real answer (offline, timed out,
+            // throttled, a server error) is asked again the next time the view
+            // appears.
             loaded = found == nil && unreachable ? nil : urls
         }
     }
@@ -59,12 +60,18 @@ struct ThumbImage<Fallback: View>: View {
     private nonisolated static func still(at url: URL, maxPixels: Int) async -> Answer {
         guard let (data, response) = try? await URLSession.shared.data(from: url),
               let http = response as? HTTPURLResponse,
-              http.statusCode < 500 else { return .unreachable }
+              !isTransient(status: http.statusCode) else { return .unreachable }
         guard isStill(status: http.statusCode, requested: url, answered: http.url,
                       type: http.value(forHTTPHeaderField: "Content-Type")),
               let image = decoded(data, maxPixels: maxPixels),
               hasVisibleContent(image) else { return .unusable }
         return .picture(image)
+    }
+
+    /// An answer that says "not now", not "no picture": the request is worth
+    /// asking again.
+    nonisolated static func isTransient(status: Int) -> Bool {
+        status == 408 || status == 429 || status >= 500
     }
 
     /// A raster picture of the channel that was asked for.
