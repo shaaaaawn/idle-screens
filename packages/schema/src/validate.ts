@@ -591,7 +591,7 @@ function scenePathPoints(layers: readonly unknown[]): { points: number; stoppedA
     for (const [pi, pc] of pieces.entries()) {
       if (!countedPiece(pc)) continue;
       const fl = flattenPath(pc.path, (pc.fillRule as PathFillRule | undefined) ?? 'auto');
-      pathPoints += ((pc.fill === false ? 0 : fl.points.length) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
+      pathPoints += ((pc.fill === false ? 0 : fl.pointCount) + (isObj(pc.stroke) ? fl.lines.reduce((m, x) => m + x.points.length, 0) : 0)) * n;
       if (pathPoints > MAX_SCENE_PATH_POINTS) {
         const uncounted = pieces.slice(pi + 1).some(countedPiece) || layers.slice(li + 1).some(mayCountPaths);
         return uncounted ? { points: pathPoints, stoppedAt: li } : { points: pathPoints };
@@ -1027,10 +1027,18 @@ function validateTimelineKeys(spec: SaverSpec, errOuter: (p: string, m: string) 
   // mount, so the glide sampling is budgeted — the settled states are not.
   const keyed = [...timelineTracks(spec).keys()];
   const seen = new Set<string>();
+  // Each value by a short id: a drawing's path can be tens of KB, and spelling every one out per sample is most of a light sample's cost.
+  const ids = new Map<unknown, number>();
+  const idOf = (v: unknown): number => {
+    const k = v !== null && typeof v === 'object' ? `\u0000${JSON.stringify(v)}` : v;
+    let id = ids.get(k);
+    if (id === undefined) ids.set(k, (id = ids.size));
+    return id;
+  };
   for (const t of timelineSampleTimes(spec, true, 120)) {
     const r = resolveTimelineAt(spec, t, true);
     // Only the keyed values change between samples: skip a state already judged.
-    const state = JSON.stringify(keyed.map((p) => readSpecPath(r, p)));
+    const state = keyed.map((p) => idOf(readSpecPath(r, p))).join();
     if (seen.has(state)) continue;
     seen.add(state);
     if (validateSpecPaths(r, keyed)) continue;
@@ -2122,6 +2130,8 @@ let keyedPathDepth = 0;
  * installed. 1e6 leaves arcs huge enough to read as straight lines.
  */
 const MAX_PATH_NUMBER = 1e6;
+/** An exponent, or a run of 7 digits before any point: without either, every number in a path is under 1e6. */
+const MAYBE_BIG_NUMBER = /[eE]|(?:^|[^.\d])\d{7}/;
 /**
  * Every number token in `d`, read with shapes.ts's own tokenizer. Known
  * limitation: arc flags written without separators ("a1 1 0 011 1") stay one
@@ -2130,6 +2140,7 @@ const MAX_PATH_NUMBER = 1e6;
  * minifier writes that; refusing is the safe side for the installed apps.
  */
 function pathNumberProblem(d: string): string | null {
+  if (!MAYBE_BIG_NUMBER.test(d)) return null;
   for (const t of d.match(PATH_TOKENS) ?? []) {
     if (t.length === 1 && /[a-zA-Z]/.test(t)) continue;
     if (!(Math.abs(Number(t)) <= MAX_PATH_NUMBER)) {
@@ -2159,13 +2170,12 @@ function pathGeometryProblem(d: string, rule: PathFillRule, filled: boolean): st
   const hit = pathVerdicts.get(key);
   if (hit !== undefined) return hit;
   const flat = flattenPath(d, rule);
-  const inBox = ([x, y]: readonly number[]): boolean => Math.abs(x!) <= 1.0001 && Math.abs(y!) <= 1.0001;
   const problem = pathNumberProblem(d) ?? (flat.error ? `not a usable path: ${flat.error}`
-    : flat.points.length > MAX_PATH_POINTS ? `flattens to ${flat.points.length} points; at most ${MAX_PATH_POINTS}`
+    : flat.pointCount > MAX_PATH_POINTS ? `flattens to ${flat.pointCount} points; at most ${MAX_PATH_POINTS}`
     // Bounds first: a keyed path may collapse (NO_AREA/NO_LINE are waived), but its stroke must still stay in the box.
-    : !flat.points.every(inBox) || !flat.lines.every((l) => l.points.every(inBox)) ? outsideUnitBox(flat)
-    : filled && flat.points.length < 3 ? NO_AREA
-    : !filled && flat.lines.length === 0 ? NO_LINE
+    : !flat.within(1.0001) ? outsideUnitBox(flat)
+    : filled && flat.pointCount < 3 ? NO_AREA
+    : !filled && flat.lineCount === 0 ? NO_LINE
     : null);
   if (pathVerdicts.size >= 1024 || pathVerdictBytes + key.length > 2_000_000) {
     pathVerdicts.clear();
