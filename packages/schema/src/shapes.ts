@@ -587,18 +587,24 @@ export const MAX_SCENE_PATH_POINTS = 16384;
 const PATH_TOLERANCE = 0.0005;
 
 export interface FlattenedPath {
-  /** One closed ring: subpaths joined by zero-width bridges, inner ones wound as holes. */
-  points: Array<[number, number]>;
+  /** One closed ring: subpaths joined by zero-width bridges, inner ones wound as holes. Joined on first read. */
+  readonly points: Array<[number, number]>;
+  /** `points.length`, without joining: all the validator needs of a path that is never drawn. */
+  readonly pointCount: number;
+  /** `lines.length`, without simplifying them. */
+  readonly lineCount: number;
+  /** Whether every point stays within `limit` of the centre on both axes: the rings `points` joins and every line. */
+  within(limit: number): boolean;
   subpaths: number;
-  /** Every subpath as drawn (simplified, no bridges), for strokes: open unless it ended in Z. */
-  lines: Array<{ points: Array<[number, number]>; closed: boolean }>;
+  /** Every subpath as drawn (simplified, no bridges), for strokes: open unless it ended in Z. Simplified on first read. */
+  readonly lines: Array<{ points: Array<[number, number]>; closed: boolean }>;
   /** Parse error, if the string is not a usable path. */
   error?: string;
 }
 
 /**
  * How a path's subpaths combine. `auto` (default): containment decides which
- * subpaths are holes (see joinRings) — for authors who never think about
+ * subpaths are holes (see traceRings) — for authors who never think about
  * winding. `nonzero` / `evenodd`: SVG's own fill rules, honouring the winding
  * as drawn — for pasted SVG, and for a deliberate same-colour shape that sits
  * inside another (auto would read it as a hole).
@@ -608,7 +614,41 @@ export type PathFillRule = 'auto' | 'nonzero' | 'evenodd';
 // Keyed by the d string itself (one map per rule): V8 caches a string's hash
 // on the string, so a frame that hands back the same path string looks it up
 // in O(1) — a `${rule}|${d}` key would re-hash a 60 kB string every call.
-const pathCache = { auto: new Map<string, FlattenedPath>(), nonzero: new Map<string, FlattenedPath>(), evenodd: new Map<string, FlattenedPath>() };
+/** Joining rings costs their points squared, and a glide's in-between outlines are only measured: so it waits for a reader. */
+class Flattened implements FlattenedPath {
+  private joined?: Pt[];
+  private drawn?: FlattenedPath['lines'];
+  /** `traced`: the rings to join. `raw`: every subpath before simplifying, `ringOf` the simplified ring of a closed one, `reach` the furthest coordinate. */
+  constructor(private readonly traced: Pt[][], readonly subpaths: number, private readonly raw: FlattenedPath['lines'], private readonly ringOf: ReadonlyMap<number, Pt[]>, private readonly reach: number, readonly error?: string) {}
+  get points(): Pt[] {
+    return (this.joined ??= bridge(this.traced));
+  }
+  get lines(): FlattenedPath['lines'] {
+    return (this.drawn ??= this.raw.map((l, n) => ({ points: l.closed ? strokeRing(l.points, this.ringOf.get(n)) : simplifyLine(l.points), closed: l.closed })));
+  }
+  within(limit: number): boolean {
+    // Simplifying only drops points, and a hole's cut lies inside its rings (to a rounding error, hence the margin).
+    if (this.reach <= limit - 1e-5) return true;
+    const ok = ([x, y]: Pt): boolean => Math.abs(x) <= limit && Math.abs(y) <= limit;
+    return this.traced.every((r) => r.every(ok)) && this.lines.every((l) => l.points.every(ok));
+  }
+  get lineCount(): number {
+    return this.raw.length;
+  }
+  get rawPoints(): number {
+    return this.raw.reduce((n, l) => n + l.points.length, 0);
+  }
+  get pointCount(): number {
+    // bridge() adds each later ring's points and the two that carry the seam there and back.
+    return this.traced.reduce((n, r) => n + r.length, 0) + 2 * Math.max(0, this.traced.length - 1);
+  }
+}
+
+// A full cache steps down to `old` rather than being emptied: a glide's
+// in-between paths are each new, and emptying it for them threw away the poses
+// every sample asks for again. What is asked for is moved back up.
+const pathCache = { auto: new Map<string, Flattened>(), nonzero: new Map<string, Flattened>(), evenodd: new Map<string, Flattened>() };
+const pathCacheOld = { auto: new Map<string, Flattened>(), nonzero: new Map<string, Flattened>(), evenodd: new Map<string, Flattened>() };
 const pathCacheBytes = { auto: 0, nonzero: 0, evenodd: 0 };
 // Both bounds sit above what one scene holds: a cache smaller than the scene's
 // distinct paths is cleared on every pass, and each frame or sampled key then
@@ -618,7 +658,7 @@ const pathCacheBytes = { auto: 0, nonzero: 0, evenodd: 0 };
 const MAX_PATH_CACHE_BYTES = 6_000_000;
 const MAX_PATH_CACHE_ENTRIES = MAX_SCENE_PATH_POINTS / 2;
 // Parse-time ceilings that keep one path's flattening bounded (the O(n²)
-// simplify and the O(rings²) containment pass in joinRings/bridge). Set well
+// simplify and the O(rings²) containment pass in traceRings, and bridge). Set well
 // above real drawings: across ~13.5k distinct paths in shipped presets and eval
 // takes (2026-12) the largest needed 3,756 raw points, 729 closed rings, 1,410
 // subpaths and 729 traced rings — a Sierpinski control and frost/guilloche
@@ -632,32 +672,40 @@ const MAX_TRACED_POINTS = 65_536;
 
 export function flattenPath(d: string, rule: PathFillRule = 'auto'): FlattenedPath {
   const key = rule === 'nonzero' || rule === 'evenodd' ? rule : 'auto';
-  const cache = pathCache[key];
-  const hit = cache.get(d);
+  const hit = pathCache[key].get(d);
   if (hit) return hit;
-  let out: FlattenedPath;
+  const older = pathCacheOld[key].get(d);
+  if (older) {
+    keepFlattened(key, d, older);
+    return older;
+  }
+  let out: Flattened;
   try {
     // Before tokenizing: a huge string would otherwise be split into tokens in full first.
     if (d.length > MAX_PATH_INPUT_CHARS) throw new Error(`path is longer than ${MAX_PATH_INPUT_CHARS} characters`);
     const parsed = parseAndFlatten(d);
-    const rings = parsed.rings.map((r) => simplifyRing(r)).filter((r) => r.length >= 3);
-    const lines = parsed.lines.map((l) => ({ points: l.closed ? simplifyRing(l.points, true) : simplifyLine(l.points), closed: l.closed }));
-    out = { points: rule === 'auto' ? joinRings(rings) : bridge(rings), subpaths: rings.length, lines };
+    const simplified = parsed.rings.map((r) => simplifyRing(r));
+    const rings = simplified.filter((r) => r.length >= 3);
+    const ringOf = new Map(simplified.map((r, n) => [parsed.ringOf[n]!, r]));
+    out = new Flattened(rule === 'auto' ? traceRings(rings) : rings, rings.length, parsed.lines, ringOf, parsed.reach);
   } catch (e) {
     // Errors are cached too: validation and every render ask again for the same string.
-    out = { points: [], subpaths: 0, lines: [], error: e instanceof Error ? e.message : String(e) };
+    out = new Flattened([], 0, [], new Map(), 0, e instanceof Error ? e.message : String(e));
   }
-  const linePoints = out.lines.reduce((n, l) => n + l.points.length, 0);
-  const approxBytes = d.length * 2 + (out.points.length + linePoints) * 32;
-  if (approxBytes <= MAX_PATH_CACHE_BYTES) {
-    if (cache.size >= MAX_PATH_CACHE_ENTRIES || pathCacheBytes[key] + approxBytes > MAX_PATH_CACHE_BYTES) {
-      cache.clear();
-      pathCacheBytes[key] = 0;
-    }
-    cache.set(d, out);
-    pathCacheBytes[key] += approxBytes;
-  }
+  keepFlattened(key, d, out);
   return out;
+}
+
+function keepFlattened(key: PathFillRule, d: string, out: Flattened): void {
+  const approxBytes = d.length * 2 + (out.pointCount + out.rawPoints) * 32;
+  if (approxBytes > MAX_PATH_CACHE_BYTES) return;
+  if (pathCache[key].size >= MAX_PATH_CACHE_ENTRIES || pathCacheBytes[key] + approxBytes > MAX_PATH_CACHE_BYTES) {
+    pathCacheOld[key] = pathCache[key];
+    pathCache[key] = new Map();
+    pathCacheBytes[key] = 0;
+  }
+  pathCache[key].set(d, out);
+  pathCacheBytes[key] += approxBytes;
 }
 
 const spriteFlat = new WeakMap<object, { d: string; rule: PathFillRule; flat: FlattenedPath }>();
@@ -910,12 +958,19 @@ function segmentsFor(chord: number, curvature: number): number {
 /** The path tokenizer: a command letter, or a number. validate.ts reads a path's numbers with it too, so it checks exactly what this parses. */
 export const PATH_TOKENS = /[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
 
-function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[]; closed: boolean }> } {
+/** Whether a `PATH_TOKENS` token is a command letter: no number token starts with a letter. */
+export function isPathCommand(token: string): boolean {
+  const c = token.charCodeAt(0) | 32;
+  return c >= 97 && c <= 122;
+}
+
+/** `ringOf[n]` is the index in `lines` of the subpath ring `n` was drawn by; `reach` is the largest |x| or |y| drawn. */
+function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[]; closed: boolean }>; ringOf: number[]; reach: number } {
   const tokens = d.match(PATH_TOKENS) ?? [];
   let i = 0;
   const num = (): number => {
     const t = tokens[i++];
-    if (t === undefined || /^[a-zA-Z]$/.test(t)) throw new Error('expected a number');
+    if (t === undefined || isPathCommand(t)) throw new Error('expected a number');
     return Number(t);
   };
   const flag = (): number => {
@@ -928,14 +983,19 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
     return num();
   };
   const rings: Pt[][] = [];
+  const ringOf: number[] = [];
   let ring: Pt[] = [];
   let cx = 0, cy = 0, sx = 0, sy = 0;
   let lastCtrl: Pt | null = null; // reflected by S/T
   let lastCmd = '';
   let totalRawPoints = 0;
+  let reach = 0;
   const push = (x: number, y: number): void => {
     if (++totalRawPoints > MAX_RAW_PATH_POINTS) throw new Error(`path exceeds ${MAX_RAW_PATH_POINTS} flattened points`);
     ring.push([x, y]); cx = x; cy = y;
+    // Not a number (0 / 0 in a degenerate arc) must count as out of reach, never as inside.
+    if (!(Math.abs(x) <= reach)) reach = Number.isNaN(x) ? Infinity : Math.abs(x);
+    if (!(Math.abs(y) <= reach)) reach = Number.isNaN(y) ? Infinity : Math.abs(y);
   };
   const lines: Array<{ points: Pt[]; closed: boolean }> = [];
   const close = (closed = false): void => {
@@ -946,6 +1006,7 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
     if (ring.length >= 3) {
       if (rings.length >= MAX_RAW_RINGS) throw new Error(`path exceeds ${MAX_RAW_RINGS} closed rings`);
       rings.push(ring);
+      ringOf.push(lines.length - 1);
     }
     ring = [];
   };
@@ -1001,7 +1062,7 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
   };
   while (i < tokens.length) {
     let cmd = tokens[i]!;
-    if (/^[a-zA-Z]$/.test(cmd)) i++;
+    if (isPathCommand(cmd)) i++;
     else if (lastCmd === 'Z' || lastCmd === 'z') throw new Error('expected a command after Z (a number cannot repeat Z)'); // Z takes no arguments: repeating it would never advance
     else if (lastCmd) cmd = lastCmd === 'M' ? 'L' : lastCmd === 'm' ? 'l' : lastCmd; // implicit repeat
     else throw new Error('path must start with M');
@@ -1049,7 +1110,7 @@ function parseAndFlatten(d: string): { rings: Pt[][]; lines: Array<{ points: Pt[
     const a = l.points[0]!, b = l.points[l.points.length - 1]!;
     if (l.closed && l.points.length > 2 && Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9) l.points.pop();
   }
-  return { rings, lines };
+  return { rings, lines, ringOf, reach };
 }
 
 /**
@@ -1119,8 +1180,9 @@ function simplifyRing(r: Pt[], stroked = false): Pt[] {
     const A = at(a), B = at(b);
     const dx = B[0] - A[0], dy = B[1] - A[1], len = Math.hypot(dx, dy);
     let best = -1, bd = 0;
+    // `b` is at most the ring's length, so every point between is in range without the wrap.
     for (let k = a + 1; k < b; k++) {
-      const P = at(k);
+      const P = r[k]!;
       const d = len > 1e-12 ? Math.abs(dx * (A[1] - P[1]) - dy * (A[0] - P[0])) / len : Math.hypot(P[0] - A[0], P[1] - A[1]);
       if (d > bd) { bd = d; best = k; }
     }
@@ -1131,6 +1193,25 @@ function simplifyRing(r: Pt[], stroked = false): Pt[] {
     }
   }
   return r.filter((_, k) => keep[k] === 1);
+}
+
+/**
+ * A closed subpath as its stroke draws it. Its fill `ring` has the same points
+ * unless one of the ring's edges skips a turn-back's tip, so only then is it
+ * simplified again.
+ */
+function strokeRing(raw: Pt[], ring: Pt[] | undefined): Pt[] {
+  if (!ring) return simplifyRing(raw, true);
+  if (ring.length === raw.length) return ring;
+  const at = (k: number): Pt => raw[k % raw.length]!;
+  let a = 0, next = 1;
+  for (let k = 1; k <= raw.length; k++) {
+    if (k < raw.length && raw[k] !== ring[next]) continue;
+    if (turnBack(at, a, k) >= 0) return simplifyRing(raw, true);
+    a = k;
+    next++;
+  }
+  return ring;
 }
 
 function signedArea(r: Pt[]): number {
@@ -1215,7 +1296,7 @@ function boxOf(r: Pt[]): Box {
  * far by zero-width bridges at the closest vertex pair: the "retrace the
  * hole" trick FORMAT.md teaches by hand, done by the compiler.
  */
-function joinRings(rings: Pt[][]): Pt[] {
+function traceRings(rings: Pt[][]): Pt[][] {
   if (rings.length === 0) return [];
   const boxes = rings.map(boxOf);
   const areas = rings.map((r) => Math.abs(signedArea(r)));
@@ -1274,7 +1355,7 @@ function joinRings(rings: Pt[][]): Pt[] {
       if (piece.length >= 3 && Math.abs(signedArea(piece)) > 1e-9) trace(piece, -mult[m]!);
     }
   }
-  return bridge(traced);
+  return traced;
 }
 
 function isConvex(r: Pt[]): boolean {
@@ -1317,8 +1398,10 @@ function bridge(rings: Pt[][]): Pt[] {
     const sub = rings[n]!;
     let bi = 0, bj = 0, best = Infinity;
     for (let a = 0; a < ring.length; a++) {
+      const ax = ring[a]![0], ay = ring[a]![1];
       for (let b = 0; b < sub.length; b++) {
-        const dd = (ring[a]![0] - sub[b]![0]) ** 2 + (ring[a]![1] - sub[b]![1]) ** 2;
+        const dx = ax - sub[b]![0], dy = ay - sub[b]![1];
+        const dd = dx * dx + dy * dy;
         if (dd < best) { best = dd; bi = a; bj = b; }
       }
     }

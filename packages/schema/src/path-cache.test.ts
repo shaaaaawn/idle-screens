@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_SCENE_PATH_POINTS, flattenPath } from './shapes';
+import { fixed5, lerpPathD } from './steer';
 import { validateSpec } from './validate';
 
 describe('path flatten cache (X1517)', () => {
@@ -22,6 +23,66 @@ describe('path flatten cache (X1517)', () => {
       return `M${at(0)}${Array.from({ length: 24 }, (_, k) => `L${at(k + 1)}`).join('')}Z`;
     };
     expect(keepsAll(Array.from({ length: 1500 }, (_, i) => outline(i)))).toBe(true);
+  });
+});
+
+describe('a path that is measured but not drawn', () => {
+  const square = (r: number, x = 0): string => `M ${x - r} ${-r} L ${x + r} ${-r} L ${x + r} ${r} L ${x - r} ${r} Z`;
+
+  it('counts its outline and its lines without building them', () => {
+    const paths = [square(0.5), `${square(0.8)} ${square(0.4)} ${square(0.2)}`, `${square(0.3, -0.5)} ${square(0.3, 0.5)}`, `${square(0.5)} ${square(0.3, 0.5)} ${square(0.2, 0.5)}`, 'M -0.5 0 L 0.5 0', 'M 0 0', 'not a path'];
+    for (const d of paths) {
+      for (const rule of ['auto', 'nonzero', 'evenodd'] as const) {
+        const f = flattenPath(d, rule);
+        expect([f.pointCount, f.lineCount]).toEqual([f.points.length, f.lines.length]);
+      }
+    }
+  });
+
+  it('tells a drawing inside the box from one that pokes out by a hair', () => {
+    expect(flattenPath(square(1)).within(1.0001)).toBe(true);
+    expect(flattenPath(square(1.00009)).within(1.0001)).toBe(true);
+    expect(flattenPath(square(1.00011)).within(1.0001)).toBe(false);
+    expect(flattenPath('M 0 0 L 1.2 0').within(1.0001)).toBe(false);
+  });
+
+  it('gives a stroke the fill ring only when no turn-back was dropped from it', () => {
+    const plain = flattenPath('M -0.5 -0.5 L 0 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 Z');
+    expect(plain.lines[0]!.points).toEqual(plain.points);
+    // A spur out to x = 0.9 and back, along the top edge's own line.
+    const spur = flattenPath('M -0.5 -0.5 L 0.9 -0.5 L 0.5 -0.5 L 0.5 0.5 L -0.5 0.5 Z');
+    expect(Math.max(...spur.lines[0]!.points.map(([x]) => x))).toBe(0.9);
+  });
+
+  it('keeps the poses a glide returns to while its in-between paths fill the cache', () => {
+    const pose = square(0.5);
+    const first = flattenPath(pose);
+    // About 11 MB of new paths over the run; one table holds 6.
+    const long = (i: number): string => `M 0 ${i / 1e6} ${Array.from({ length: 2000 }, (_, k) => `L ${(k % 100) / 100} ${(k % 7) / 10}`).join(' ')} Z`;
+    for (let i = 0; i < 90; i++) {
+      flattenPath(long(i));
+      if (i % 15 === 14) expect(flattenPath(pose)).toBe(first);
+    }
+  });
+});
+
+describe('in-between paths', () => {
+  it('rounds every number exactly as toFixed(5) does', () => {
+    const awkward = [0, -0, 0.000005, -0.000005, 0.000015, 1.000005, 0.123455, 0.5, -1e-9, 1e-6, 9999.999995, 12345.678915, 1e12, 1e21, NaN, Infinity];
+    for (const v of awkward) expect(fixed5(v)).toBe(String(+v.toFixed(5)));
+    let seed = 7;
+    for (let i = 0; i < 50_000; i++) {
+      seed = (seed * 16807) % 2147483647;
+      const v = (seed / 2147483647 - 0.5) * 10 ** (i % 6);
+      if (fixed5(v) !== String(+v.toFixed(5))) expect(fixed5(v), String(v)).toBe(String(+v.toFixed(5)));
+    }
+  });
+
+  it('steps when the commands differ, and keeps arc flags whole', () => {
+    expect(lerpPathD('M 0 0 L 1 0', 'M 0 0 Q 1 0', 0.5)).toBeNull();
+    expect(lerpPathD('M 0 0 L 1 0', 'M 0 0 l 1 0', 0.5)).toBeNull();
+    expect(lerpPathD('M 0 0 L 1 0', 'M 0 0 L 1 0 1', 0.5)).toBeNull();
+    expect(lerpPathD('M0 0A1 1 0 0 1 1 0', 'M0 0A.5 .5 0 1 1 0 1', 0.5)).toBe('M 0 0 A 0.75 0.75 0 1 1 0.5 0.5');
   });
 });
 

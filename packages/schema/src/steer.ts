@@ -10,6 +10,7 @@ import { LIMITS, type IdleSequence, type SaverSpec, type SpriteSpec } from './ty
 // module touches the other's exports at load time, only inside functions.
 import { ignoredPropertyPaths } from './validate';
 import { nearest, nearestPath } from './nearest';
+import { PATH_TOKENS, isPathCommand } from './shapes';
 
 interface PathTarget {
   parent: Record<string, unknown> | unknown[];
@@ -331,7 +332,49 @@ export function lerpValue(from: unknown, to: unknown, k: number, specRoot = fals
   return walk(from, to, rootKey, specRoot);
 }
 
-const PATH_TOKEN = /[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+/** A d string read once: each token's command letter (null for a number) and its number (0 for a letter). */
+interface ReadPath { commands: Array<string | null>; numbers: Float64Array }
+const readPaths = new Map<string, ReadPath>();
+let readPathTokens = 0;
+/** About 8 MB of tokens: a glide asks for the same two poses at every frame and every sampled time. */
+const MAX_READ_PATH_TOKENS = 500_000;
+
+function readPath(d: string): ReadPath {
+  const hit = readPaths.get(d);
+  if (hit) return hit;
+  const tokens = d.match(PATH_TOKENS) ?? [];
+  const commands = new Array<string | null>(tokens.length);
+  const numbers = new Float64Array(tokens.length);
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    const command = isPathCommand(t);
+    commands[i] = command ? t : null;
+    if (!command) numbers[i] = Number(t);
+  }
+  const out = { commands, numbers };
+  if (readPathTokens + tokens.length > MAX_READ_PATH_TOKENS) {
+    readPaths.clear();
+    readPathTokens = 0;
+  }
+  if (tokens.length <= MAX_READ_PATH_TOKENS) {
+    readPaths.set(d, out);
+    readPathTokens += tokens.length;
+  }
+  return out;
+}
+
+/**
+ * `String(+v.toFixed(5))`, without printing and re-reading the number. A value
+ * within a hair of a half-way case, or too large for the scaling to be exact,
+ * takes the long way: the rounding must be `toFixed`'s own.
+ */
+export function fixed5(v: number): string {
+  const scaled = Math.abs(v) * 1e5;
+  const whole = Math.floor(scaled);
+  if (!(scaled < 1e9) || Math.abs(scaled - whole - 0.5) < 1e-6) return String(+v.toFixed(5));
+  const n = (scaled - whole > 0.5 ? whole + 1 : whole) / 1e5;
+  return String(v < 0 ? -n : n);
+}
 
 /**
  * Interpolate two SVG path d strings that share their structure — the same
@@ -340,28 +383,26 @@ const PATH_TOKEN = /[a-zA-Z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
  * steps). Arc flags (0/1) round, so a half-way arc stays a valid arc.
  */
 export function lerpPathD(a: string, b: string, k: number): string | null {
-  const ta = a.match(PATH_TOKEN) ?? [];
-  const tb = b.match(PATH_TOKEN) ?? [];
-  if (ta.length !== tb.length) return null;
-  const out: string[] = [];
-  let cmd = '';
+  const pa = readPath(a), pb = readPath(b);
+  const n = pa.commands.length;
+  if (n !== pb.commands.length) return null;
+  const out: string[] = new Array<string>(n);
+  let arc = false;
   let argIndex = 0;
-  for (let i = 0; i < ta.length; i++) {
-    const x = ta[i]!, y = tb[i]!;
-    const isCmdA = /^[a-zA-Z]$/.test(x), isCmdB = /^[a-zA-Z]$/.test(y);
-    if (isCmdA !== isCmdB) return null;
-    if (isCmdA) {
-      if (x !== y) return null;
-      cmd = x.toUpperCase();
+  for (let i = 0; i < n; i++) {
+    const cmd = pa.commands[i]!;
+    if (cmd !== pb.commands[i]) return null;
+    if (cmd !== null) {
+      arc = cmd === 'A' || cmd === 'a';
       argIndex = 0;
-      out.push(x);
+      out[i] = cmd;
       continue;
     }
-    const va = Number(x), vb = Number(y);
-    const flag = cmd === 'A' && (argIndex % 7 === 3 || argIndex % 7 === 4);
+    const va = pa.numbers[i]!, vb = pb.numbers[i]!;
+    const flag = arc && (argIndex % 7 === 3 || argIndex % 7 === 4);
     argIndex++;
     const v = va + (vb - va) * k;
-    out.push(flag ? String(Math.round(v)) : String(+v.toFixed(5)));
+    out[i] = flag ? String(Math.round(v)) : fixed5(v);
   }
   return out.join(' ');
 }
