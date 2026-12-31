@@ -620,7 +620,8 @@ struct FeedPage: View {
         } else {
             // The server's picture, as on the wall: a channel never opened
             // yet, whose scene native cannot draw, slid in as a flat colour.
-            ChannelPicture(channel: live, placeholder: Color(hex: backdropHex)) { Color(hex: backdropHex) }
+            ChannelPicture(channel: live, placeholder: Color(hex: backdropHex),
+                           fallbackRedraws: false) { Color(hex: backdropHex) }
                 .ignoresSafeArea()
         }
     }

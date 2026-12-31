@@ -37,9 +37,14 @@ extension AppState {
             channels = fresh + added
             details.refresh(channels)
             #if os(iOS)
-            // Only what is known to be public now.
-            PictureStore.shared.prune(keeping: Set(channels.filter { PictureStore.holds($0) }.map(\.id))
-                .union(keyringPublicIds))
+            // A credential whose Keychain token is gone cannot read the
+            // channel, so its private still goes with the key.
+            let keyed = Set(credentials.compactMap { store.token(for: $0.channelId) != nil ? $0.channelId : nil })
+            let onWall = Set(channels.map(\.id))
+            for id in credentials.map(\.channelId) where !keyed.contains(id) && !onWall.contains(id) {
+                PictureStore.shared.forget(id)
+            }
+            PictureStore.shared.prune(keeping: onWall.union(keyringPublicIds).union(keyed))
             #endif
             if let fresh = await shelves { categories = fresh }
             galleryError = nil
@@ -77,7 +82,13 @@ extension AppState {
         var rows: [PublicChannel] = []
         for (id, read) in reads {
             switch read {
-            case .privateRow(let row): rows.append(row); keyringPublicIds.remove(id)
+            case .privateRow(let row):
+                // A refused key keeps a placeholder row so opening the
+                // channel can ask for a new key. The last private still
+                // must not stay on the wall.
+                if !row.detailLoaded { PictureStore.shared.forget(id) }
+                rows.append(row)
+                keyringPublicIds.remove(id)
             // Unlisted but public: the widget can send it without the app.
             case .isPublic: keyringPublicIds.insert(id)
             // A failed read can't vouch for it any more: back through the

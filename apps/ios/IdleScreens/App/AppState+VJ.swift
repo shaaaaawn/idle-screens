@@ -196,6 +196,7 @@ extension AppState {
         credentials.removeAll { $0.channelId == credential.channelId }
         store.save(credentials)
         store.removeToken(for: credential.channelId)
+        PictureStore.shared.forget(credential.channelId)
     }
 
     /// Delete a channel on the server — owner key only — then forget it here:

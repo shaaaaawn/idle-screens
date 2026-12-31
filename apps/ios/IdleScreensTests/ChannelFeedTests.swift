@@ -255,6 +255,28 @@ final class FeedSelectionTests: XCTestCase {
         // Not laid out yet.
         XCTAssertFalse(FeedSelection.fills(.zero))
     }
+
+    func testRestoreKeepsTheWatchedChannelWhenItStillExists() {
+        XCTAssertEqual(FeedSelection.restore(saved: "b", selected: "a", among: ["a", "b", "c"]), "b")
+    }
+
+    func testRestoreFallsBackWhenTheWatchedChannelLeft() {
+        XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "c", among: ["a", "c"]), "c")
+        XCTAssertEqual(FeedSelection.restore(saved: "b", selected: "gone", among: ["a", "c"],
+                                             order: ["a", "b", "c"]), "c",
+                       "the watched channel left: land on the next one")
+        XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "gone", among: ["a", "c"]), "a")
+        XCTAssertNil(FeedSelection.restore(saved: nil, selected: nil, among: []))
+    }
+
+    func testAListChangeLandsOnTheNextChannelWhenTheWatchedOneLeft() {
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "b", among: ["a", "c"],
+                                                     order: ["a", "b", "c"]), "c")
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "c", among: ["a", "b"],
+                                                     order: ["a", "b", "c"]), "b")
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "b", among: ["a", "b", "c"],
+                                                     order: ["a", "b", "c"]), "b")
+    }
 }
 
 /// The "On now" rail under "Your channels": it must never show a card the row
@@ -353,10 +375,13 @@ final class PictureStoreTests: XCTestCase {
         PublicChannel(channelId: "a", label: nil, tags: nil, viewers: nil, saverLabel: saver, access: access)
     }
 
-    func testNothingIsHeldOfAPrivateChannel() {
-        XCTAssertFalse(PictureStore.holds(row(access: "private")))
+    func testStillsAreHeldForPublicAndPrivateChannels() {
+        XCTAssertTrue(PictureStore.holds(row(access: "private")))
         XCTAssertTrue(PictureStore.holds(row(access: "public")))
-        XCTAssertFalse(PictureStore.holds(row()), "not known to be public")
+        XCTAssertTrue(PictureStore.holds(row()), "a stand-in still shows a cached picture")
+        XCTAssertTrue(PictureStore.isPrivate(row(access: "private")))
+        XCTAssertTrue(PictureStore.isPrivate(row()), "unknown access is stored as private")
+        XCTAssertFalse(PictureStore.isPrivate(row(access: "public")))
     }
 
     /// The slim listing has no scene, only the saver's name.
@@ -366,10 +391,16 @@ final class PictureStoreTests: XCTestCase {
     }
 
     func testAPictureIsAskedForAgainOnlyWhenTheChannelChanged() {
-        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: true, age: 9_999, wanted: 10))
-        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: true, age: 0, wanted: 11))
-        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: false, age: 10, wanted: 10))
-        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: false, age: 301, wanted: 10))
+        XCTAssertTrue(PictureStore.isFresh(held: "10", isCurrent: true, age: 9_999, wanted: "10"))
+        XCTAssertFalse(PictureStore.isFresh(held: "10", isCurrent: true, age: 0, wanted: "11"))
+        XCTAssertTrue(PictureStore.isFresh(held: "10", isCurrent: false, age: 10, wanted: "10"))
+        XCTAssertFalse(PictureStore.isFresh(held: "10", isCurrent: false, age: 301, wanted: "10"))
+        XCTAssertTrue(PictureStore.isFresh(held: "a1b2c3d4.1.2", isCurrent: true, age: 0,
+                                           wanted: "a1b2c3d4.1.2"))
+        XCTAssertFalse(PictureStore.isFresh(held: "a1b2c3d4.1.2", isCurrent: true, age: 0,
+                                            wanted: "a1b2c3d4.1.3"))
+        XCTAssertFalse(PictureStore.stampCovers("9.1", wanted: "8.1"),
+                       "a still version matches only when it is the same")
     }
 
     func testTheServerSaysWhichSceneAPictureIsOf() {

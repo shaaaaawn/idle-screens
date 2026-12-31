@@ -26,7 +26,7 @@ final class LaunchOptionsTests: XCTestCase {
                 let source = try String(contentsOf: file, encoding: .utf8)
                 // Any use of ProcessInfo but these device readings, so an
                 // alias (`let info = ProcessInfo.processInfo`) is caught too.
-                let other = #"ProcessInfo\b(?!\.processInfo\.(physicalMemory|thermalState)\b|\.thermalState|\.ThermalState)|CommandLine\."#
+                let other = #"ProcessInfo\b(?!\.processInfo\.(physicalMemory|thermalState|isLowPowerModeEnabled)\b|\.thermalState|\.ThermalState)|CommandLine\."#
                 if source.range(of: other, options: .regularExpression) != nil {
                     offenders.append(file.lastPathComponent)
                 }
