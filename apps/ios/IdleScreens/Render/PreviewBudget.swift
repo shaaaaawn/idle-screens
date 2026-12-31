@@ -64,9 +64,16 @@ final class PreviewBudget {
         PreviewBudget(ceiling: ceiling, recovery: recovery, observePressure: false)
     }
 
-    /// Whether another preview could animate, for a tile deciding if its scene
-    /// is worth fetching.
-    var hasRoom: Bool { occupied.count < min(ceiling, allowance) }
+    /// A slot, once there is one that may animate: for a tile that fetches its
+    /// scene only to animate it. Asks again rather than once, because slots
+    /// come free as other tiles leave. Nil when cancelled, holding nothing.
+    func slotWhenFree(every pause: Duration = .milliseconds(500)) async -> Int? {
+        while !Task.isCancelled {
+            if occupied.count < min(ceiling, allowance), let slot = claimSlot() { return slot }
+            try? await Task.sleep(for: pause)
+        }
+        return nil
+    }
 
     /// Take the lowest free slot number, or nil if the gallery is already full.
     /// Numbered rather than counted so the budget stays *revocable*: when

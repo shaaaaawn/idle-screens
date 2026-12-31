@@ -331,8 +331,35 @@ final class ScrollActivityTests: XCTestCase {
     }
 }
 
+final class FeedTurnTests: XCTestCase {
+    /// Turned and turned straight back: the size is the first one again, and
+    /// the turn is still not over.
+    func testNoSizeIsSettledMidTurn() {
+        let upright = CGSize(width: 393, height: 852)
+        XCTAssertFalse(FeedSelection.isTurning(anchored: nil, to: upright))
+        XCTAssertFalse(FeedSelection.isTurning(anchored: upright, to: upright))
+        XCTAssertTrue(FeedSelection.isTurning(anchored: FeedSelection.midTurn, to: upright))
+    }
+}
+
 @MainActor
 final class PictureStoreTests: XCTestCase {
+    private func row(access: String? = nil, saver: String? = nil) -> PublicChannel {
+        PublicChannel(channelId: "a", label: nil, tags: nil, viewers: nil, saverLabel: saver, access: access)
+    }
+
+    func testNothingIsHeldOfAPrivateChannel() {
+        XCTAssertFalse(PictureStore.holds(row(access: "private")))
+        XCTAssertTrue(PictureStore.holds(row(access: "public")))
+        XCTAssertTrue(PictureStore.holds(row()))
+    }
+
+    /// The slim listing has no scene, only the saver's name.
+    func testATankIsKnownByItsNameInTheSlimListing() {
+        XCTAssertEqual(PictureStore.shape(of: row(saver: "metaquarium")), .upright)
+        XCTAssertEqual(PictureStore.shape(of: row(saver: "Aurora")), .card)
+    }
+
     func testAPictureIsAskedForAgainOnlyWhenTheChannelChanged() {
         XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: true, age: 9_999, wanted: 10))
         XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: true, age: 0, wanted: 11))

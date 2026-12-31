@@ -41,7 +41,6 @@ final class PictureStore {
         let key: String
         let version: Int
         let urls: [URL]
-        let keepsOnDisk: Bool
     }
 
     private let memory: NSCache<NSString, Kept> = {
@@ -66,6 +65,22 @@ final class PictureStore {
 
     static func key(_ channelId: String, _ shape: Shape) -> String { "\(channelId)~\(shape.rawValue)" }
 
+    /// Whether this channel's pictures may be held or shown at all. They are
+    /// asked for with no key, so any there is of a private channel is from
+    /// when it was public.
+    static func holds(_ channel: PublicChannel) -> Bool { channel.access != "private" }
+
+    /// The channel closed: nothing from when it was open is shown again.
+    func forget(_ channelId: String) {
+        for shape in [Shape.card, .upright] {
+            let key = Self.key(channelId, shape)
+            memory.removeObject(forKey: key as NSString)
+            queue.removeAll { $0.key == key && waiting[key] == nil }
+            guard let version = onDisk.removeValue(forKey: key) else { continue }
+            try? FileManager.default.removeItem(at: Self.file(key, version, in: directory))
+        }
+    }
+
     /// Drawn before, this run. What a tile starts with, so scrolling back
     /// never flashes an empty card.
     func remembered(_ channelId: String, _ shape: Shape) -> UIImage? {
@@ -77,7 +92,12 @@ final class PictureStore {
         let key = Self.key(channelId, shape)
         guard let version = onDisk[key] else { return nil }
         let file = Self.file(key, version, in: directory)
-        guard let image = await Self.read(file) else { return nil }
+        guard let image = await Self.read(file) else {
+            // Never written, or cleared by the system: forgotten, so that
+            // `refresh` fetches it.
+            if onDisk[key] == version { onDisk[key] = nil }
+            return nil
+        }
         if memory.object(forKey: key as NSString) == nil {
             remember(image, key: key, version: version, isCurrent: true)
         }
@@ -118,8 +138,9 @@ final class PictureStore {
         prefetch(grid[(here + 1)...].prefix(count), from: gallery)
     }
 
+    /// The slim listing has no scene, but names a classic saver by its id.
     static func shape(of channel: PublicChannel) -> Shape {
-        ClassicSaverKind.supported(id: channel.classicSaverId)?.prefersServerThumb == true ? .upright : .card
+        ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel)?.prefersServerThumb == true ? .upright : .card
     }
 
     /// Whether what is held answers for `version`.
@@ -128,6 +149,7 @@ final class PictureStore {
     }
 
     private func job(for channel: PublicChannel, _ shape: Shape, from gallery: GalleryClient) -> Job? {
+        guard Self.holds(channel) else { return nil }
         let key = Self.key(channel.id, shape), version = channel.lastEventAt ?? 0
         if let missing = without[key], missing >= version { return nil }
         if let kept = memory.object(forKey: key as NSString) {
@@ -139,8 +161,7 @@ final class PictureStore {
         }
         let urls = shape == .upright ? [gallery.thumbURL(for: channel.id, portrait: true)]
                                      : gallery.stillURLs(for: channel.id)
-        return Job(key: key, version: version, urls: urls,
-                   keepsOnDisk: channel.access != "private" && WebScenePool.isSafeFileName(channel.id))
+        return Job(key: key, version: version, urls: urls)
     }
 
     private func pump() {
@@ -157,7 +178,7 @@ final class PictureStore {
         switch answer {
         case .picture(let image, let data, let isCurrent):
             remember(image, key: job.key, version: job.version, isCurrent: isCurrent)
-            if job.keepsOnDisk {
+            if WebScenePool.isSafeFileName(String(job.key.prefix(while: { $0 != "~" }))) {
                 // One of an older scene is kept as version 0: shown at the
                 // next launch, and asked for again then.
                 let old = onDisk[job.key], version = isCurrent ? job.version : 0
@@ -270,10 +291,10 @@ struct ChannelPicture<Fallback: View>: View {
         self.shape = shape
         self.placeholder = placeholder
         self.fallback = fallback()
-        _image = State(initialValue: PictureStore.shared.remembered(channel.id, shape))
+        _image = State(initialValue: PictureStore.holds(channel) ? PictureStore.shared.remembered(channel.id, shape) : nil)
     }
 
-    private struct Wanted: Equatable { let id: String, shape: PictureStore.Shape, version: Int? }
+    private struct Wanted: Equatable { let id: String, shape: PictureStore.Shape, version: Int?, held: Bool }
 
     var body: some View {
         GeometryReader { geo in
@@ -289,8 +310,15 @@ struct ChannelPicture<Fallback: View>: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .clipped()
         }
-        .task(id: Wanted(id: channel.id, shape: shape, version: channel.lastEventAt)) {
+        .task(id: Wanted(id: channel.id, shape: shape, version: channel.lastEventAt,
+                          held: PictureStore.holds(channel))) {
             let store = PictureStore.shared
+            guard PictureStore.holds(channel) else {
+                store.forget(channel.id)
+                image = nil
+                missing = true
+                return
+            }
             if let held = store.remembered(channel.id, shape) {
                 image = held
             } else if let saved = await store.fromDisk(channel.id, shape) {

@@ -35,6 +35,8 @@ struct ScenePreviewView: View {
     /// Draw only what moves: nothing until there is an animating scene to show,
     /// for a tile that already has the channel's picture under it.
     var overPicture: Bool = false
+    /// The slot its tile already holds. The tile gives it back, not this view.
+    var lentSlot: Int? = nil
 
     @State private var drawable: DrawableScene?
 
@@ -45,14 +47,14 @@ struct ScenePreviewView: View {
     /// Re-checked every render: a slot can be revoked (fullscreen viewing,
     /// memory pressure) while the tile is still on screen.
     private var animates: Bool {
-        guard live, let slot else { return false }
+        guard live, let slot = slot ?? lentSlot else { return false }
         return PreviewBudget.shared.permits(slot: slot)
     }
 
     var body: some View {
         ZStack {
             if let drawable {
-                if overPicture, slot == nil || !drawable.isVisible {
+                if overPicture, (slot ?? lentSlot) == nil || !drawable.isVisible {
                     Color.clear
                 } else if !drawable.isVisible {
                     // This scene would render as a black/blank tile —
@@ -88,7 +90,7 @@ struct ScenePreviewView: View {
         .opacity(overPicture && drawable == nil ? 0 : 1)
         .animation(overPicture ? .easeInOut(duration: 0.4) : nil, value: drawable != nil)
         .task(id: spec) {
-            if overPicture, slot == nil { return }
+            if overPicture, (slot ?? lentSlot) == nil { return }
             let made = await DrawableScene.compiled(spec, seed: spec.seed ?? Self.stableSeed(fallbackSeed),
                                                     budget: (SpecSubset.Budget.preview.layers, entityBudget))
             if !Task.isCancelled { drawable = made }
@@ -98,12 +100,12 @@ struct ScenePreviewView: View {
         // when the budget moves — a revocation that silently never fires would
         // look exactly like a working one.
         .onChange(of: animates) { _, now in
-            print("[budget] tile slot \(slot.map(String.init) ?? "-") animates=\(now)")
+            print("[budget] tile slot \((slot ?? lentSlot).map(String.init) ?? "-") animates=\(now)")
         }
         #endif
         .onAppear {
             // Only contend for a slot if the caller even wants animation.
-            if live, slot == nil { slot = PreviewBudget.shared.claimSlot() }
+            if live, slot == nil, lentSlot == nil { slot = PreviewBudget.shared.claimSlot() }
         }
         .onDisappear {
             if let slot {

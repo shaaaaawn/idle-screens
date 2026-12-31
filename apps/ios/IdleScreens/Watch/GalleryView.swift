@@ -809,8 +809,10 @@ private struct GridWidthKey: PreferenceKey {
 struct ChannelPreviewTile: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
-    /// On screen, with nothing moving, for long enough to be looked at.
-    @State private var resting = false
+    /// Held once the tile is on screen, with nothing moving, for long enough
+    /// to be looked at. Claimed before its scene is fetched, so there are never
+    /// more scenes on their way than there are tiles to animate them.
+    @State private var slot: Int?
 
     var body: some View {
         // Artwork, so dark in either appearance: the placeholder sits under
@@ -819,22 +821,31 @@ struct ChannelPreviewTile: View {
             ChannelPicture(channel: channel, shape: PictureStore.shape(of: channel), placeholder: .appSurface) {
                 SceneStandIn(channel: channel)
             }
-            if resting, let spec = channel.spec {
-                ScenePreviewView(spec: spec, fallbackSeed: channel.id, overPicture: true)
+            if let slot, let spec = channel.spec {
+                ScenePreviewView(spec: spec, fallbackSeed: channel.id, overPicture: true, lentSlot: slot)
             }
         }
         .environment(\.colorScheme, .dark)
         .task {
             try? await Task.sleep(for: .milliseconds(350))
             await ScrollActivity.shared.settled(within: .seconds(60))
-            guard !Task.isCancelled, PreviewBudget.shared.hasRoom else { return }
-            resting = true
+            // A classic saver has no scene to animate here: its picture is all.
+            guard ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel) == nil,
+                  !hasNoScene, let free = await PreviewBudget.shared.slotWhenFree() else { return }
+            slot = free
             app.wantDetail(channel)
         }
-        .onDisappear {
-            if resting { app.unwantDetail(channel.id) }
-            resting = false
-        }
+        .onChange(of: hasNoScene) { if hasNoScene { giveBack() } }
+        .onDisappear { giveBack() }
+    }
+
+    private var hasNoScene: Bool { channel.detailLoaded && channel.spec == nil }
+
+    private func giveBack() {
+        guard let held = slot else { return }
+        slot = nil
+        PreviewBudget.shared.releaseSlot(held)
+        app.unwantDetail(channel.id)
     }
 }
 

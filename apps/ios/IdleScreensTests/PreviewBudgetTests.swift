@@ -33,6 +33,21 @@ final class PreviewBudgetTests: XCTestCase {
                        "scrolling away and back must not exhaust the budget")
     }
 
+    func testATileWaitingForASlotGetsTheOneGivenBack() async {
+        let budget = fresh()
+        let held = (0..<4).compactMap { _ in budget.claimSlot() }
+        let waiting = Task { await budget.slotWhenFree(every: .milliseconds(5)) }
+        try? await Task.sleep(for: .milliseconds(30))
+        budget.releaseSlot(held[2])
+        let got = await waiting.value
+        XCTAssertEqual(got, held[2])
+
+        let gone = Task { await budget.slotWhenFree(every: .milliseconds(5)) }
+        gone.cancel()
+        let nothing = await gone.value
+        XCTAssertNil(nothing)
+    }
+
     func testFullscreenRevokesSlotsAlreadyHeld() {
         let budget = fresh()
         let slot = budget.claimSlot()!

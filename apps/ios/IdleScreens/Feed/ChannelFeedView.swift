@@ -318,16 +318,20 @@ struct ChannelFeedView: View {
     }
 
     private func isTurning(to size: CGSize) -> Bool {
-        anchoredSize.map { $0 != size } ?? false
+        FeedSelection.isTurning(anchored: anchoredSize, to: size)
     }
 
     /// Keep the page you were watching on screen through a turn. Once as the
     /// new size is laid out, so the turn animates one page and not two halves,
     /// and again when it is over, for a lazy stack that had not placed the
-    /// page yet. Only then do reported positions count again.
+    /// page yet. Only then do reported positions count again. Until then no
+    /// size is the anchored one, so turning straight back starts over instead
+    /// of leaving the first turn to finish on a size that is gone.
     private func anchor(at size: CGSize, reader: ScrollViewProxy) {
-        guard isTurning(to: size), let page = activePage ?? selection else { anchoredSize = size; return }
         turn?.cancel()
+        turn = nil
+        guard isTurning(to: size), let page = activePage ?? selection else { anchoredSize = size; return }
+        anchoredSize = FeedSelection.midTurn
         selection = page
         reader.scrollTo(page, anchor: .top)
         turn = Task { @MainActor in
@@ -399,6 +403,14 @@ struct ChannelFeedView: View {
 
 /// Which page the feed treats as the one you are watching.
 enum FeedSelection {
+    /// The size a page is anchored to while it turns: no size is this one.
+    static let midTurn = CGSize(width: -1, height: -1)
+
+    /// Whether positions reported at `size` are of a layout still turning.
+    static func isTurning(anchored: CGSize?, to size: CGSize) -> Bool {
+        anchored.map { $0 != size } ?? false
+    }
+
     /// What a position the scroll view reports means. nil is the content
     /// sitting between pages (a pull to refresh drags the first page down off
     /// its slot), not a new page: keep the one you are on.

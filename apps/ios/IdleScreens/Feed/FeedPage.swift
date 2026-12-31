@@ -359,14 +359,16 @@ struct FeedPage: View {
 
     // MARK: Lifecycle
 
-    private var isTurning: Bool { anchoredSize.map { $0 != pageSize } ?? false }
+    private var isTurning: Bool { FeedSelection.isTurning(anchored: anchoredSize, to: pageSize) }
 
     /// Keep the moment on screen through a turn, as the feed keeps the channel.
     private func anchor(_ reader: ScrollViewProxy) {
+        turn?.cancel()
+        turn = nil
         guard isTurning else { anchoredSize = pageSize; return }
+        anchoredSize = FeedSelection.midTurn
         let key = settledMoment ?? moment ?? Self.liveKey
         let size = pageSize
-        turn?.cancel()
         moment = key
         reader.scrollTo(key, anchor: .leading)
         turn = Task { @MainActor in
@@ -376,6 +378,7 @@ struct FeedPage: View {
                 reader.scrollTo(key, anchor: .leading)
             }
             anchoredSize = size
+            turn = nil
         }
     }
 
