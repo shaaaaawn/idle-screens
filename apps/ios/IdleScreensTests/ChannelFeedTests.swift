@@ -262,6 +262,9 @@ final class FeedSelectionTests: XCTestCase {
 
     func testRestoreFallsBackWhenTheWatchedChannelLeft() {
         XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "c", among: ["a", "c"]), "c")
+        XCTAssertEqual(FeedSelection.restore(saved: "b", selected: "gone", among: ["a", "c"],
+                                             order: ["a", "b", "c"]), "c",
+                       "the watched channel left: land on the next one")
         XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "gone", among: ["a", "c"]), "a")
         XCTAssertNil(FeedSelection.restore(saved: nil, selected: nil, among: []))
     }

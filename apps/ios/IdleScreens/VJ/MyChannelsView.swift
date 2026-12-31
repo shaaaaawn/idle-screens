@@ -155,7 +155,7 @@ struct MyChannelsView: View {
                 if let channel {
                     ChannelPicture(channel: channel, shape: PictureStore.shape(of: channel),
                                    placeholder: .appSurface) {
-                        ChannelPlaceholder(channel: channel)
+                        SceneStandIn(channel: channel)
                     }
                 } else {
                     LinearGradient(colors: [Color.appSurfaceRaised, Color.appBackground],

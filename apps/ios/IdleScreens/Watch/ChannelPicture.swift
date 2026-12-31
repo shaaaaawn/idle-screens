@@ -56,8 +56,14 @@ final class PictureStore {
     private let directory: URL
     private let privateDirectory: URL
     /// What is on disk, by key: the version each file was saved for.
-    private lazy var onDisk: [String: Int] = Self.index(of: directory)
-    private lazy var privateOnDisk: [String: Int] = Self.index(of: privateDirectory)
+    private lazy var onDisk: [String: Int] = Self.index(of: directory).versions
+    private lazy var privateOnDisk: [String: Int] = Self.index(of: privateDirectory).versions
+    /// Keys whose file is an on-device drawing, not a server picture.
+    private lazy var localKeys: Set<String> = Self.index(of: directory).local
+        .union(Self.index(of: privateDirectory).local)
+    /// Bumped by `forget`, so a capture that finishes afterwards cannot
+    /// write the picture back.
+    private var epoch: [String: Int] = [:]
     private var queue: [Job] = []
     private var running: Set<String> = []
     /// Being fetched when the channel closed: the answer is thrown away.
@@ -101,6 +107,18 @@ final class PictureStore {
         memory.object(forKey: Self.key(channelId, shape) as NSString)?.isCurrent ?? false
     }
 
+    func isLocal(_ channelId: String, _ shape: Shape) -> Bool {
+        localKeys.contains(Self.key(channelId, shape))
+    }
+
+    /// Whether a held picture should be redrawn on this device. A server
+    /// still stays on screen even when it is a little old; a local drawing
+    /// is redrawn only when the scene has moved on.
+    func needsLocalRedraw(_ channelId: String, _ shape: Shape, wanted: Int) -> Bool {
+        guard isLocal(channelId, shape) else { return false }
+        return (heldVersion(channelId, shape) ?? 0) < wanted
+    }
+
     /// The channel closed: nothing from when it was open is shown again.
     func forget(_ channelId: String) {
         for shape in [Shape.card, .upright] {
@@ -110,8 +128,10 @@ final class PictureStore {
             if running.contains(key) { revoked.insert(key) }
             drop(key, from: &onDisk, in: directory)
             drop(key, from: &privateOnDisk, in: privateDirectory)
+            localKeys.remove(key)
             without[key] = nil
         }
+        epoch[channelId, default: 0] += 1
     }
 
     /// Drawn before, this run. What a tile starts with, so scrolling back
@@ -134,14 +154,16 @@ final class PictureStore {
     private func readDisk(_ key: String, index: [String: Int], in directory: URL,
                           forget: (Int) -> Void) async -> UIImage? {
         guard let held = index[key] else { return nil }
-        guard let image = await Self.read(Self.file(key, held, in: directory)) else {
+        let local = localKeys.contains(key)
+        guard let image = await Self.read(Self.file(key, held, in: directory, local: local)) else {
             forget(held)
             return nil
         }
         if memory.object(forKey: key as NSString) == nil {
-            // Version 0 is a provisional local drawing, or a picture of an
-            // older scene: shown now, asked for again.
-            remember(image, key: key, version: held, isCurrent: held > 0)
+            // A local drawing is shown at once and the server is still asked.
+            // A server picture of an older scene is the same: version 0.
+            let local = localKeys.contains(key)
+            remember(image, key: key, version: held, isCurrent: !local && held > 0)
         }
         return image
     }
@@ -167,18 +189,26 @@ final class PictureStore {
         if joined, !Task.isCancelled { await refresh(channel, shape, from: gallery) }
     }
 
-    /// Keep a still drawn on this device. It is provisional: stored as
-    /// version 0 so the next visit shows it at once, and the server is
-    /// still asked for a real thumbnail.
+    /// Keep a still drawn on this device, filed under the scene it was
+    /// drawn from. It is provisional: the next visit shows it at once, and
+    /// the server is still asked for a real thumbnail. A capture that
+    /// finishes after `forget` is dropped.
     func keepLocal(_ image: UIImage, data: Data, channel: PublicChannel, shape: Shape) async {
+        let started = epoch[channel.id, default: 0]
         let key = Self.key(channel.id, shape)
-        remember(image, key: key, version: 0, isCurrent: false)
+        let version = channel.lastEventAt ?? 0
+        remember(image, key: key, version: version, isCurrent: false)
+        localKeys.insert(key)
         without[key] = nil
         let isPrivate = Self.isPrivate(channel)
         let dir = isPrivate ? privateDirectory : directory
         let old = isPrivate ? privateOnDisk[key] : onDisk[key]
-        if isPrivate { privateOnDisk[key] = 0 } else { onDisk[key] = 0 }
-        await Self.write(data, key: key, version: 0, replacing: old, in: dir, protect: isPrivate)
+        if isPrivate { privateOnDisk[key] = version } else { onDisk[key] = version }
+        await Self.write(data, key: key, version: version, replacing: old, in: dir,
+                         protect: isPrivate, local: true)
+        if epoch[channel.id, default: 0] != started {
+            forget(channel.id)
+        }
     }
 
     private func leave(_ key: String, _ id: UUID) {
@@ -230,9 +260,11 @@ final class PictureStore {
         if let kept = memory.object(forKey: key as NSString) {
             if Self.isFresh(held: kept.version, isCurrent: kept.isCurrent,
                             age: Date().timeIntervalSince(kept.at), wanted: version) { return nil }
-        } else if Self.isPrivate(channel), let saved = privateOnDisk[key], saved >= version, saved > 0 {
+        } else if !localKeys.contains(key), Self.isPrivate(channel),
+                  let saved = privateOnDisk[key], saved >= version, saved > 0 {
             return nil
-        } else if !Self.isPrivate(channel), let saved = onDisk[key], saved >= version, saved > 0 {
+        } else if !localKeys.contains(key), !Self.isPrivate(channel),
+                  let saved = onDisk[key], saved >= version, saved > 0 {
             return nil
         }
         let urls = gallery.stillURLs(for: channel, portrait: shape == .upright)
@@ -262,10 +294,11 @@ final class PictureStore {
                 let dir = priv ? privateDirectory : directory
                 let old = priv ? privateOnDisk[job.key] : onDisk[job.key]
                 if priv { privateOnDisk[job.key] = version } else { onDisk[job.key] = version }
+                localKeys.remove(job.key)
                 await Self.write(data, key: job.key, version: version, replacing: old, in: dir,
-                                 protect: priv)
+                                 protect: priv, local: false)
                 if revoked.contains(job.key) {
-                    try? FileManager.default.removeItem(at: Self.file(job.key, version, in: dir))
+                    try? FileManager.default.removeItem(at: Self.file(job.key, version, in: dir, local: false))
                 }
             }
         case .nothing: without[job.key] = job.version
@@ -293,13 +326,15 @@ final class PictureStore {
     private func prune(_ index: inout [String: Int], in directory: URL, keeping ids: Set<String>) {
         for (key, version) in index where !ids.contains(String(key.prefix(while: { $0 != "~" }))) {
             index[key] = nil
-            try? FileManager.default.removeItem(at: Self.file(key, version, in: directory))
+            try? FileManager.default.removeItem(at: Self.file(key, version, in: directory, local: false))
+            try? FileManager.default.removeItem(at: Self.file(key, version, in: directory, local: true))
         }
     }
 
     private func drop(_ key: String, from index: inout [String: Int], in directory: URL) {
         guard let version = index.removeValue(forKey: key) else { return }
-        try? FileManager.default.removeItem(at: Self.file(key, version, in: directory))
+        try? FileManager.default.removeItem(at: Self.file(key, version, in: directory, local: false))
+        try? FileManager.default.removeItem(at: Self.file(key, version, in: directory, local: true))
     }
 
     // MARK: Off the main thread
@@ -313,7 +348,7 @@ final class PictureStore {
 
     private typealias Still = ThumbImage<EmptyView>
 
-    private static func fetch(_ job: Job, from gallery: GalleryClient) async -> Answer {
+    private nonisolated static func fetch(_ job: Job, from gallery: GalleryClient) async -> Answer {
         var unreachable = false
         for url in job.urls {
             guard let fetched = await gallery.fetchStill(url, channelId: job.channelId) else {
@@ -349,31 +384,43 @@ final class PictureStore {
     }
 
     private nonisolated static func write(_ data: Data, key: String, version: Int, replacing old: Int?,
-                                          in directory: URL, protect: Bool) async {
+                                          in directory: URL, protect: Bool, local: Bool) async {
         let files = FileManager.default
         try? files.createDirectory(at: directory, withIntermediateDirectories: true)
-        let dest = file(key, version, in: directory)
+        let dest = file(key, version, in: directory, local: local)
         if protect {
             try? data.write(to: dest, options: [.atomic, .completeFileProtection])
         } else {
             try? data.write(to: dest, options: .atomic)
         }
-        if let old, old != version { try? files.removeItem(at: file(key, old, in: directory)) }
+        // One picture per key: drop the other kind, and any older version.
+        try? files.removeItem(at: file(key, version, in: directory, local: !local))
+        if let old, old != version {
+            try? files.removeItem(at: file(key, old, in: directory, local: true))
+            try? files.removeItem(at: file(key, old, in: directory, local: false))
+        }
     }
 
-    private nonisolated static func file(_ key: String, _ version: Int, in directory: URL) -> URL {
-        directory.appendingPathComponent("\(key)~\(version).jpg")
+    private nonisolated static func file(_ key: String, _ version: Int, in directory: URL, local: Bool = false) -> URL {
+        let name = local ? "\(key)~\(version)~local.jpg" : "\(key)~\(version).jpg"
+        return directory.appendingPathComponent(name)
     }
 
-    private static func index(of directory: URL) -> [String: Int] {
-        var out: [String: Int] = [:]
+    private static func index(of directory: URL) -> (versions: [String: Int], local: Set<String>) {
+        var versions: [String: Int] = [:]
+        var local: Set<String> = []
         for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".jpg") {
-            let stem = name.dropLast(4)
+            var stem = String(name.dropLast(4))
+            let isLocal = stem.hasSuffix("~local")
+            if isLocal { stem = String(stem.dropLast("~local".count)) }
             guard let cut = stem.lastIndex(of: "~"), let version = Int(stem[stem.index(after: cut)...]) else { continue }
             let key = String(stem[..<cut])
-            out[key] = max(out[key] ?? .min, version)
+            if version >= (versions[key] ?? .min) {
+                versions[key] = version
+                if isLocal { local.insert(key) } else { local.remove(key) }
+            }
         }
-        return out
+        return (versions, local)
     }
 }
 
@@ -407,10 +454,14 @@ struct ChannelPicture<Fallback: View>: View {
             ZStack {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
-                } else if !missing {
+                } else if missing {
+                    fallback
+                } else {
                     placeholderView
                 }
-                if missing {
+                // A local drawing of an older scene is redrawn, with the
+                // previous picture still underneath until the new one lands.
+                if missing, image != nil {
                     fallback
                 }
             }
@@ -430,12 +481,10 @@ struct ChannelPicture<Fallback: View>: View {
             guard !Task.isCancelled else { return }
             let wanted = channel.lastEventAt ?? 0
             if let now = store.remembered(channel.id, shape) {
-                if now !== image { image = now }
-                // A provisional local drawing, or a picture of an older
-                // scene: keep showing it, and let the stand-in redraw.
-                let held = store.heldVersion(channel.id, shape) ?? 0
-                missing = held < wanted || !store.heldIsCurrent(channel.id, shape)
+                image = now
+                missing = store.needsLocalRedraw(channel.id, shape, wanted: wanted)
             } else {
+                image = nil
                 missing = true
             }
         }

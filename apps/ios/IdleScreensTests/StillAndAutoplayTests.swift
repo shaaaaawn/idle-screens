@@ -109,9 +109,14 @@ final class PictureStoreDiskTests: XCTestCase {
                                     lastEventAt: 42, access: "private")
         let store = PictureStore(directory: dir, privateDirectory: priv)
         await store.keepLocal(image, data: data, channel: channel, shape: .card)
-        XCTAssertEqual(store.heldVersion("loft", .card), 0)
+        XCTAssertEqual(store.heldVersion("loft", .card), 42)
         XCTAssertFalse(store.heldIsCurrent("loft", .card))
-        XCTAssertFalse(PictureStore.isFresh(held: 0, isCurrent: false, age: 0, wanted: 42))
+        XCTAssertTrue(store.isLocal("loft", .card))
+        XCTAssertFalse(store.needsLocalRedraw("loft", .card, wanted: 42),
+                       "the same scene is not drawn again")
+        XCTAssertTrue(store.needsLocalRedraw("loft", .card, wanted: 43),
+                      "a newer scene is drawn again")
+        XCTAssertFalse(PictureStore.isFresh(held: 42, isCurrent: false, age: 0, wanted: 43))
     }
 }
 

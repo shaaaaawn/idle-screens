@@ -252,7 +252,7 @@ struct ChannelFeedView: View {
                 // return left the pager between two channels.
                 if order.isEmpty { order = channels.map(\.id) }
                 let target = FeedSelection.restore(saved: restoreId, selected: selection,
-                                                   among: pages.map(\.id))
+                                                   among: pages.map(\.id), order: order)
                 selection = target
                 restore(reader)
             }
@@ -332,7 +332,7 @@ struct ChannelFeedView: View {
             settleCheck?.cancel()
             restoreTask?.cancel()
             restoreId = FeedSelection.restore(saved: settledPage, selected: selection,
-                                              among: pages.map(\.id))
+                                              among: pages.map(\.id), order: order)
             // `anchoredSize` stays, and a turn under way finishes: on the way
             // back the size may be the same, and nothing would set it again.
         }
@@ -476,7 +476,7 @@ struct ChannelFeedView: View {
             if settledPage == nil,
                Date().timeIntervalSince(lastSnapAt) > 1.2,
                let snap = FeedSelection.restore(saved: nil, selected: selection,
-                                                among: pages.map(\.id)) {
+                                                among: pages.map(\.id), order: order) {
                 lastSnapAt = Date()
                 selection = snap
                 snapTick += 1
@@ -528,9 +528,11 @@ enum FeedSelection {
 
     /// The page to land on: the one last watched if it is still in the feed,
     /// else the selection if that is still there, else the first page.
-    static func restore(saved: String?, selected: String?, among pages: [String]) -> String? {
+    static func restore(saved: String?, selected: String?, among pages: [String],
+                        order: [String] = []) -> String? {
         if let saved, pages.contains(saved) { return saved }
         if let selected, pages.contains(selected) { return selected }
+        if let saved { return FeedOrder.successor(of: saved, in: order.isEmpty ? pages : order, among: pages) }
         return pages.first
     }
 }

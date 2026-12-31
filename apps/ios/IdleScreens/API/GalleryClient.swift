@@ -246,6 +246,15 @@ actor GalleryClient {
     static func sameOrigin(_ url: URL, as base: URL) -> Bool {
         url.scheme?.lowercased() == base.scheme?.lowercased()
             && url.host?.lowercased() == base.host?.lowercased()
+            && (url.port ?? Self.defaultPort(url.scheme)) == (base.port ?? Self.defaultPort(base.scheme))
+    }
+
+    private static func defaultPort(_ scheme: String?) -> Int? {
+        switch scheme?.lowercased() {
+        case "https": 443
+        case "http": 80
+        default: nil
+        }
     }
 
     /// The read gate's own refusal: `403 {code: "private"}`.

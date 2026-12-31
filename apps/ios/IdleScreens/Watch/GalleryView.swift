@@ -876,7 +876,7 @@ struct ChannelPreviewTile: View {
 /// For a channel the server has no picture of: one still drawn here, saved
 /// to disk, and shown as a bitmap from then on. Never a live canvas, and
 /// never a bare near-black card.
-private struct SceneStandIn: View {
+struct SceneStandIn: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
     @State private var image: UIImage?
@@ -890,15 +890,17 @@ private struct SceneStandIn: View {
             }
         }
         .task(id: "\(channel.id)-\(channel.lastEventAt ?? 0)-\(channel.detailLoaded)") {
+            if image == nil {
+                image = PictureStore.shared.remembered(channel.id, PictureStore.shape(of: channel))
+            }
             let live = app.current(channel)
-            if live.spec == nil && !live.detailLoaded { app.wantDetail(live) }
-            let ready = app.current(channel)
-            guard ready.detailLoaded || ready.spec != nil || ready.classicSaverId != nil else { return }
-            guard let drawn = await SceneStill.capture(channel: ready) else { return }
+            guard live.detailLoaded || live.spec != nil || live.classicSaverId != nil else { return }
+            guard let drawn = await SceneStill.capture(channel: live) else { return }
+            guard !Task.isCancelled else { return }
             image = drawn
             if let data = drawn.jpegData(compressionQuality: 0.72) {
-                await PictureStore.shared.keepLocal(drawn, data: data, channel: ready,
-                                                    shape: PictureStore.shape(of: ready))
+                await PictureStore.shared.keepLocal(drawn, data: data, channel: live,
+                                                    shape: PictureStore.shape(of: live))
             }
         }
         .onAppear { app.wantDetail(channel) }
