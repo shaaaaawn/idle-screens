@@ -83,20 +83,23 @@ jobs:
           # Prefer the App Store Connect API key: Apple revokes every
           # app-specific password when the Apple ID password changes, and
           # notarytool only finds out at release time (401, 2026-12-31).
-          # API-key auth gets its own profile name (idle-notary-asc), like
-          # lib.sh resolve_notary_profile.
-          profile=idle-notary
-          if [[ -n "$ASC_KEY_ID" ]]; then
-            profile=idle-notary-asc
+          # API-key auth gets its own profile name (idle-notary-asc-<key id>),
+          # like lib.sh resolve_notary_profile.
+          if [[ -n "$ASC_KEY" && -n "$ASC_KEY_ID" && -n "$ASC_ISSUER" ]]; then
+            profile="idle-notary-asc-$ASC_KEY_ID"
             key="$RUNNER_TEMP/asc-key.p8"
             printf '%s\n' "$ASC_KEY" > "$key"
             trap 'rm -f "$key"' EXIT
             xcrun notarytool store-credentials "$profile" \
               --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER"
-          else
+          elif [[ -z "$ASC_KEY" && -z "$ASC_KEY_ID" && -z "$ASC_ISSUER" ]]; then
+            profile=idle-notary
             xcrun notarytool store-credentials "$profile" \
               --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
               --password "$APPLE_APP_PASSWORD"
+          else
+            echo "::error::Set all of ASC_KEY, ASC_KEY_ID, ASC_ISSUER (or none, to use APPLE_*)."
+            exit 1
           fi
           echo "NOTARY_PROFILE=$profile" >> "$GITHUB_ENV"
 

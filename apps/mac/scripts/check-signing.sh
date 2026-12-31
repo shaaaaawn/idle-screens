@@ -35,6 +35,11 @@ else
   OK=0
 fi
 
+if asc_key_partial; then
+  echo "  FAIL Set both ASC_KEY_ID and ASC_ISSUER in .env (or neither)" >&2
+  OK=0
+fi
+
 PROFILE="$(resolve_notary_profile)"
 if notary_profile_exists "$PROFILE"; then
   echo "  ok  Notary profile: $PROFILE"
@@ -43,7 +48,7 @@ else
   OK=0
 fi
 
-if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]; then
+if asc_key_configured; then
   ASC_KEY_FILE="$(resolve_asc_key_path)"
   if [[ -f "$ASC_KEY_FILE" ]]; then
     echo "  ok  App Store Connect API key $ASC_KEY_ID (notary auth)"
@@ -51,7 +56,7 @@ if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]; then
     echo "  FAIL ASC_KEY_ID=$ASC_KEY_ID but no key file at $ASC_KEY_FILE" >&2
     OK=0
   fi
-else
+elif ! asc_key_partial; then
   for var in APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
     if [[ -n "${!var:-}" ]]; then
       echo "  ok  $var set"

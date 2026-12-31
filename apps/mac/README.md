@@ -199,10 +199,13 @@ Requires an Apple Developer account (Developer ID Application cert).
    ```
 
    The App Store Connect API key (`ASC_KEY_ID` + `ASC_ISSUER`, key file at
-   `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`) is the preferred notary
-   auth; `APPLE_APP_PASSWORD` is only the fallback when neither is set. With the
-   API key the Keychain profile is `idle-notary-asc` instead of `idle-notary`,
-   so a stale app-specific-password profile cannot shadow it.
+   `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`, or `ASC_KEY_PATH`) is the
+   preferred notary auth; `APPLE_APP_PASSWORD` is only the fallback when neither
+   is set. With the API key the Keychain profile is `idle-notary-asc-<id>`
+   instead of `idle-notary`, so a stale app-specific-password profile cannot
+   shadow it and rotating the key id gets fresh credentials. A key id without
+   its `.p8` on disk fails (`setup-notary.sh`, `setup-gh-secrets.sh`,
+   `check-signing.sh`) rather than silently storing a password instead.
 
 2. Generate a CSR and create the cert at [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) (**Developer ID Application**, not Apple Distribution):
 
@@ -245,7 +248,8 @@ Options:
 
 Or push a `mac-v*` tag manually to trigger `.github/workflows/mac-release.yml`.
 GitHub needs these repo secrets (`./scripts/setup-gh-secrets.sh` sets all of
-them, the `ASC_*` trio only when `ASC_KEY_ID`/`ASC_ISSUER` are in `.env`):
+them, the `ASC_*` trio only when `ASC_KEY_ID`/`ASC_ISSUER` are in `.env`; when
+they are not, it deletes any stale `ASC_*` so CI stops using an old key):
 
 | Secret | What |
 |--------|------|
