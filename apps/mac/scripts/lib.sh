@@ -130,8 +130,13 @@ export_p12_from_keychain() {
 
 export_p12_from_cer() {
   local key="$1" cer="$2" out="$3" password="$4"
+  # -legacy: OpenSSL 3's default PKCS#12 algorithms (AES-256/PBKDF2-SHA256) are
+  # rejected by macOS `security import` with "MAC verification failed during
+  # PKCS12 import (wrong password?)" even with the right password — which is how
+  # the MACOS_CERTIFICATE secret broke Mac Release (run 52171176315, 2026-12-27).
+  # The legacy (3DES/RC2) container imports cleanly with the same password.
   # Use env: so the password is not passed on the openssl command line.
   OPENSSL_P12_PASSWORD="$password" \
-    openssl pkcs12 -export -out "$out" -inkey "$key" -in "$cer" -passout env:OPENSSL_P12_PASSWORD
+    openssl pkcs12 -export -legacy -out "$out" -inkey "$key" -in "$cer" -passout env:OPENSSL_P12_PASSWORD
   unset OPENSSL_P12_PASSWORD
 }

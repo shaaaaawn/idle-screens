@@ -77,8 +77,17 @@ final class WebSceneRetargetTests: XCTestCase {
         self.window = window
         webView.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
         // The first web view on a cold simulator starts WebKit's processes, and a
-        // busy CI Mac has taken longer than 10 s over it.
-        try await waitFor("the page's own socket to stream", timeout: 60) { self.frames.count >= 2 }
+        // busy CI Mac has taken longer than 10 s over it — and on 2026-12-31
+        // (Apple CI run 53018131811) longer than 60 s: the wait below expired and
+        // took every test in the class down in setUp. Startup is not what this
+        // suite is testing, so give it longer and reload once if the page is
+        // still silent — a fresh load restarts the content process.
+        let loaded = await waitUntil(60) { self.frames.count >= 2 }
+        if !loaded {
+            webView.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
+            _ = await waitUntil(120) { self.frames.count >= 2 }
+        }
+        XCTAssertGreaterThanOrEqual(frames.count, 2, "the page's own socket to stream")
     }
 
     override func tearDown() async throws {
@@ -93,6 +102,17 @@ final class WebSceneRetargetTests: XCTestCase {
             if Date() > deadline { XCTFail("timed out waiting for \(what)"); return }
             try await Task.sleep(for: .milliseconds(20))
         }
+    }
+
+    /// Wait for `done` without failing the test; the caller decides what a
+    /// timeout means.
+    private func waitUntil(_ timeout: TimeInterval, _ done: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !done() {
+            if Date() > deadline { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return true
     }
 
     func testThePageOwnSocketIsHeard() {
