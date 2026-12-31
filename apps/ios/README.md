@@ -98,6 +98,13 @@ with the remote: `-channel <id>` (add `-past <n>` to step n scenes into its hist
 `-classic <warp|rainstorm|metaquarium>`, `-poster <id>`, `-pair`, `-settings`,
 `-search [-q <query>]`, `-fallback`; with `-channel`, `-options` / `-report`
 open the player's Report-or-Hide dialog (Play/Pause on a real remote).
+`-perf-meter` prints one `[perf]` line of main-thread frame gaps after
+`-perf-seconds` (default 8), skipping the first `-perf-delay` seconds
+(default 3) so launch paint is not mixed into playback. `-scroll-meter` prints what each scroll cost;
+`-scroll-feed` pages the iPhone feed so that meter can run without a thumb
+(`-scroll-hops <n>`). `apps/ios/scripts/perf-clients.sh` runs the iPhone,
+tvOS and Mac passes and writes one JSON file. Simulator frame times are the
+Mac's: compare two builds on one machine, never with a phone.
 
 **In the player the remote is a dial.** Up/Down surf channels in the iPhone
 feed's order (most recently steered first, sleeping channels skipped);

@@ -102,6 +102,7 @@ struct IdleScreensApp: App {
                             }
                         }
                     }
+                    PerfMeter.shared.startIfNeeded()
                     #endif
                 }
         }

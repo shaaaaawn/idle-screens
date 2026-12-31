@@ -59,6 +59,9 @@ struct IdleScreensTVApp: App {
                 if LaunchOptions.has("-print-diagnostics") {
                     CrashReporter.shared.printReports()
                 }
+                #if DEBUG
+                PerfMeter.shared.startIfNeeded()
+                #endif
                 appState.startGalleryRefresh()
                 TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
