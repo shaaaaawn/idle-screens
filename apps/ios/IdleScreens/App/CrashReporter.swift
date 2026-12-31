@@ -65,6 +65,9 @@ final class CrashReporter: NSObject {
                    frames: [])
         }
         markRunInProgress()
+        // The last run's reading is in its report now. Take this run's own,
+        // or a crash before any scene plays would carry the old one.
+        noteMemory()
         // tvOS rarely delivers willTerminate. Backgrounding is the normal
         // exit: mark the run clean there, and running again on foreground,
         // so a later jetsam while suspended is not logged as a crash.
