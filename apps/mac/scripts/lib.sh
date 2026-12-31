@@ -117,9 +117,21 @@ find_developer_id_cer() {
     | head -1
 }
 
+# The codesign identity (the certificate's commonName) from a DER or PEM .cer.
+# -nameopt multiline rather than scraping the subject line: OpenSSL 3 prints it
+# comma-separated and LibreSSL slash-separated (/UID=.../CN=.../OU=...), where
+# a comma-bounded match cuts the name shorter and codesign then finds no such
+# identity.
 developer_id_from_cer() {
-  openssl x509 -in "$1" -inform DER -noout -subject \
-    | sed -n 's/.*CN=\([^,]*\).*/\1/p'
+  local cer="$1" subject
+  # bash 3.2 (macOS) treats an empty array as unbound under set -u, so branch
+  # rather than passing an optional -inform flag.
+  if openssl x509 -in "$cer" -noout >/dev/null 2>&1; then
+    subject="$(openssl x509 -in "$cer" -noout -subject -nameopt multiline 2>/dev/null)"
+  else
+    subject="$(openssl x509 -in "$cer" -inform DER -noout -subject -nameopt multiline 2>/dev/null)"
+  fi
+  printf '%s\n' "$subject" | sed -n 's/^ *commonName *= //p' | head -1
 }
 
 export_p12_from_keychain() {

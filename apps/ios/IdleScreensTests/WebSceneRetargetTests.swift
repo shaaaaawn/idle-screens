@@ -101,11 +101,13 @@ final class WebSceneRetargetTests: XCTestCase {
         // the first test gets a long wait and one retry in a fresh web view
         // (a fresh content process; a reload of the same one can keep a stuck
         // one). That allowance is spent once: if WebKit is still silent, the
-        // rest of the class fails fast instead of eating the job's 40 minutes.
+        // rest of the class still gets 30 s a test (a few minutes at worst) so
+        // a stall on a later test is tolerated, without eating the job's 40
+        // minutes.
         let long = Self.bootAllowance
         Self.bootAllowance = false
         startPage()
-        var loaded = await waitUntil(long ? 60 : 10) { self.frames.count >= 2 }
+        var loaded = await waitUntil(long ? 60 : 30) { self.frames.count >= 2 }
         if !loaded && long {
             startPage()
             loaded = await waitUntil(60) { self.frames.count >= 2 }
