@@ -831,15 +831,24 @@ struct ChannelPreviewTile: View {
             await ScrollActivity.shared.settled(within: .seconds(60))
             // A classic saver has no scene to animate here: its picture is all.
             guard ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel) == nil,
-                  !hasNoScene, let free = await PreviewBudget.shared.slotWhenFree() else { return }
+                  !Self.hasNoScene(channel), let free = await PreviewBudget.shared.slotWhenFree() else { return }
+            // What it turned out to be may have landed during the wait.
+            guard !Self.hasNoScene(app.current(channel)) else { return PreviewBudget.shared.releaseSlot(free) }
             slot = free
             app.wantDetail(channel)
+            // A read that failed leaves the slot to a tile that can use it.
+            try? await Task.sleep(for: .seconds(20))
+            if !Task.isCancelled, app.current(channel).spec == nil { giveBack() }
         }
-        .onChange(of: hasNoScene) { if hasNoScene { giveBack() } }
+        .onChange(of: Self.hasNoScene(channel)) { _, none in if none { giveBack() } }
         .onDisappear { giveBack() }
     }
 
-    private var hasNoScene: Bool { channel.detailLoaded && channel.spec == nil }
+    /// Nothing to animate, and nothing coming: a private row is read whole
+    /// with its key, so one without a scene is a refused key's placeholder.
+    private static func hasNoScene(_ channel: PublicChannel) -> Bool {
+        channel.spec == nil && (channel.detailLoaded || channel.access == "private")
+    }
 
     private func giveBack() {
         guard let held = slot else { return }
