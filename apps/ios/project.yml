@@ -142,6 +142,7 @@ targets:
           - AgentHandoff.swift
       - path: IdleScreens/Theme
       - path: IdleScreens/Render
+      - path: IdleScreens/App/CrashReporter.swift
       - path: IdleScreens/Assets.xcassets
       # The app writes the hidden channels the Top Shelf reads.
       - path: IdleScreensTVTopShelf/HiddenShelf.swift

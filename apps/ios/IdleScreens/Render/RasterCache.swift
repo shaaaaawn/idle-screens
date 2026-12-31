@@ -1,13 +1,16 @@
 import UIKit
 
-/// The rasters `PathRaster` has drawn, bounded by bytes, but never at the
-/// expense of what is on screen.
+/// The rasters `PathRaster` has drawn, bounded by bytes.
 ///
-/// Unbounded, a scroll down the wall kept 6 GB. A plain cost limit was worse
-/// in its own way: a 4K scene can need more than any sensible limit, so each
-/// frame evicted what the next one drew and half the main thread went on
-/// redrawing. So the limit only takes rasters nothing has drawn for
-/// `keepFor`; a scene bigger than the limit goes over it while it plays.
+/// Unbounded, a scroll down the wall kept 6 GB. A plain cost limit that
+/// evicted whatever a playing scene still needed made 4K frames redraw every
+/// shape. The soft `limit` therefore prefers to drop rasters nothing has
+/// drawn for `keepFor`. Morphs and path keyframes mint a new raster every
+/// tick, though, and those one-shot frames used to sit until the cache hit
+/// 512 MB — enough, with the rest of the renderer, to jetsam the tvOS app.
+/// Idle entries now leave even when the cache is under `limit`, and
+/// `hardLimit` is a ceiling the cache never crosses: a memory warning or a
+/// morph storm drops the least-recently drawn rasters rather than growing.
 final class RasterCache: @unchecked Sendable {
     private struct Entry {
         let raster: PathRaster.Raster
@@ -18,6 +21,8 @@ final class RasterCache: @unchecked Sendable {
     static let keepFor: TimeInterval = 2
 
     private let limit: Int
+    private let hardLimit: Int
+    private let keepFor: TimeInterval
     private let now: @Sendable () -> TimeInterval
     // Everything below is guarded by `lock`: Canvas may draw off the main thread.
     private let lock = NSLock()
@@ -26,14 +31,23 @@ final class RasterCache: @unchecked Sendable {
     private var lastSweep: TimeInterval = -.infinity
     private var sweepQueued = false
 
-    init(limit: Int, now: @escaping @Sendable () -> TimeInterval = { CACurrentMediaTime() }) {
+    init(limit: Int, hardLimit: Int? = nil, keepFor: TimeInterval = RasterCache.keepFor,
+         now: @escaping @Sendable () -> TimeInterval = { CACurrentMediaTime() }) {
         self.limit = limit
+        // Soft limit may be exceeded by a scene that is on screen; the hard
+        // ceiling may not. Defaulting to 4× keeps existing "scene bigger than
+        // the limit" behaviour while still bounding a morph storm.
+        self.hardLimit = max(limit, hardLimit ?? limit * 4)
+        self.keepFor = keepFor
         self.now = now
         // NSCache did this by itself. The cache lives as long as the app, so
         // the observer is never removed.
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification,
                                                object: nil, queue: nil) { [weak self] _ in
-            self?.trim(to: 0)
+            // A warning on tvOS is the last chance before jetsam: drop every
+            // raster, including the ones drawn this frame. The next frame
+            // redraws what is still on screen.
+            self?.trim(to: 0, force: true)
         }
     }
 
@@ -53,49 +67,76 @@ final class RasterCache: @unchecked Sendable {
             let t = now()
             entries[key] = Entry(raster: raster, cost: cost, lastUsed: t)
             total += cost
-            // A sweep that could free nothing is not worth repeating for every
-            // shape of a scene that is over the limit on its own.
-            guard total > limit else { return }
+            // Morph leftovers are idle within a frame or two. Drop them even
+            // when the cache is still under `limit`, or a looping timeline
+            // fills the budget and never gives it back.
             if t - lastSweep > 0.25 {
                 lastSweep = t
-                sweep(to: limit, at: t)
+                sweepIdle(at: t)
+            }
+            if total > limit {
+                sweepIdle(at: t)
+            }
+            if total > hardLimit {
+                evictOldest(to: hardLimit)
             }
             queueSweep()
         }
     }
 
-    func trim(to bytes: Int) {
-        lock.withLock { sweep(to: bytes, at: now()) }
+    func trim(to bytes: Int, force: Bool = false) {
+        lock.withLock {
+            if force {
+                evictOldest(to: bytes)
+            } else {
+                sweepIdle(at: now(), to: bytes)
+            }
+        }
         // What was on screen just now may be gone in a moment, and under the
         // limit nothing else would come back for it.
-        guard self.bytes > bytes else { return }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.keepFor + 0.5) { [weak self] in
+        guard !force, self.bytes > bytes else { return }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + keepFor + 0.5) { [weak self] in
             guard let self else { return }
-            lock.withLock { self.sweep(to: bytes, at: self.now()) }
+            lock.withLock { self.sweepIdle(at: self.now(), to: bytes) }
         }
     }
 
     /// Call with `lock` held. Sprites bake their shapes once and never ask
     /// again, so waiting for the next `store` would keep them for the whole
-    /// scene. Looks again until the cache is back under its limit.
+    /// scene. Looks again until idle rasters are gone.
     private func queueSweep() {
-        guard total > limit, !sweepQueued else { return }
+        // Schedule while anything remains: a scene that bakes once and never
+        // stores again would otherwise keep idle rasters under the soft limit.
+        guard !sweepQueued, !entries.isEmpty else { return }
         sweepQueued = true
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.keepFor + 0.5) { [weak self] in
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + keepFor + 0.5) { [weak self] in
             guard let self else { return }
             lock.withLock {
                 self.sweepQueued = false
-                self.sweep(to: self.limit, at: self.now())
+                self.sweepIdle(at: self.now())
+                if self.total > self.hardLimit { self.evictOldest(to: self.hardLimit) }
                 self.queueSweep()
             }
         }
     }
 
-    /// Oldest first, leaving whatever was drawn within `keepFor`.
-    private func sweep(to bytes: Int, at t: TimeInterval) {
-        let idle = entries.filter { t - $0.value.lastUsed > Self.keepFor }
+    /// Oldest idle first. `to` defaults to 0 so unused rasters leave even
+    /// when the cache is under its soft limit.
+    private func sweepIdle(at t: TimeInterval, to bytes: Int = 0) {
+        let idle = entries.filter { t - $0.value.lastUsed > keepFor }
             .sorted { $0.value.lastUsed < $1.value.lastUsed }
         for (key, entry) in idle {
+            guard total > bytes else { return }
+            entries[key] = nil
+            total -= entry.cost
+        }
+    }
+
+    /// Drop least-recently drawn rasters until `bytes`, including ones still
+    /// on screen. Used for the hard ceiling and for memory warnings.
+    private func evictOldest(to bytes: Int) {
+        let ordered = entries.sorted { $0.value.lastUsed < $1.value.lastUsed }
+        for (key, entry) in ordered {
             guard total > bytes else { return }
             entries[key] = nil
             total -= entry.cost

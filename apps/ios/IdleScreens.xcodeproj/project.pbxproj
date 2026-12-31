@@ -216,6 +216,7 @@
 		A6C866C7D63E623487C94777 /* ProceduralChannelArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A90895DB785841700E11AEB /* ProceduralChannelArt.swift */; };
 		A7FEF522E56C9E1F4D26F706 /* RecordedSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB9C30F162B64979C4B3F04E /* RecordedSceneView.swift */; };
 		A8081912F32F04E9792C767A /* SceneVisibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F1BDAE027051C919D382E88 /* SceneVisibility.swift */; };
+		A823095B8685567207A16482 /* CrashReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 184174A6AF1FFAB56C9837B1 /* CrashReporter.swift */; };
 		A8725D46E53C669A4F843889 /* TimeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 167105095C115A0F06E30EC5 /* TimeCard.swift */; };
 		AA180BA84C2B379271F248EF /* SceneVisibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A20EE3C25B74375AE34B120 /* SceneVisibilityTests.swift */; };
 		AB15733A41C56719B73B883A /* FallbackSceneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 509A862BA7882BBAF02B5774 /* FallbackSceneView.swift */; };
@@ -1494,6 +1495,7 @@
 				EFBA0E53460E557E09B17401 /* ClassicSaverView.swift in Sources */,
 				E6C221E7819340F08F51E919 /* Colors.swift in Sources */,
 				0D92BA231E8BF7A4CF9C35A9 /* ContentReport.swift in Sources */,
+				A823095B8685567207A16482 /* CrashReporter.swift in Sources */,
 				56CBAA241366047DFE818D91 /* DrawOn.swift in Sources */,
 				AB15733A41C56719B73B883A /* FallbackSceneView.swift in Sources */,
 				778035B0FAAF92097637735A /* FeaturedOrder.swift in Sources */,

@@ -118,6 +118,31 @@ final class CompiledSpriteScene: SKScene {
     }
     private var driven: [Driven] = []
     private var textures: [String: SKTexture] = [:]
+    private var pathTextures: [String: PathTexture] = [:]
+    /// Pixel cost of each entry in `textures`. Path textures live in both
+    /// dictionaries and are counted once, here.
+    private var textureCost: [String: Int] = [:]
+    private var textureBytes = 0
+    /// Texture count after the last prune. Playback prunes only once the
+    /// cache has grown past this, so a scene already showing more than the
+    /// budget does not drop and re-bake the same glyphs every frame.
+    private var texturesAtLastPrune = 0
+    /// Unused textures may sit until this many bytes. Live textures stay
+    /// even when the scene itself is heavier: dropping those redraws them.
+    #if os(tvOS)
+    private static let textureBudget = 48 << 20
+    #else
+    private static let textureBudget = 128 << 20
+    #endif
+    /// Tests read the cache the playback prune is supposed to bound.
+    var cachedTextureCount: Int { textures.count }
+    var cachedTextureBytes: Int { textureBytes }
+    private struct PathTexture {
+        let texture: SKTexture
+        let size: CGSize
+        let anchor: CGPoint
+    }
+    nonisolated(unsafe) private var memoryWarning: NSObjectProtocol?
     fileprivate(set) var startTime: TimeInterval?
     fileprivate var clockOffset: TimeInterval = 0
     /// The playhead's clock (phase 8b): when set, the scene's time is read from it
@@ -141,6 +166,19 @@ final class CompiledSpriteScene: SKScene {
         self.transparentGround = transparentGround
         self.seed = normalizedRenderSeed(seed)
         super.init(size: .zero)
+        memoryWarning = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.dropCachedTextures()
+                PathRaster.purgeCache()
+            }
+        }
+    }
+
+    deinit {
+        if let memoryWarning { NotificationCenter.default.removeObserver(memoryWarning) }
     }
 
     @available(*, unavailable)
@@ -163,6 +201,7 @@ final class CompiledSpriteScene: SKScene {
         for d in driven { d.node.removeFromParent() }
         driven.removeAll(keepingCapacity: true)
         buildNodes()
+        pruneUnusedTextures()
         lastHeldT = nil  // new nodes stand at their defaults until the next update places them
         return true
     }
@@ -187,6 +226,7 @@ final class CompiledSpriteScene: SKScene {
         groundNode = nil
         if !transparentGround { buildBackground() }
         buildNodes()
+        pruneUnusedTextures()
         lastHeldT = nil  // new nodes stand at their defaults until the next update places them
         skLog.notice("built \(self.driven.count) nodes at \(self.size.width)x\(self.size.height) scene=\(ObjectIdentifier(self).debugDescription)")
     }
@@ -404,19 +444,35 @@ final class CompiledSpriteScene: SKScene {
                 // A path drawing: the shared raster (PathRaster) as a texture,
                 // anchored at the drawing's origin. SpriteKit is y-up, so the
                 // anchor's y flips. Grow/rotation then act on the node as usual.
+                // Look the texture up first: a recompile after the raster
+                // cache's idle expiry must not redraw every unchanged path.
+                let uniform = drawing.span == "box"
+                let rKey = uniform ? pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : r
+                let pathKey = "path|\(drawing.key)|\(entity.color)|\(String(format: "%.2f", rKey))|\(String(format: "%.2f", size.width))x\(String(format: "%.2f", size.height))"
+                let k = uniform ? r / rKey : 1
+                if let hit = pathTextures[pathKey] {
+                    let node = SKSpriteNode(texture: hit.texture)
+                    node.size = CGSize(width: hit.size.width * k, height: hit.size.height * k)
+                    node.anchorPoint = hit.anchor
+                    return node
+                }
                 guard let ras = PathRaster.raster(drawing, color: entity.color, r: r,
                                                   width: size.width, height: size.height,
                                                   scale: NativeSceneView.rasterScale) else { return nil }
-                let tex = texture(key: "path|\(drawing.key.hashValue)|\(entity.color)|\(ras.image.width)x\(ras.image.height)") {
+                let tex = texture(key: pathKey) {
                     UIImage(cgImage: ras.image)
                 }
-                let uniform = drawing.span == "box"
-                let k = uniform ? r / pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : 1
+                // Store the unscaled raster size. Each entity applies its own
+                // r / rKey, so two drawings that share a 1/8-octave step keep
+                // their own sizes.
+                let unscaled = CGSize(width: CGFloat(ras.image.width) / ras.scale,
+                                      height: CGFloat(ras.image.height) / ras.scale)
+                let anchor = CGPoint(x: ras.anchor.x / CGFloat(ras.image.width),
+                                     y: 1 - ras.anchor.y / CGFloat(ras.image.height))
+                pathTextures[pathKey] = PathTexture(texture: tex, size: unscaled, anchor: anchor)
                 let node = SKSpriteNode(texture: tex)
-                node.size = CGSize(width: CGFloat(ras.image.width) / ras.scale * k,
-                                   height: CGFloat(ras.image.height) / ras.scale * k)
-                node.anchorPoint = CGPoint(x: ras.anchor.x / CGFloat(ras.image.width),
-                                           y: 1 - ras.anchor.y / CGFloat(ras.image.height))
+                node.size = CGSize(width: unscaled.width * k, height: unscaled.height * k)
+                node.anchorPoint = anchor
                 return node
             }
             let node = SKSpriteNode(texture: polygonTexture(sides: sides, points: points, soft: soft))
@@ -500,11 +556,55 @@ final class CompiledSpriteScene: SKScene {
 
     private func texture(key: String, _ make: () -> UIImage) -> SKTexture {
         if let cached = textures[key] { return cached }
-        let tex = SKTexture(image: make())
+        let image = make()
+        let tex = SKTexture(image: image)
         textures[key] = tex
-        // A long typing reveal bakes many states: keep the cache bounded.
-        if textures.count > 512 { textures.removeAll(keepingCapacity: true); textures[key] = tex }
+        let cost = Self.byteCost(image)
+        textureCost[key] = cost
+        textureBytes += cost
         return tex
+    }
+
+    private static func byteCost(_ image: UIImage) -> Int {
+        if let cg = image.cgImage { return cg.bytesPerRow * cg.height }
+        let scale = max(image.scale, 1)
+        return Int(image.size.width * scale) * Int(image.size.height * scale) * 4
+    }
+
+    private func dropCachedTextures() {
+        textures.removeAll(keepingCapacity: false)
+        pathTextures.removeAll(keepingCapacity: false)
+        textureCost.removeAll(keepingCapacity: false)
+        textureBytes = 0
+        texturesAtLastPrune = 0
+    }
+
+    /// Morphs and path keyframes mint a new drawing every tick. Drop textures
+    /// no node is showing, or a loop fills hundreds of megabytes of bitmaps
+    /// the scene will never ask for again. Never called mid-rebuild: `driven`
+    /// is empty then, and a prune would throw away textures the new nodes
+    /// are about to reuse. Live textures stay even when more than 128 are
+    /// on screen.
+    private func pruneUnusedTextures() {
+        var live = Set<ObjectIdentifier>()
+        for d in driven {
+            if let tex = d.node.texture { live.insert(ObjectIdentifier(tex)) }
+        }
+        if let tex = groundNode?.texture { live.insert(ObjectIdentifier(tex)) }
+        textures = textures.filter { live.contains(ObjectIdentifier($0.value)) }
+        pathTextures = pathTextures.filter { live.contains(ObjectIdentifier($0.value.texture)) }
+        textureCost = textureCost.filter { textures[$0.key] != nil }
+        textureBytes = textureCost.values.reduce(0, +)
+        texturesAtLastPrune = textures.count
+    }
+
+    /// Drop unused textures once the cache has grown by bytes or by count.
+    /// A count alone lets a long text reveal keep a full canvas per glyph.
+    private func pruneGrownTextures() {
+        guard textures.count > texturesAtLastPrune else { return }
+        if textureBytes > Self.textureBudget || textures.count > texturesAtLastPrune + 128 {
+            pruneUnusedTextures()
+        }
     }
 
     private func circleTexture(soft: Bool) -> SKTexture {
@@ -832,6 +932,10 @@ final class CompiledSpriteScene: SKScene {
             }
             node.zRotation = -deg * .pi / 180
         }
+        // Typing reveals and cycled glyphs mint a texture per visible state.
+        // Drop states no node is showing once the cache grows. `driven` is
+        // complete here, so live textures stay.
+        pruneGrownTextures()
     }
 }
 
