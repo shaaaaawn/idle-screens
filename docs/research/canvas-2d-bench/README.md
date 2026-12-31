@@ -51,7 +51,44 @@ node format-check.mjs
 
 ## Results so far
 
-**No run has used a real graphics card yet, so claims 1 to 5 are open.** Claim 6 still needs real Safari. Scout confirmed claim 7 on 31 December 2026, and reviewed the first version of this bench in [PR 538](https://github.com/shaaaaawn/idle-screens/pull/538#issuecomment-8266460919). This version (`"bench": 2` in the result) fixes what that review found: the clip case only measured a small window, several drawing checks were weak, and ratios hid the fixed cost.
+On a MacBook Pro (M1 Max, macOS 27.2.1, on power, in normal use), 31 December 2026, version 2 of this bench, two runs in each browser. Chrome 159 ran in a blank profile. The numbers are the extra ms per frame over the same picture without the feature.
+
+| Case | Safari 27.2 | Chrome 159 | Chrome 159, graphics card off |
+| --- | --- | --- | --- |
+| clip, small window | 0.04, -0.09 | 0.00, -0.08 | -0.41, -0.41 |
+| clip, large rectangle | 0.04, -0.06 | 0.03, -0.02 | -0.01, -0.03 |
+| clip, large angled shape | 0.17, 0.06 | 0.07, 0.04 | 3.24, 3.14 |
+| second canvas, no mask | 0.04, -0.05 | 0.09, 0.05 | 1.13, 1.15 |
+| soft mask | 0.67, 0.54 | 0.19, 0.19 | 11.52, 11.43 |
+| shadow, every frame | 5.24, 5.21 | 5.40, 5.57 | 31.00, 30.98 |
+| shadow, stored image | -0.21, -0.18 | -0.06, -0.11 | 5.43, 5.38 |
+| blend multiply | 0.63, 0.55 | 0.01, -0.02 | 4.94, 5.07 |
+| blend soft-light | 0.62, 0.55 | 0.19, 0.16 | 17.24, 17.41 |
+| blend overlay | 0.65, 0.68 | 0.11, 0.04 | 6.29, 6.23 |
+| blend color-dodge | 0.54, 0.70 | 0.15, 0.07 | 12.84, 12.84 |
+| slant | -0.11, -0.04 | 0.03, 0.00 | 0.02, 0.16 |
+| sweep gradient | 0.13, 0.21 | 0.35, 0.32 | 18.66, 18.58 |
+| gradient on lines | 0.27, 0.39 | 0.03, 0.03 | 1.84, 1.76 |
+| dashes | 0.00, 0.05 | 0.05, 0.11 | 0.15, 0.14 |
+| letter spacing, built in | 0.25, 0.04 | -0.05, -0.05 | 0.00, -0.02 |
+| letter spacing, letter by letter | 0.09, 0.04 | 0.64, 0.56 | 0.29, 0.39 |
+| outlined text | 0.85, 0.77 | 0.09, 0.03 | 0.20, 0.37 |
+
+Every drawing check said `yes` in all six runs. Safari times in whole milliseconds, so differences under 0.5 ms mean little there. In the first Safari run another app was in front.
+
+Where the claims stand, on this one fast Mac:
+
+1. **Supported.** An angled clip is also cheap with a graphics card, but not without one.
+2. **Supported, but the gap is small:** about 0.5 ms in Safari and 0.15 ms in Chrome. Without a graphics card it is large.
+3. **Supported.** The live shadow is the only expensive case, and the stored image adds nothing measurable.
+4. **Not supported in Safari,** where the two cost the same. In Chrome the gap is under 0.2 ms. It is large only without a graphics card.
+5. **Supported.**
+6. **Supported** for Safari 27.2 and Chrome 159.
+7. **Confirmed** by Scout with version 3.25.1.
+
+Still open: a slower graphics card, a television and Apple TV. Scout [reviewed the first version](https://github.com/shaaaaawn/idle-screens/pull/538#issuecomment-8266460919) on a machine with no graphics card. Version 2 (`"bench": 2`) fixes the main points: the clip case only measured a small window, several drawing checks were weak, and ratios hid the fixed cost. Nobody has independently repeated the Mac numbers yet.
+
+### Without a graphics card, in a cloud container
 
 Two runs of this version in headless Chromium 159, in a cloud container with no graphics card. They show that the bench works and repeats, nothing more.
 
