@@ -2,6 +2,8 @@ import Foundation
 import UIKit
 #if os(iOS)
 import MetricKit
+#else
+import Darwin
 #endif
 
 /// Captures crash/hang diagnostics so a device-only failure isn't invisible.
@@ -38,19 +40,30 @@ final class CrashReporter: NSObject {
         #if os(iOS)
         MXMetricManager.shared.add(self)
         #else
-        ingestPendingTVReports()
+        let ingestedCrash = ingestPendingTVReports()
         installTVHandlers()
-        if UserDefaults.standard.bool(forKey: runningKey) {
+        // A signal/exception report already names the death. An unclean-exit
+        // on top of that would count the same crash twice.
+        if !ingestedCrash, UserDefaults.standard.bool(forKey: runningKey) {
             record(type: "unclean-exit",
                    reason: "previous run ended without a clean shutdown (jetsam, crash, or force-quit)",
                    frames: [])
         }
-        UserDefaults.standard.set(true, forKey: runningKey)
+        markRunInProgress()
+        // tvOS rarely delivers willTerminate. Backgrounding is the normal
+        // exit: mark the run clean there, and running again on foreground,
+        // so a later jetsam while suspended is not logged as a crash.
+        for name in [UIApplication.willTerminateNotification,
+                     UIApplication.didEnterBackgroundNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.markCleanExit() }
+            }
+        }
         NotificationCenter.default.addObserver(
-            forName: UIApplication.willTerminateNotification,
+            forName: UIApplication.willEnterForegroundNotification,
             object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.markCleanExit() }
+            MainActor.assumeIsolated { self?.markRunInProgress() }
         }
         #endif
     }
@@ -109,22 +122,30 @@ final class CrashReporter: NSObject {
         UserDefaults.standard.set(false, forKey: runningKey)
     }
 
+    private func markRunInProgress() {
+        UserDefaults.standard.set(true, forKey: runningKey)
+    }
+
     /// Signal handlers cannot allocate or hop actors. They write a sidecar
     /// file; the next launch turns that into a normal report.
-    private func ingestPendingTVReports() {
+    @discardableResult
+    private func ingestPendingTVReports() -> Bool {
         let pending = Self.pendingTVURL
         guard let data = try? Data(contentsOf: pending),
               let text = String(data: data, encoding: .utf8), !text.isEmpty
-        else { return }
+        else { return false }
         try? FileManager.default.removeItem(at: pending)
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let type = lines.first ?? "crash"
         let reason = lines.dropFirst().first ?? "unknown"
         let frames = Array(lines.dropFirst(2).prefix(8))
         record(type: type, reason: reason, frames: frames)
+        return true
     }
 
     private func installTVHandlers() {
+        CrashReporter.preparePendingPath()
+        CrashReporter.prepareSignalHeaders()
         NSSetUncaughtExceptionHandler { exception in
             CrashReporter.writePendingTVReport(
                 type: "exception",
@@ -132,28 +153,81 @@ final class CrashReporter: NSObject {
                 frames: exception.callStackSymbols)
         }
         for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] {
-            signal(sig) { received in
-                CrashReporter.writePendingTVReport(
-                    type: "signal",
-                    reason: "signal \(received)",
-                    frames: Thread.callStackSymbols)
-                signal(received, SIG_DFL)
-                raise(received)
-            }
+            signal(sig, tvCrashSignalHandler)
         }
     }
 
-    nonisolated private static var pendingTVURL: URL {
+    nonisolated fileprivate static var pendingTVURL: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         return dir.appendingPathComponent("diagnostics.pending")
     }
 
-    nonisolated private static func writePendingTVReport(type: String, reason: String, frames: [String]) {
+    nonisolated fileprivate static func preparePendingPath() {
+        tvCrashPendingPath = pendingTVURL.path.utf8CString.map { $0 }
+        tvCrashStack = [UnsafeMutableRawPointer?](repeating: nil, count: 32)
+    }
+
+    nonisolated fileprivate static func prepareSignalHeaders() {
+        for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] {
+            tvCrashSignalHeaders[sig] = Array("signal\nsignal \(sig)\n".utf8CString)
+        }
+    }
+
+    /// Exception reports win: the runtime aborts after the handler returns,
+    /// and that SIGABRT must not overwrite the name, reason and stack.
+    nonisolated fileprivate static func writePendingTVReport(type: String, reason: String, frames: [String]) {
+        if tvCrashPendingWritten { return }
+        tvCrashPendingWritten = true
         let body = ([type, reason] + frames.prefix(8)).joined(separator: "\n")
         try? body.data(using: .utf8)?.write(to: pendingTVURL, options: .atomic)
     }
     #endif
 }
+
+#if !os(iOS)
+/// Path and "already wrote" flag prepared at launch so the handler can stay
+/// async-signal-safe: open, write, backtrace_symbols_fd, close, raise.
+nonisolated(unsafe) private var tvCrashPendingPath: [CChar] = []
+nonisolated(unsafe) private var tvCrashPendingWritten = false
+nonisolated(unsafe) private var tvCrashSignalHeaders: [Int32: [CChar]] = [:]
+nonisolated(unsafe) private var tvCrashStack: [UnsafeMutableRawPointer?] = []
+
+@_silgen_name("backtrace")
+private func tvBacktrace(_ buffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>, _ size: Int32) -> Int32
+
+@_silgen_name("backtrace_symbols_fd")
+private func tvBacktraceSymbolsFd(_ buffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>, _ size: Int32, _ fd: Int32)
+
+private func tvCrashSignalHandler(_ received: Int32) {
+    if !tvCrashPendingWritten {
+        tvCrashPendingWritten = true
+        tvCrashPendingPath.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            let fd = open(base, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            guard fd >= 0 else { return }
+            if let header = tvCrashSignalHeaders[received] {
+                header.withUnsafeBufferPointer { chars in
+                    if let ptr = chars.baseAddress {
+                        _ = write(fd, ptr, strlen(ptr))
+                    }
+                }
+            }
+            let n = tvCrashStack.withUnsafeMutableBufferPointer { frames -> Int32 in
+                guard let base = frames.baseAddress else { return 0 }
+                return tvBacktrace(base, 32)
+            }
+            tvCrashStack.withUnsafeMutableBufferPointer { frames in
+                if let base = frames.baseAddress {
+                    tvBacktraceSymbolsFd(base, n, fd)
+                }
+            }
+            close(fd)
+        }
+    }
+    signal(received, SIG_DFL)
+    raise(received)
+}
+#endif
 
 #if os(iOS)
 /// Plain, Sendable summary lifted out of MetricKit's non-Sendable payloads

@@ -307,6 +307,19 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertNotNil(cache.raster(for: "live"))
     }
 
+    /// A scene that bakes once and never stores again must still drop idle
+    /// rasters: the sweep timer has to run even when nothing is over the limit.
+    func testIdleRastersLeaveWithoutAnotherStore() async throws {
+        let cache = RasterCache(limit: 10_000, keepFor: 0.2)
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        for n in 0..<4 { cache.store(ras, for: "once\(n)", cost: 60) }
+        XCTAssertEqual(cache.bytes, 240)
+        for _ in 0..<40 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(cache.bytes, 0, "idle rasters leave without a later store")
+    }
+
     /// The hard ceiling is never crossed, even when every raster was drawn
     /// just now: a morph storm cannot jetsam the box.
     func testTheRasterCacheNeverCrossesItsHardLimit() throws {

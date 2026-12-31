@@ -118,6 +118,12 @@ final class CompiledSpriteScene: SKScene {
     }
     private var driven: [Driven] = []
     private var textures: [String: SKTexture] = [:]
+    private var pathTextures: [String: PathTexture] = [:]
+    private struct PathTexture {
+        let texture: SKTexture
+        let size: CGSize
+        let anchor: CGPoint
+    }
     nonisolated(unsafe) private var memoryWarning: NSObjectProtocol?
     fileprivate(set) var startTime: TimeInterval?
     fileprivate var clockOffset: TimeInterval = 0
@@ -148,6 +154,7 @@ final class CompiledSpriteScene: SKScene {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.textures.removeAll(keepingCapacity: false)
+                self?.pathTextures.removeAll(keepingCapacity: false)
                 PathRaster.purgeCache()
             }
         }
@@ -420,19 +427,32 @@ final class CompiledSpriteScene: SKScene {
                 // A path drawing: the shared raster (PathRaster) as a texture,
                 // anchored at the drawing's origin. SpriteKit is y-up, so the
                 // anchor's y flips. Grow/rotation then act on the node as usual.
+                // Look the texture up first: a recompile after the raster
+                // cache's idle expiry must not redraw every unchanged path.
+                let uniform = drawing.span == "box"
+                let rKey = uniform ? pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : r
+                let pathKey = "path|\(drawing.key)|\(entity.color)|\(String(format: "%.2f", rKey))|\(Int(size.width))x\(Int(size.height))"
+                if let hit = pathTextures[pathKey] {
+                    let node = SKSpriteNode(texture: hit.texture)
+                    node.size = hit.size
+                    node.anchorPoint = hit.anchor
+                    return node
+                }
                 guard let ras = PathRaster.raster(drawing, color: entity.color, r: r,
                                                   width: size.width, height: size.height,
                                                   scale: NativeSceneView.rasterScale) else { return nil }
-                let tex = texture(key: "path|\(drawing.key.hashValue)|\(entity.color)|\(ras.image.width)x\(ras.image.height)") {
+                let tex = texture(key: pathKey) {
                     UIImage(cgImage: ras.image)
                 }
-                let uniform = drawing.span == "box"
-                let k = uniform ? r / pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : 1
+                let k = uniform ? r / rKey : 1
+                let nodeSize = CGSize(width: CGFloat(ras.image.width) / ras.scale * k,
+                                      height: CGFloat(ras.image.height) / ras.scale * k)
+                let anchor = CGPoint(x: ras.anchor.x / CGFloat(ras.image.width),
+                                     y: 1 - ras.anchor.y / CGFloat(ras.image.height))
+                pathTextures[pathKey] = PathTexture(texture: tex, size: nodeSize, anchor: anchor)
                 let node = SKSpriteNode(texture: tex)
-                node.size = CGSize(width: CGFloat(ras.image.width) / ras.scale * k,
-                                   height: CGFloat(ras.image.height) / ras.scale * k)
-                node.anchorPoint = CGPoint(x: ras.anchor.x / CGFloat(ras.image.width),
-                                           y: 1 - ras.anchor.y / CGFloat(ras.image.height))
+                node.size = nodeSize
+                node.anchorPoint = anchor
                 return node
             }
             let node = SKSpriteNode(texture: polygonTexture(sides: sides, points: points, soft: soft))
@@ -518,16 +538,15 @@ final class CompiledSpriteScene: SKScene {
         if let cached = textures[key] { return cached }
         let tex = SKTexture(image: make())
         textures[key] = tex
-        // A long typing reveal bakes many states: keep the cache bounded.
-        if textures.count > 128 { pruneUnusedTextures() }
-        if textures.count > 128 { textures.removeAll(keepingCapacity: true) }
-        textures[key] = tex
         return tex
     }
 
     /// Morphs and path keyframes mint a new drawing every tick. Drop textures
     /// no node is showing, or a loop fills hundreds of megabytes of bitmaps
-    /// the scene will never ask for again.
+    /// the scene will never ask for again. Never called mid-rebuild: `driven`
+    /// is empty then, and a prune would throw away textures the new nodes
+    /// are about to reuse. Live textures stay even when more than 128 are
+    /// on screen.
     private func pruneUnusedTextures() {
         var live = Set<ObjectIdentifier>()
         for d in driven {
@@ -535,6 +554,7 @@ final class CompiledSpriteScene: SKScene {
         }
         if let tex = groundNode?.texture { live.insert(ObjectIdentifier(tex)) }
         textures = textures.filter { live.contains(ObjectIdentifier($0.value)) }
+        pathTextures = pathTextures.filter { live.contains(ObjectIdentifier($0.value.texture)) }
     }
 
     private func circleTexture(soft: Bool) -> SKTexture {

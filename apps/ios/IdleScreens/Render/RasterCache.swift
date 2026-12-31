@@ -105,9 +105,9 @@ final class RasterCache: @unchecked Sendable {
     /// again, so waiting for the next `store` would keep them for the whole
     /// scene. Looks again until idle rasters are gone.
     private func queueSweep() {
-        guard !sweepQueued else { return }
-        let needsIdleSweep = entries.contains { now() - $0.value.lastUsed > keepFor }
-        guard needsIdleSweep || total > limit else { return }
+        // Schedule while anything remains: a scene that bakes once and never
+        // stores again would otherwise keep idle rasters under the soft limit.
+        guard !sweepQueued, !entries.isEmpty else { return }
         sweepQueued = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + keepFor + 0.5) { [weak self] in
             guard let self else { return }
