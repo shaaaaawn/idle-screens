@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Full-screen host for the active channel. Picks the renderer from the
 /// effective capability tier; dims to black while the channel sleeps.
@@ -20,6 +21,8 @@ struct ScreenSaverView: View {
     /// The corner banner while the controls are hidden.
     @State private var banner: Banner?
     @State private var bannerTask: Task<Void, Never>?
+    /// The "not broadcasting" screen is up in place of an invisible scene.
+    @State private var notBroadcasting = false
     struct Banner: Equatable { let kicker: String; let title: String; let symbol: String }
     /// `-options` opens the Info tab (Report / Hide) on arrival and `-report`
     /// the report flow: QA and store shots — simctl cannot press the remote.
@@ -81,6 +84,8 @@ struct ScreenSaverView: View {
                 // from a broken app. Show a designed state instead.
                 NotBroadcastingView(channelId: app.selectedChannelId ?? "",
                                     label: channelLabel)
+                    .onAppear { notBroadcasting = true }
+                    .onDisappear { notBroadcasting = false }
             } else {
                 // A sequence's bed sits under every segment on its own clock:
                 // keyed by channel and timeline only, so a segment change
@@ -264,6 +269,9 @@ struct ScreenSaverView: View {
                            },
                            hide: { if let id = reportTarget { app.hideChannel(id) } })
         .onAppear {
+            // Gallery tiles and the focus backdrop have no business
+            // animating behind a fullscreen scene.
+            PreviewBudget.shared.enterFullscreen(keepAwake: false)
             if LaunchOptions.has("-options") {
                 openPanel(.info)
             } else {
@@ -274,6 +282,21 @@ struct ScreenSaverView: View {
         .onDisappear {
             hideTask?.cancel()
             bannerTask?.cancel()
+            PreviewBudget.shared.exitFullscreen()
+        }
+        // The TV stays awake while something plays, and only then: over a
+        // static screen its own screensaver should still come on.
+        // `exitFullscreen` releases the hold on the way out.
+        .onChange(of: app.isPlaying && !notBroadcasting, initial: true) { _, playing in
+            UIApplication.shared.isIdleTimerDisabled = playing
+        }
+        // A jetsam kill leaves no trace, so note how much memory is in use
+        // while a scene plays: the next launch's report carries the last value.
+        .task {
+            while !Task.isCancelled {
+                CrashReporter.shared.noteMemory()
+                try? await Task.sleep(for: .seconds(15))
+            }
         }
     }
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct IdleScreensTVApp: App {
@@ -96,9 +97,25 @@ struct IdleScreensTVApp: App {
                 // paint (cache-first, so content is ready almost immediately).
                 try? await Task.sleep(for: .milliseconds(600))
                 withAnimation(.easeOut(duration: 0.5)) { showingSplash = false }
+                // Debug: `-surf-every <seconds>` walks channels without a
+                // remote, so a memory soak can cover scene transitions.
+                // After the splash: this loop never returns.
+                if let every = LaunchOptions.value("-surf-every").flatMap(Double.init), every > 0 {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(every))
+                        guard !Task.isCancelled else { return }
+                        appState.surf(1)
+                    }
+                }
             }
             .onChange(of: scenePhase) {
                 appState.scenePhaseChanged(active: scenePhase == .active)
+            }
+            // The path raster cache drops itself on a warning; the field
+            // backgrounds' latest rasters do not.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                CrashReporter.shared.noteMemory()
+                FieldRaster.purge()
             }
             // Top Shelf deep links: idlescreens://channel/<id> from the home
             // screen goes straight into that channel fullscreen.

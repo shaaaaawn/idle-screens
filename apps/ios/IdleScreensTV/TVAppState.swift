@@ -772,6 +772,14 @@ final class TVAppState {
         }
     }
 
+    /// Whether the player has a scene up, as opposed to a gate, a sleeping or
+    /// missing channel, or the loading spinner. Play/Pause does not count: it
+    /// holds which scene is shown, and that scene keeps moving.
+    var isPlaying: Bool {
+        guard selectedChannelId != nil, privateGate == nil, !channelMissing, !sleeping else { return false }
+        return isClassicSpec || hasBed || !compiledScene.isEmpty
+    }
+
     /// Play/Pause. Replay and Shuffle stop or restart their scene timer. Live
     /// holds the scene on screen while the agents keep steering underneath;
     /// pressing again catches up with them.

@@ -110,9 +110,13 @@ final class PreviewBudget {
     /// interleaved transition (incoming `onAppear` before outgoing
     /// `onDisappear`) can't have the outgoing view re-enable the idle timer
     /// out from under the one still showing.
-    func enterFullscreen() {
+    ///
+    /// The TV player passes `keepAwake: false` and holds the idle timer itself,
+    /// only while something plays: its sleeping, private and not-found screens
+    /// are static, and the Apple TV's own screensaver should cover those.
+    func enterFullscreen(keepAwake: Bool = true) {
         fullscreenDepth += 1
-        if fullscreenDepth == 1 { UIApplication.shared.isIdleTimerDisabled = true }
+        if keepAwake, fullscreenDepth == 1 { UIApplication.shared.isIdleTimerDisabled = true }
     }
 
     func exitFullscreen() {

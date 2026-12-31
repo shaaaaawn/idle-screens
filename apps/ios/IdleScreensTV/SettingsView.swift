@@ -107,6 +107,7 @@ struct SettingsView: View {
                     LabeledContent("Device ID", value: app.deviceId)
                     LabeledContent("Last channel", value: app.lastChannelId)
                     LabeledContent("Version", value: appVersion)
+                    LabeledContent("Last crash", value: lastDiagnostic)
                 }
             }
             .navigationTitle("Settings")
@@ -117,6 +118,17 @@ struct SettingsView: View {
         let short = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(short) (\(build))"
+    }
+
+    /// The newest stored report. This is the only place a viewer (or a
+    /// support mail) can read it.
+    private var lastDiagnostic: String {
+        guard let report = CrashReporter.shared.storedReports().first else { return "None captured" }
+        let type = report["type"] as? String ?? "crash"
+        let channel = report["channel"] as? String ?? "unknown"
+        let rss = report["residentBytesAtExit"] as? Int ?? 0
+        let mb = rss > 0 ? " · \(rss / (1 << 20)) MB" : ""
+        return "\(type) · \(channel)\(mb)"
     }
 
     /// What Settings › Quality offers besides Automatic.

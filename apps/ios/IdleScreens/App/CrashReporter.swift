@@ -30,6 +30,8 @@ final class CrashReporter: NSObject {
     private let breadcrumbKey = "diagnostics.lastRenderedChannel"
     private let loadKey = "diagnostics.renderLoadAtExit"
     private let runningKey = "diagnostics.runInProgress"
+    private let memoryKey = "diagnostics.residentBytesAtExit"
+    private let cacheKey = "diagnostics.rasterCacheBytesAtExit"
     /// Last breadcrumb written. Morphs re-report the same channel every
     /// frame; comparing here avoids a UserDefaults read on that path.
     private var notedChannel: String?
@@ -63,6 +65,9 @@ final class CrashReporter: NSObject {
                    frames: [])
         }
         markRunInProgress()
+        // The last run's reading is in its report now. Take this run's own,
+        // or a crash before any scene plays would carry the old one.
+        noteMemory()
         // tvOS rarely delivers willTerminate. Backgrounding is the normal
         // exit: mark the run clean there, and running again on foreground,
         // so a later jetsam while suspended is not logged as a crash.
@@ -103,6 +108,25 @@ final class CrashReporter: NSObject {
         }
     }
 
+    /// Last-seen footprint, so a jetsam kill still names how heavy the
+    /// process was. Called every few seconds, never per frame.
+    func noteMemory() {
+        UserDefaults.standard.set(Self.residentBytes(), forKey: memoryKey)
+        UserDefaults.standard.set(PathRaster.cacheBytes, forKey: cacheKey)
+    }
+
+    /// Mach resident size of this process, or 0 if the kernel won't say.
+    static func residentBytes() -> Int {
+        var info = mach_task_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) { ptr in
+            ptr.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Int(info.resident_size) : 0
+    }
+
     func storedReports() -> [[String: Any]] {
         guard let data = try? Data(contentsOf: fileURL),
               let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]]
@@ -119,7 +143,9 @@ final class CrashReporter: NSObject {
         for report in reports {
             print("—", report["type"] ?? "?", "|", report["reason"] ?? "",
                   "| channel:", report["channel"] ?? "unknown",
-                  "| entities:", report["entitiesAtExit"] ?? 0)
+                  "| entities:", report["entitiesAtExit"] ?? 0,
+                  "| rss:", report["residentBytesAtExit"] ?? 0,
+                  "| rasters:", report["rasterCacheBytesAtExit"] ?? 0)
             (report["frames"] as? [String])?.prefix(6).forEach { print("   ", $0) }
         }
     }
@@ -132,6 +158,8 @@ final class CrashReporter: NSObject {
             "at": ISO8601DateFormatter().string(from: Date()),
             "channel": UserDefaults.standard.string(forKey: breadcrumbKey) ?? "unknown",
             "entitiesAtExit": UserDefaults.standard.integer(forKey: loadKey),
+            "residentBytesAtExit": UserDefaults.standard.integer(forKey: memoryKey),
+            "rasterCacheBytesAtExit": UserDefaults.standard.integer(forKey: cacheKey),
             "frames": frames,
         ]
         var all = storedReports()
