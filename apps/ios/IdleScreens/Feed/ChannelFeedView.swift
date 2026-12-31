@@ -78,6 +78,14 @@ struct ChannelFeedView: View {
     /// page, or the seam between two. What it reports then is not a swipe.
     @State private var anchoredSize: CGSize?
     @State private var turn: Task<Void, Never>?
+    /// The page to put back when this feed returns: the last one that filled
+    /// the screen, or the selection if a swipe never landed.
+    @State private var restoreId: String?
+    @State private var restoreTask: Task<Void, Never>?
+    /// Bumped when the pager must snap without animation (tab return,
+    /// foreground, a seam after scrolling stopped).
+    @State private var snapTick = 0
+    @State private var lastSnapAt = Date.distantPast
     #if DEBUG
     /// Held across a `-scroll-feed` hop. Programmatic paging can end
     /// `onScrollPhaseChange` before the display link ticks twice.
@@ -239,13 +247,15 @@ struct ChannelFeedView: View {
                 resync(reader)
             }
             .onAppear {
-                // Reopening is a fresh look: take the current order.
-                order = channels.map(\.id)
-                if selection == nil || !channels.contains(where: { $0.id == selection }) {
-                    selection = pages.first?.id
-                }
-                resync(reader)
+                // Hold the order while watching. Re-sorting on every tab
+                // return left the pager between two channels.
+                if order.isEmpty { order = channels.map(\.id) }
+                let target = FeedSelection.restore(saved: restoreId, selected: selection,
+                                                   among: pages.map(\.id))
+                selection = target
+                restore(reader)
             }
+            .onChange(of: snapTick) { _, _ in restore(reader) }
             }
         }
         // Behind the pages, so it is only ever seen while the first page is
@@ -267,6 +277,7 @@ struct ChannelFeedView: View {
                 parkTask?.cancel()
                 parkTask = nil
                 parked = false
+                snapTick += 1
             case .background:
                 // Warm neighbours go now; the page on screen stays, so a quick
                 // return is the scene still playing (WebKit suspends it while
@@ -318,6 +329,9 @@ struct ChannelFeedView: View {
             OrientationPolicy.feedDisappeared()
             autoHide?.cancel()
             settleCheck?.cancel()
+            restoreTask?.cancel()
+            restoreId = FeedSelection.restore(saved: settledPage, selected: selection,
+                                              among: pages.map(\.id))
             // `anchoredSize` stays, and a turn under way finishes: on the way
             // back the size may be the same, and nothing would set it again.
         }
@@ -417,6 +431,22 @@ struct ChannelFeedView: View {
         }
     }
 
+    /// Returning to the tab, rotating, or coming back from the background:
+    /// land on a whole page. One `scrollTo` is dropped if the lazy row is
+    /// not laid out yet, so this retries the way a turn does.
+    private func restore(_ reader: ScrollViewProxy) {
+        restoreTask?.cancel()
+        restoreTask = Task { @MainActor in
+            for pause in [0, 16, 120, 300] {
+                if pause > 0 { try? await Task.sleep(for: .milliseconds(pause)) }
+                guard !Task.isCancelled else { return }
+                guard let id = selection else { return }
+                reader.scrollTo(id, anchor: .top)
+            }
+            checkSettled()
+        }
+    }
+
     /// The safety net under every path above. Once the scroll has held still
     /// on a page for `settleGrace`, that page is the one you are watching: if
     /// the selection names another, the selection is wrong, and the page on
@@ -434,11 +464,22 @@ struct ChannelFeedView: View {
             // Settled somewhere layout never confirmed: run what is selected
             // rather than nothing.
             if settledPage == nil, let selection { activePage = selection }
-            guard let onScreen = FeedSelection.correction(selected: selection, settled: settledPage,
-                                                          among: pages.map(\.id))
-            else { return }
-            SwipeTiming.mark("on screen \(onScreen) but selected \(selection ?? "-"): selecting it")
-            selection = onScreen
+            if let onScreen = FeedSelection.correction(selected: selection, settled: settledPage,
+                                                       among: pages.map(\.id)) {
+                SwipeTiming.mark("on screen \(onScreen) but selected \(selection ?? "-"): selecting it")
+                selection = onScreen
+                return
+            }
+            // Idle, and no page fills the screen: snap to the one we meant
+            // to be watching, never leave the pager on a seam.
+            if settledPage == nil,
+               Date().timeIntervalSince(lastSnapAt) > 0.6,
+               let snap = FeedSelection.restore(saved: restoreId, selected: selection,
+                                                among: pages.map(\.id)) {
+                lastSnapAt = Date()
+                selection = snap
+                snapTick += 1
+            }
         }
     }
 }
@@ -482,6 +523,14 @@ enum FeedSelection {
     static func correction(selected: String?, settled: String?, among pages: [String]) -> String? {
         guard let settled, settled != selected, pages.contains(settled) else { return nil }
         return settled
+    }
+
+    /// The page to land on: the one last watched if it is still in the feed,
+    /// else the selection if that is still there, else the first page.
+    static func restore(saved: String?, selected: String?, among pages: [String]) -> String? {
+        if let saved, pages.contains(saved) { return saved }
+        if let selected, pages.contains(selected) { return selected }
+        return pages.first
     }
 }
 

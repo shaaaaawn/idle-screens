@@ -1,10 +1,11 @@
 import SwiftUI
+import UIKit
 
 /// The Channels tab, built for finding something: search, a chip row of
 /// categories and filters, and a tag list; a rail of tall posters; then each
 /// category two-by-two, in the web home page's running order (`HomeSections`);
-/// then the way into all of them. Every poster is a live native render of the
-/// channel's scene — the content showcases itself.
+/// then the way into all of them. Every poster is a still of the channel;
+/// at most one card animates, and only after scrolling has stopped.
 struct GalleryView: View {
     @Environment(\.deviceScale) private var scale
     @Environment(AppState.self) private var app
@@ -56,6 +57,9 @@ struct GalleryView: View {
                 }
             }
             .reportsScrolling()
+            .onChange(of: ScrollActivity.shared.isScrolling) { _, moving in
+                if moving { GalleryAutoplay.shared.scrolling() }
+            }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Channels, tags, artists, models")
             .autocorrectionDisabled()
@@ -379,6 +383,7 @@ private struct OnNowRail: View {
 /// in at the edge and the row reads as something to swipe.
 private struct YourChannelsRail: View {
     @Environment(\.deviceScale) private var scale
+    @Environment(AppState.self) private var app
     let channels: [PublicChannel]
     let cardWidth: CGFloat
 
@@ -406,6 +411,7 @@ private struct YourChannelsRail: View {
                 LazyHStack(alignment: .top, spacing: GalleryGrid.spacing) {
                     ForEach(channels) { channel in
                         ChannelCard(channel: channel, width: width, peers: channels)
+                            .onAppear { PictureStore.shared.prefetch(after: channel, in: channels, count: 4, from: app.gallery) }
                     }
                 }
                 .padding(.horizontal, DeviceScale.margin(scale))
@@ -801,48 +807,52 @@ private struct GridWidthKey: PreferenceKey {
 
 // MARK: - Preview tile (shared)
 
-/// A channel on the wall: its picture first, and, once the wall has come to
-/// rest on it, its scene moving over that picture.
-///
-/// The scene is a document of up to 800 KB, compiled and then drawn 30 times a
-/// second on the thread that scrolls. Every tile used to fetch its own on the
-/// way past; now only the few that will animate do.
+/// A channel on the wall: its still first. Once the wall has come to rest,
+/// the single card nearest the middle of the screen may animate over that
+/// still. Every other card stays a bitmap, so scrolling stays smooth.
 struct ChannelPreviewTile: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
-    /// Held once the tile is on screen, with nothing moving, for long enough
-    /// to be looked at. Claimed before its scene is fetched, so there are never
-    /// more scenes on their way than there are tiles to animate them.
     @State private var slot: Int?
 
     var body: some View {
-        // Artwork, so dark in either appearance: the placeholder sits under
-        // white titles, and a light one would swallow them.
         ZStack {
             ChannelPicture(channel: channel, shape: PictureStore.shape(of: channel), placeholder: .appSurface) {
                 SceneStandIn(channel: channel)
             }
-            if let slot, let spec = channel.spec {
+            if let slot, let spec = app.current(channel).spec ?? channel.spec {
                 ScenePreviewView(spec: spec, fallbackSeed: channel.id, overPicture: true, lentSlot: slot)
             }
         }
         .environment(\.colorScheme, .dark)
-        .task {
-            try? await Task.sleep(for: .milliseconds(350))
-            await ScrollActivity.shared.settled(within: .seconds(60))
-            // A classic saver has no scene to animate here: its picture is all.
-            guard ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel) == nil,
-                  !Self.hasNoScene(channel), let free = await PreviewBudget.shared.slotWhenFree() else { return }
-            // What it turned out to be may have landed during the wait.
-            guard !Self.hasNoScene(app.current(channel)) else { return PreviewBudget.shared.releaseSlot(free) }
-            slot = free
-            app.wantDetail(channel)
-            // A read that failed leaves the slot to a tile that can use it.
-            try? await Task.sleep(for: .seconds(20))
-            if !Task.isCancelled, app.current(channel).spec == nil { giveBack() }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            let frame = proxy.frame(in: .global)
+            let mid = UIScreen.main.bounds.midY
+            return abs(frame.midY - mid)
+        } action: { distance in
+            let visible = distance < UIScreen.main.bounds.height
+            GalleryAutoplay.shared.report(id: channel.id, distance: distance, visible: visible)
         }
-        .onChange(of: Self.hasNoScene(channel)) { _, none in if none { giveBack() } }
-        .onDisappear { giveBack() }
+        .onChange(of: GalleryAutoplay.shared.focusedId) { _, focused in
+            Task { await claimIfFocused(focused) }
+        }
+        .onAppear { Task { await claimIfFocused(GalleryAutoplay.shared.focusedId) } }
+        .onDisappear {
+            GalleryAutoplay.shared.leave(channel.id)
+            giveBack()
+        }
+    }
+
+    private func claimIfFocused(_ focused: String?) async {
+        guard focused == channel.id, GalleryAutoplay.allowsMotion() else { giveBack(); return }
+        guard ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel) == nil,
+              !Self.hasNoScene(channel) else { return }
+        if slot != nil { return }
+        guard let free = PreviewBudget.shared.claimSlot() else { return }
+        slot = free
+        app.wantDetail(channel)
+        try? await Task.sleep(for: .seconds(20))
+        if !Task.isCancelled, app.current(channel).spec == nil { giveBack() }
     }
 
     /// Nothing to animate, and nothing coming: a private row is read whole
@@ -859,24 +869,32 @@ struct ChannelPreviewTile: View {
     }
 }
 
-/// For a channel the server has no picture of: its scene as a still, drawn
-/// here; a classic saver from its native port; otherwise the channel's
-/// generative art. Never a bare placeholder.
+/// For a channel the server has no picture of: one still drawn here, saved
+/// to disk, and shown as a bitmap from then on. Never a live canvas, and
+/// never a bare near-black card.
 private struct SceneStandIn: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
+    @State private var image: UIImage?
 
     var body: some View {
-        Group {
-            if let spec = channel.spec {
-                ScenePreviewView(spec: spec, fallbackSeed: channel.id, live: false)
-            } else if let kind = ClassicSaverKind.supported(id: channel.classicSaverId) {
-                ClassicPosterImage(kind: kind, seed: ClassicSaverKind.seed(forChannel: channel.id),
-                                   params: channel.classicParams)
-            } else if channel.detailLoaded {
-                ProceduralChannelArt(channelId: channel.id)
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
             } else {
-                Color.appSurface
+                ChannelPlaceholder(channel: channel)
+            }
+        }
+        .task(id: "\(channel.id)-\(channel.lastEventAt ?? 0)-\(channel.detailLoaded)") {
+            let live = app.current(channel)
+            if live.spec == nil && !live.detailLoaded { app.wantDetail(live) }
+            let ready = app.current(channel)
+            guard ready.detailLoaded || ready.spec != nil || ready.classicSaverId != nil else { return }
+            guard let drawn = await SceneStill.capture(channel: ready) else { return }
+            image = drawn
+            if let data = drawn.jpegData(compressionQuality: 0.72) {
+                await PictureStore.shared.keepLocal(drawn, data: data, channel: ready,
+                                                    shape: PictureStore.shape(of: ready))
             }
         }
         .onAppear { app.wantDetail(channel) }

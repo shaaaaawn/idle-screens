@@ -255,6 +255,16 @@ final class FeedSelectionTests: XCTestCase {
         // Not laid out yet.
         XCTAssertFalse(FeedSelection.fills(.zero))
     }
+
+    func testRestoreKeepsTheWatchedChannelWhenItStillExists() {
+        XCTAssertEqual(FeedSelection.restore(saved: "b", selected: "a", among: ["a", "b", "c"]), "b")
+    }
+
+    func testRestoreFallsBackWhenTheWatchedChannelLeft() {
+        XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "c", among: ["a", "c"]), "c")
+        XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "gone", among: ["a", "c"]), "a")
+        XCTAssertNil(FeedSelection.restore(saved: nil, selected: nil, among: []))
+    }
 }
 
 /// The "On now" rail under "Your channels": it must never show a card the row
@@ -353,10 +363,12 @@ final class PictureStoreTests: XCTestCase {
         PublicChannel(channelId: "a", label: nil, tags: nil, viewers: nil, saverLabel: saver, access: access)
     }
 
-    func testNothingIsHeldOfAPrivateChannel() {
-        XCTAssertFalse(PictureStore.holds(row(access: "private")))
+    func testStillsAreHeldForPublicAndPrivateChannels() {
+        XCTAssertTrue(PictureStore.holds(row(access: "private")))
         XCTAssertTrue(PictureStore.holds(row(access: "public")))
-        XCTAssertFalse(PictureStore.holds(row()), "not known to be public")
+        XCTAssertTrue(PictureStore.holds(row()), "a stand-in still shows a cached picture")
+        XCTAssertTrue(PictureStore.isPrivate(row(access: "private")))
+        XCTAssertFalse(PictureStore.isPrivate(row(access: "public")))
     }
 
     /// The slim listing has no scene, only the saver's name.

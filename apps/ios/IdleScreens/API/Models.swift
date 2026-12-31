@@ -47,6 +47,12 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
     /// What is holding the channel now and what comes next, for the poster's
     /// last line. Absent on a channel with nothing booked.
     let timeCard: TimeCard?
+    /// Server still, when the listing or `/state` names one (`thumbUrl`,
+    /// `thumbnailUrl`, `thumb`, `ogUrl`, …). Nil: the app asks `/og.jpg` and
+    /// `/thumb` as before, then draws a still on device.
+    let thumbUrl: String?
+    /// Dominant colours for a placeholder (`thumbColors` / `colors`), hex.
+    let thumbColors: [String]?
     /// Inline scene spec (`scene.spec`) — powers live native previews.
     let spec: SpecSubset?
     /// Saver id when the channel publishes a classic saver (`{"id":"warp"}`)
@@ -80,7 +86,8 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       classicSaverId: classicSaverId, classicParams: classicParams,
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
-                      featuredRank: featuredRank, timeCard: timeCard, detailLoaded: detailLoaded)
+                      featuredRank: featuredRank, timeCard: timeCard,
+                      thumbUrl: thumbUrl, thumbColors: thumbColors, detailLoaded: detailLoaded)
     }
 
     /// A row from the public listing, which never carries a private channel
@@ -96,7 +103,8 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                              classicSaverId: classicSaverId, classicParams: classicParams,
                              createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                              lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: "public",
-                             featuredRank: featuredRank, timeCard: timeCard, detailLoaded: detailLoaded)
+                             featuredRank: featuredRank, timeCard: timeCard,
+                             thumbUrl: thumbUrl, thumbColors: thumbColors, detailLoaded: detailLoaded)
     }
 
     /// This row with its scene half from `detail` (a channel's `/state`).
@@ -109,13 +117,17 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       classicSaverId: detail.classicSaverId, classicParams: detail.classicParams,
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
-                      featuredRank: featuredRank, timeCard: timeCard, detailLoaded: true)
+                      featuredRank: featuredRank, timeCard: timeCard,
+                      thumbUrl: thumbUrl, thumbColors: thumbColors,
+                      detailLoaded: true)
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, channelId, label, tags, viewers, sleeping, scene, resolvedSpec
         case categoryId, categorySort, featuredRank, createdAt, lastEvent, saver
         case protected, remixOf, access, timeCard
+        case thumbUrl, thumbnailUrl, thumbnail, thumb, ogUrl, og, picture
+        case thumbColors, colors
     }
 
     /// The attribution on a channel's most recent change.
@@ -160,7 +172,8 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
          saverLabel: String? = nil,
          lastSteer: Steer? = nil, isProtected: Bool? = nil,
          remixOf: String? = nil, access: String? = nil,
-         featuredRank: Int? = nil, timeCard: TimeCard? = nil, detailLoaded: Bool? = nil) {
+         featuredRank: Int? = nil, timeCard: TimeCard? = nil,
+         thumbUrl: String? = nil, thumbColors: [String]? = nil, detailLoaded: Bool? = nil) {
         self.channelId = channelId
         self.label = label
         self.tags = tags
@@ -172,6 +185,8 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         self.categorySort = categorySort
         self.featuredRank = featuredRank
         self.timeCard = timeCard
+        self.thumbUrl = thumbUrl
+        self.thumbColors = thumbColors
         self.classicSaverId = classicSaverId
         self.classicParams = classicParams
         self.createdAt = createdAt
@@ -210,6 +225,8 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         remixOf = try? c.decodeIfPresent(String.self, forKey: .remixOf)
         access = try? c.decodeIfPresent(String.self, forKey: .access)
         timeCard = (try? c.decodeIfPresent(TimeCard.self, forKey: .timeCard)) ?? nil
+        thumbUrl = Self.firstString(c, keys: [.thumbUrl, .thumbnailUrl, .thumbnail, .thumb, .ogUrl, .og, .picture])
+        thumbColors = Self.firstColors(c, keys: [.thumbColors, .colors])
         // Prefer the RESOLVED spec (base + all steering deltas applied) —
         // it's what the fullscreen viewer shows. The base `scene.spec` can be
         // a placeholder that renders nothing like the live channel, which
@@ -247,6 +264,28 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         // A slim row has neither key; `/state` and the full row always carry
         // both (null on a channel with nothing published, which is known).
         detailLoaded = c.contains(.scene) || c.contains(.resolvedSpec)
+    }
+
+    /// First non-empty string among `keys`. A thumbnail field the server
+    /// has not shipped yet is simply absent.
+    private static func firstString(_ c: KeyedDecodingContainer<CodingKeys>,
+                                    keys: [CodingKeys]) -> String? {
+        for key in keys {
+            if let value = try? c.decodeIfPresent(String.self, forKey: key), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
+    }
+
+    private static func firstColors(_ c: KeyedDecodingContainer<CodingKeys>,
+                                    keys: [CodingKeys]) -> [String]? {
+        for key in keys {
+            if let value = try? c.decodeIfPresent([String].self, forKey: key), !value.isEmpty {
+                return value
+            }
+        }
+        return nil
     }
 }
 

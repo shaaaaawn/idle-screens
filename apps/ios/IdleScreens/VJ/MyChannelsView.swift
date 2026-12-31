@@ -152,8 +152,11 @@ struct MyChannelsView: View {
         let channel = app.channels.first { $0.id == credential.channelId }
         return VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                if let spec = channel?.spec {
-                    ScenePreviewView(spec: spec, fallbackSeed: credential.channelId)
+                if let channel {
+                    ChannelPicture(channel: channel, shape: PictureStore.shape(of: channel),
+                                   placeholder: .appSurface) {
+                        ChannelPlaceholder(channel: channel)
+                    }
                 } else {
                     LinearGradient(colors: [Color.appSurfaceRaised, Color.appBackground],
                                    startPoint: .top, endPoint: .bottom)

@@ -73,7 +73,7 @@ struct ThumbImage<Fallback: View>: View {
     /// An answer that says "not now", not "no picture": the request is worth
     /// asking again.
     nonisolated static func isTransient(status: Int) -> Bool {
-        status == 408 || status == 429 || status >= 500
+        status == 202 || status == 408 || status == 429 || status >= 500
     }
 
     /// A raster picture of the channel that was asked for.

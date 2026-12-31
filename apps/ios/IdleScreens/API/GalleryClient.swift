@@ -226,14 +226,18 @@ actor GalleryClient {
     /// off the wire wherever it is not needed. The key rides a header, never
     /// the URL.
     func channelRead(_ url: URL, channelId: String) async throws -> (Data, HTTPURLResponse) {
-        let (data, http) = try await transport.data(for: URLRequest(url: url))
+        try await channelRead(url, channelId: channelId, request: URLRequest(url: url))
+    }
+
+    func channelRead(_ url: URL, channelId: String, request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let (data, http) = try await transport.data(for: request)
         guard http.statusCode == 403, Self.isPrivateRefusal(data),
               let key = key(channelId), ChannelTokenFormat.isWellFormedToken(key) else {
             return (data, http)
         }
-        var request = URLRequest(url: url)
-        request.setValue(key, forHTTPHeaderField: "X-Idle-Token")
-        return try await transport.data(for: request)
+        var keyed = request
+        keyed.setValue(key, forHTTPHeaderField: "X-Idle-Token")
+        return try await transport.data(for: keyed)
     }
 
     /// The read gate's own refusal: `403 {code: "private"}`.
@@ -351,6 +355,38 @@ actor GalleryClient {
             .appendingPathComponent(channelId)
             .appendingPathComponent("og.jpg")
         return [card, thumbURL(for: channelId)]
+    }
+
+    /// The URLs a card should try: any thumbnail the listing or `/state`
+    /// named, then the usual endpoints. Relative paths resolve against this
+    /// client's host.
+    nonisolated func stillURLs(for channel: PublicChannel, portrait: Bool) -> [URL] {
+        var urls: [URL] = []
+        if let named = channel.thumbUrl, let url = resolveThumb(named) { urls.append(url) }
+        if portrait {
+            urls.append(thumbURL(for: channel.id, portrait: true))
+        } else {
+            urls.append(contentsOf: stillURLs(for: channel.id))
+        }
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.absoluteString).inserted }
+    }
+
+    nonisolated func resolveThumb(_ named: String) -> URL? {
+        if let url = URL(string: named), url.scheme != nil { return url }
+        if named.hasPrefix("/") { return URL(string: named, relativeTo: baseURL)?.absoluteURL }
+        return baseURL.appendingPathComponent(named)
+    }
+
+    /// Fetch one still. Anonymous first, then with this device's key if the
+    /// channel is private — the same gate as `/state`. A 202 means the
+    /// server has not drawn it yet.
+    func fetchStill(_ url: URL, channelId: String) async -> (Data, HTTPURLResponse)? {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        guard let (data, http) = try? await channelRead(url, channelId: channelId, request: request) else {
+            return nil
+        }
+        return (data, http)
     }
 
     /// `GET /channel/:channelId` — the hosted viewer web page.
