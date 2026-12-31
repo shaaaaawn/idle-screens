@@ -27,8 +27,10 @@ for arg in "$@"; do
 done
 
 load_mac_env
-export DEVELOPER_ID="$(require_developer_id)"
-export NOTARY_PROFILE="$(resolve_notary_profile)"
+DEVELOPER_ID="$(require_developer_id)"
+export DEVELOPER_ID
+NOTARY_PROFILE="$(resolve_notary_profile)"
+export NOTARY_PROFILE
 
 APP="dist/IdleScreens.app"
 DMG="dist/IdleScreens.dmg"

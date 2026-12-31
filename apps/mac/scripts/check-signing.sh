@@ -35,22 +35,39 @@ else
   OK=0
 fi
 
-PROFILE="$(resolve_notary_profile)"
-if notary_profile_exists "$PROFILE"; then
-  echo "  ok  Notary profile: $PROFILE"
-else
-  echo "  FAIL Notary profile '$PROFILE' (run ./scripts/setup-notary.sh)" >&2
+if asc_key_partial; then
+  echo "  FAIL Set both ASC_KEY_ID and ASC_ISSUER in .env (or neither)" >&2
   OK=0
 fi
 
-for var in APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
-  if [[ -n "${!var:-}" ]]; then
-    echo "  ok  $var set"
+if ! asc_key_partial; then
+  PROFILE="$(resolve_notary_profile)"
+  if notary_profile_exists "$PROFILE"; then
+    echo "  ok  Notary profile: $PROFILE"
   else
-    echo "  FAIL $var not set in .env" >&2
+    echo "  FAIL Notary profile '$PROFILE' (run ./scripts/setup-notary.sh)" >&2
     OK=0
   fi
-done
+fi
+
+if asc_key_configured; then
+  ASC_KEY_FILE="$(resolve_asc_key_path)"
+  if [[ -f "$ASC_KEY_FILE" ]]; then
+    echo "  ok  App Store Connect API key $ASC_KEY_ID (notary auth)"
+  else
+    echo "  FAIL ASC_KEY_ID=$ASC_KEY_ID but no key file at $ASC_KEY_FILE" >&2
+    OK=0
+  fi
+elif ! asc_key_partial; then
+  for var in APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+    if [[ -n "${!var:-}" ]]; then
+      echo "  ok  $var set"
+    else
+      echo "  FAIL $var not set in .env" >&2
+      OK=0
+    fi
+  done
+fi
 
 if [[ -n "${P12_PASSWORD:-}" || -n "${MACOS_CERTIFICATE_PWD:-}" ]]; then
   echo "  ok  P12 export password set"

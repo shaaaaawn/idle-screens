@@ -55,8 +55,39 @@ resolve_developer_id() {
     | awk -F'"' '/Developer ID Application/ { print $2; exit }'
 }
 
+asc_key_configured() {
+  [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]
+}
+
+# Only one of ASC_KEY_ID / ASC_ISSUER set: a typo, not a choice of auth method.
+asc_key_partial() {
+  [[ -n "${ASC_KEY_ID:-}" || -n "${ASC_ISSUER:-}" ]] && ! asc_key_configured
+}
+
 resolve_notary_profile() {
-  printf '%s\n' "${NOTARY_PROFILE:-$DEFAULT_NOTARY_PROFILE}"
+  # A lone ASC_KEY_ID / ASC_ISSUER is a typo, not a choice of auth method:
+  # silently treating it as "no API key" would notarize with a stale password.
+  if asc_key_partial; then
+    echo "Set both ASC_KEY_ID and ASC_ISSUER in $ENV_FILE (or neither, for the app-specific password)." >&2
+    return 1
+  fi
+  # API-key auth gets its own profile name: notarytool keeps every credential
+  # stored for a profile under one keychain account, and a leftover app-specific
+  # password item keeps winning the lookup (401) even after the API key is
+  # stored (2026-12-31). The key id is part of the name so rotating ASC_KEY_ID
+  # stores fresh credentials instead of reusing the old key's profile.
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    if asc_key_configured && [[ "$NOTARY_PROFILE" == "$DEFAULT_NOTARY_PROFILE" ]]; then
+      echo "Warning: NOTARY_PROFILE=$NOTARY_PROFILE with API-key auth reuses the" >&2
+      echo "  profile that may hold a stale app-specific password (401)." >&2
+      echo "  Unset it, or set it to a different name." >&2
+    fi
+    printf '%s\n' "$NOTARY_PROFILE"
+  elif asc_key_configured; then
+    printf '%s\n' "${DEFAULT_NOTARY_PROFILE}-asc-${ASC_KEY_ID}"
+  else
+    printf '%s\n' "$DEFAULT_NOTARY_PROFILE"
+  fi
 }
 
 notary_profile_exists() {
@@ -64,11 +95,43 @@ notary_profile_exists() {
   xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1
 }
 
+resolve_asc_key_path() {
+  local path="${ASC_KEY_PATH:-}"
+  if [[ -z "$path" && -n "${ASC_KEY_ID:-}" ]]; then
+    path="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+  fi
+  printf '%s\n' "$path"
+}
+
 ensure_notary_profile() {
-  local profile
+  local profile asc_key
+  if asc_key_partial; then
+    echo "Set both ASC_KEY_ID and ASC_ISSUER in $ENV_FILE (or neither, for the app-specific password)." >&2
+    return 1
+  fi
   profile="$(resolve_notary_profile)"
   if notary_profile_exists "$profile"; then
     echo "==> Notary profile '$profile' already in Keychain"
+    return 0
+  fi
+
+  # An App Store Connect API key beats an app-specific password: Apple revokes
+  # every app-specific password when the Apple ID password changes, and
+  # notarytool only finds out at release time (2026-12-31: 401). A configured
+  # key whose .p8 is missing is an error, not a reason to fall back: storing a
+  # password under the API profile would make the early return above keep
+  # using it after the key is restored.
+  if asc_key_configured; then
+    asc_key="$(resolve_asc_key_path)"
+    if [[ ! -f "$asc_key" ]]; then
+      echo "ASC_KEY_ID=$ASC_KEY_ID but no API key at $asc_key (set ASC_KEY_PATH)" >&2
+      return 1
+    fi
+    echo "==> Storing notary credentials as '$profile' (API key $ASC_KEY_ID)"
+    xcrun notarytool store-credentials "$profile" \
+      --key "$asc_key" \
+      --key-id "$ASC_KEY_ID" \
+      --issuer "$ASC_ISSUER"
     return 0
   fi
 
