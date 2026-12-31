@@ -428,7 +428,7 @@ enum FeedSelection {
     /// unless it is no longer in the feed.
     static func active(_ current: String?, selected: String?, settled: String?,
                        among pages: [String]) -> String? {
-        if let settled, settled == selected { return settled }
+        if let settled, settled == selected, pages.contains(settled) { return settled }
         if let current, pages.contains(current) { return current }
         return selected
     }
