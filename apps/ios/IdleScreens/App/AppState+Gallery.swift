@@ -37,8 +37,9 @@ extension AppState {
             channels = fresh + added
             details.refresh(channels)
             #if os(iOS)
-            PictureStore.shared.prune(keeping: Set(channels.map(\.id)).union(keyring)
-                .subtracting(channels.filter { !PictureStore.holds($0) }.map(\.id)))
+            // Only what is known to be public now.
+            PictureStore.shared.prune(keeping: Set(channels.filter { PictureStore.holds($0) }.map(\.id))
+                .union(keyringPublicIds))
             #endif
             if let fresh = await shelves { categories = fresh }
             galleryError = nil

@@ -43,6 +43,7 @@ final class PreviewBudgetTests: XCTestCase {
         XCTAssertEqual(got, held[2])
 
         let gone = Task { await budget.slotWhenFree(every: .milliseconds(5)) }
+        try? await Task.sleep(for: .milliseconds(30))
         gone.cancel()
         let nothing = await gone.value
         XCTAssertNil(nothing)

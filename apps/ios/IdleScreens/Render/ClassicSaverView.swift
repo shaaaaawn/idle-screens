@@ -138,6 +138,7 @@ struct ClassicPosterImage: View {
                 }
             }
             .task(id: key(for: geo.size)) {
+                if let drawn = Self.cache.object(forKey: key(for: geo.size) as NSString) { image = drawn; return }
                 // Drawn on the main thread: not while the wall is moving.
                 await ScrollActivity.shared.settled()
                 guard !Task.isCancelled else { return }

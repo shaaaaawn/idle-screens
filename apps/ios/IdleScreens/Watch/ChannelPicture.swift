@@ -99,7 +99,8 @@ final class PictureStore {
             return nil
         }
         if memory.object(forKey: key as NSString) == nil {
-            remember(image, key: key, version: version, isCurrent: true)
+            // Version 0 was of an older scene when it was saved.
+            remember(image, key: key, version: version, isCurrent: version > 0)
         }
         return image
     }
