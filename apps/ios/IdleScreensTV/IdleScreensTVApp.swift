@@ -103,6 +103,7 @@ struct IdleScreensTVApp: App {
                 if let every = LaunchOptions.value("-surf-every").flatMap(Double.init), every > 0 {
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(every))
+                        guard !Task.isCancelled else { return }
                         appState.surf(1)
                     }
                 }

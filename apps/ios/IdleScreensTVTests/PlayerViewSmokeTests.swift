@@ -77,6 +77,26 @@ final class PlayerViewSmokeTests: XCTestCase {
         render(app)
     }
 
+    /// What keeps the TV awake: a scene, never a loading, sleeping or
+    /// not-found screen.
+    func testOnlyASceneOnScreenCountsAsPlaying() {
+        let app = makeApp()
+        XCTAssertFalse(app.isPlaying)
+        app.selectChannel("tide")
+        XCTAssertFalse(app.isPlaying, "still loading")
+        app.handle(.scene(spec: json(bright), seed: 1))
+        XCTAssertTrue(app.isPlaying)
+        app.channelMissing = true
+        XCTAssertFalse(app.isPlaying)
+        app.channelMissing = false
+        app.handle(.sleep())
+        XCTAssertFalse(app.isPlaying)
+        app.handle(.wake())
+        XCTAssertTrue(app.isPlaying)
+        app.exitChannel()
+        XCTAssertFalse(app.isPlaying)
+    }
+
     func testABeddedSequenceOnBothGPUTiers() {
         let key = TVAppState.tierOverrideKey
         let saved = UserDefaults.standard.string(forKey: key)
