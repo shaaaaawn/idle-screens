@@ -44,8 +44,16 @@ const lines = Array.from({ length: 12 }, () => {
   return p;
 });
 const WORDS = 'THE CORRIDOR THAT BREATHES';
-const windowShape = new Path2D();
-windowShape.rect(660, 240, 600, 600);
+// A small window shows clipping as a scene would use it, but it also leaves less to
+// paint. The two large ones let nearly everything through, so they show the clip itself.
+const smallWindow = new Path2D();
+smallWindow.rect(660, 240, 600, 600);
+const largeWindow = new Path2D();
+largeWindow.rect(2, 2, W - 4, H - 4);
+const angledWindow = new Path2D();
+for (const [x, y] of [[8, 2], [W - 2, 9], [W - 9, H - 2], [2, H - 8]]) angledWindow.lineTo(x, y);
+angledWindow.closePath();
+const clipped = (shape) => (g, n) => eachLayer(g, n, (draw) => { g.clip(shape); draw(); });
 
 function ground(g) {
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -91,10 +99,15 @@ function text(g, n, draw) {
 
 const layer = canvas();
 let maskFill = null;
-function softMask(g, n) {
+// The shapes on a second canvas, then copied over: what a soft mask needs before any masking.
+function secondCanvas(g, n, mask) {
   layer.setTransform(1, 0, 0, 1, 0, 0);
   layer.clearRect(0, 0, W, H);
   plain(layer, n);
+  mask?.();
+  g.drawImage(layer.canvas, 0, 0);
+}
+function fadeEdges() {
   if (!maskFill) {
     maskFill = layer.createRadialGradient(W / 2, H / 2, 150, W / 2, H / 2, 420);
     maskFill.addColorStop(0, 'rgba(0,0,0,1)');
@@ -104,7 +117,6 @@ function softMask(g, n) {
   layer.fillStyle = maskFill;
   layer.fillRect(0, 0, W, H);
   layer.globalCompositeOperation = 'source-over';
-  g.drawImage(layer.canvas, 0, 0);
 }
 
 function shadowed(g, n) {
@@ -126,9 +138,13 @@ function shadowStored(g, n) {
 let lineFill = null;
 let sweepFill = null;
 const CASES = [
+  { name: 'background only', draw: () => {} },
   { name: 'shapes', draw: plain },
-  { name: 'clip', base: 'shapes', draw: (g, n) => eachLayer(g, n, (draw) => { g.clip(windowShape); draw(); }) },
-  { name: 'soft mask', base: 'shapes', draw: softMask },
+  { name: 'clip, small window', base: 'shapes', draw: clipped(smallWindow) },
+  { name: 'clip, large rectangle', base: 'shapes', draw: clipped(largeWindow) },
+  { name: 'clip, large angled shape', base: 'shapes', draw: clipped(angledWindow) },
+  { name: 'second canvas, no mask', base: 'shapes', draw: (g, n) => secondCanvas(g, n) },
+  { name: 'soft mask', base: 'shapes', draw: (g, n) => secondCanvas(g, n, fadeEdges) },
   { name: 'shadow, every frame', base: 'shapes', draw: shadowed },
   { name: 'shadow, stored image', base: 'shapes', draw: shadowStored },
   ...['multiply', 'soft-light', 'overlay', 'color-dodge'].map((mode) => ({
@@ -203,25 +219,57 @@ function drawnChecks() {
   const check = (name, fn) => {
     try { g.save(); fresh(); out[name] = fn() ? 'yes' : 'NO'; } catch (e) { out[name] = `NO (${e.message})`; } finally { g.restore(); }
   };
-  check('clip', () => {
-    g.beginPath(); g.rect(20, 20, 60, 60); g.clip();
-    g.fillStyle = '#fff'; g.fillRect(0, 0, 100, 100);
-    return px(50, 50)[0] === 255 && px(10, 10)[0] === 0;
-  });
-  check('soft mask', () => {
-    g.clearRect(0, 0, 100, 100);
-    g.fillStyle = '#fff'; g.fillRect(0, 0, 100, 100);
-    g.globalCompositeOperation = 'destination-in';
-    g.fillStyle = 'rgba(0,0,0,.5)'; g.fillRect(0, 0, 100, 100);
-    return near(px(50, 50)[3], 128);
-  });
-  const shadow = () => {
-    g.shadowColor = '#fff'; g.shadowBlur = 20;
-    g.fillStyle = '#fff'; g.fillRect(40, 40, 20, 20);
-    return px(35, 50)[0] > 0 && px(2, 2)[0] === 0;
+  const bright = (x0, y0, w, h) => {
+    const d = g.getImageData(x0, y0, w, h).data;
+    let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i] > 128) n++;
+    return n;
   };
-  check('shadow, every frame', shadow);
-  check('shadow, stored image', shadow);
+  // A second small canvas, for features that draw off screen first.
+  const small = () => {
+    const o = document.createElement('canvas');
+    o.width = o.height = 100;
+    return o.getContext('2d');
+  };
+  const clipCheck = (points) => () => {
+    g.beginPath();
+    for (const [x, y] of points) g.lineTo(x, y);
+    g.closePath(); g.clip();
+    g.fillStyle = '#fff'; g.fillRect(0, 0, 100, 100);
+    return px(50, 50)[0] === 255 && px(6, 6)[0] === 0 && px(94, 94)[0] === 0;
+  };
+  const box = [[20, 20], [80, 20], [80, 80], [20, 80]];
+  check('clip, small window', clipCheck(box));
+  check('clip, large rectangle', clipCheck(box));
+  check('clip, large angled shape', clipCheck([[50, 10], [90, 50], [50, 90], [10, 50]]));
+  const offscreen = (mask) => {
+    const o = small();
+    o.fillStyle = '#fff'; o.fillRect(0, 0, 100, 100);
+    mask?.(o);
+    g.drawImage(o.canvas, 0, 0);
+  };
+  check('second canvas, no mask', () => { offscreen(); return px(50, 50)[0] === 255; });
+  check('soft mask', () => {
+    offscreen((o) => {
+      const f = o.createRadialGradient(50, 50, 0, 50, 50, 40);
+      f.addColorStop(0, 'rgba(0,0,0,1)'); f.addColorStop(1, 'rgba(0,0,0,0)');
+      o.globalCompositeOperation = 'destination-in';
+      o.fillStyle = f; o.fillRect(0, 0, 100, 100);
+    });
+    return px(50, 50)[0] > 240 && Math.abs(px(70, 50)[0] - 128) < 12 && px(95, 50)[0] === 0;
+  });
+  const glow = (t) => {
+    t.shadowColor = '#fff'; t.shadowBlur = 20;
+    t.fillStyle = '#fff'; t.fillRect(40, 40, 20, 20);
+  };
+  const glows = () => px(35, 50)[0] > 0 && px(35, 50)[0] < 255 && px(2, 2)[0] === 0;
+  check('shadow, every frame', () => { glow(g); return glows(); });
+  check('shadow, stored image', () => {
+    const o = small();
+    glow(o);
+    g.drawImage(o.canvas, 0, 0);
+    return glows();
+  });
   // Expected values from the W3C Compositing and Blending formulas, backdrop 100/255, source 200/255.
   const b = 100 / 255;
   const s = 200 / 255;
@@ -261,22 +309,37 @@ function drawnChecks() {
     g.beginPath(); g.moveTo(0, 50); g.lineTo(100, 50); g.stroke();
     return px(15, 50)[0] === 255 && px(45, 50)[0] === 0;
   });
-  check('letter spacing, built in', () => {
-    g.font = '20px sans-serif';
-    const w = g.measureText('AAAA').width;
-    if (!('letterSpacing' in g)) return false;
-    g.letterSpacing = '10px';
-    return g.measureText('AAAA').width - w > 25;
-  });
+  // Two letters pushed apart must leave the middle empty and paint further right.
+  const spaced = (draw) => () => {
+    g.font = '30px sans-serif'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
+    g.fillText('II', 5, 50);
+    const before = bright(50, 0, 50, 100);
+    g.fillStyle = '#000'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#fff';
+    draw();
+    return before === 0 && bright(0, 0, 25, 100) > 0 && bright(25, 0, 25, 100) === 0 && bright(50, 0, 50, 100) > 0;
+  };
+  check('letter spacing, built in', spaced(() => { g.letterSpacing = '50px'; g.fillText('II', 5, 50); }));
+  check('letter spacing, letter by letter', spaced(() => {
+    let x = 5;
+    for (const ch of 'II') { g.fillText(ch, x, 50); x += g.measureText(ch).width + 50; }
+  }));
   check('outlined text', () => {
-    g.font = '80px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
-    g.strokeStyle = '#fff'; g.lineWidth = 4; g.strokeText('O', 50, 50);
-    return g.getImageData(0, 0, 100, 100).data.some((v, i) => i % 4 === 0 && v > 200);
+    // The outline of a heavy bar: bright edge, empty inside.
+    g.font = '900 120px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center';
+    g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeText('I', 50, 50);
+    return bright(0, 0, 100, 100) > 50 && px(50, 50)[0] === 0;
   });
   return out;
 }
 
 const pick = (sorted, q) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+// The mean without the slowest and fastest tenth. Some browsers only time in whole
+// milliseconds, which a middle value would keep and an average smooths out.
+function typical(sorted) {
+  const cut = Math.floor(sorted.length / 10);
+  const kept = sorted.slice(cut, sorted.length - cut);
+  return kept.reduce((a, b) => a + b, 0) / kept.length;
+}
 const round = (v) => Math.round(v * 100) / 100;
 
 export async function run(c, { frames, rounds }) {
@@ -307,7 +370,7 @@ export async function run(c, { frames, rounds }) {
   const stat = {};
   for (const [name, t] of times) {
     t.sort((a, b) => a - b);
-    if (t.length) stat[name] = { median: pick(t, 0.5), p95: pick(t, 0.95) };
+    if (t.length) stat[name] = { typical: typical(t), p95: pick(t, 0.95) };
   }
   let gpu = 'unknown';
   try {
@@ -316,7 +379,9 @@ export async function run(c, { frames, rounds }) {
     gpu = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
   } catch { /* stays unknown */ }
   return {
+    bench: 2,
     browser: navigator.userAgent,
+    platform: navigator.platform,
     gpu,
     size: `${W}x${H}`,
     frames,
@@ -326,9 +391,9 @@ export async function run(c, { frames, rounds }) {
       return {
         name: k.name,
         ...(k.base ? { base: k.base } : {}),
-        median: s ? round(s.median) : null,
+        typical: s ? round(s.typical) : null,
         p95: s ? round(s.p95) : null,
-        ...(k.base ? { ratio: s ? round(s.median / stat[k.base].median) : null } : {}),
+        ...(k.base ? { added: s ? round(s.typical - stat[k.base].typical) : null, ratio: s ? round(s.typical / stat[k.base].typical) : null } : {}),
         drawn: drawn[k.name] ?? 'not checked',
       };
     }),
