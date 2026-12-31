@@ -78,6 +78,11 @@ struct ChannelFeedView: View {
     /// page, or the seam between two. What it reports then is not a swipe.
     @State private var anchoredSize: CGSize?
     @State private var turn: Task<Void, Never>?
+    #if DEBUG
+    /// Held across a `-scroll-feed` hop. Programmatic paging can end
+    /// `onScrollPhaseChange` before the display link ticks twice.
+    @State private var debugScrollId = UUID()
+    #endif
 
     /// The caller's channels, in the held order, minus any this person hid —
     /// a shelf opened from the Channels tab holds its own copy of the list,
@@ -143,6 +148,30 @@ struct ChannelFeedView: View {
             .onChange(of: size, initial: true) { _, now in anchor(at: now, reader: reader) }
             .scrollIndicators(.hidden)
             .reportsScrolling()
+            #if DEBUG
+            // Headless stand-in for a thumb: `-scroll-feed` pages the feed so
+            // `-scroll-meter` can print what each hop cost. simctl has no swipe.
+            .task {
+                guard LaunchOptions.has("-scroll-feed") else { return }
+                for _ in 0..<40 {
+                    if pages.count > 1 { break }
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                try? await Task.sleep(for: .seconds(5))
+                let hops = LaunchOptions.value("-scroll-hops").flatMap(Int.init).flatMap { $0 > 0 ? $0 : nil } ?? 3
+                for _ in 0..<hops {
+                    ScrollActivity.shared.set(debugScrollId, moving: true)
+                    debugStep(+1, reader: reader)
+                    try? await Task.sleep(for: .milliseconds(1200))
+                    ScrollActivity.shared.set(debugScrollId, moving: false)
+                    await ScrollActivity.shared.settled(within: .seconds(3))
+                    try? await Task.sleep(for: .seconds(2))
+                }
+                ScrollActivity.shared.set(debugScrollId, moving: false)
+                ScrollMeter.shared.stop()
+                print("[scroll-feed] done hops=\(hops)")
+            }
+            #endif
             // ↑ ↓ on an iPad keyboard flip channel (the page on screen has
             // focus and passes these up; it keeps ← → for its history).
             .onKeyPress(.downArrow) { step(+1, reader: reader); return .handled }
@@ -299,6 +328,18 @@ struct ChannelFeedView: View {
               pages.indices.contains(here + delta) else { return }
         select(pages[here + delta].id, reader: reader, animated: true)
     }
+
+    #if DEBUG
+    /// A slower page turn than a thumb's flick, so `-scroll-meter` has enough
+    /// frames to count. Production paging stays on `step`.
+    private func debugStep(_ delta: Int, reader: ScrollViewProxy) {
+        guard let here = pages.firstIndex(where: { $0.id == selection }),
+              pages.indices.contains(here + delta) else { return }
+        let id = pages[here + delta].id
+        withAnimation(.linear(duration: 0.9)) { selection = id }
+        resync(reader)
+    }
+    #endif
 
     /// Sideways with the controls showing: fade them in 4 s. Anything else
     /// cancels a pending fade.
