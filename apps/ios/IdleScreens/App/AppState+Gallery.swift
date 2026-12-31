@@ -37,8 +37,14 @@ extension AppState {
             channels = fresh + added
             details.refresh(channels)
             #if os(iOS)
-            PictureStore.shared.prune(keeping: Set(channels.map(\.id)).union(keyringPublicIds)
-                .union(credentials.map(\.channelId)))
+            // A credential whose Keychain token is gone cannot read the
+            // channel, so its private still goes with the key.
+            let keyed = Set(credentials.compactMap { store.token(for: $0.channelId) != nil ? $0.channelId : nil })
+            let onWall = Set(channels.map(\.id))
+            for id in credentials.map(\.channelId) where !keyed.contains(id) && !onWall.contains(id) {
+                PictureStore.shared.forget(id)
+            }
+            PictureStore.shared.prune(keeping: onWall.union(keyringPublicIds).union(keyed))
             #endif
             if let fresh = await shelves { categories = fresh }
             galleryError = nil

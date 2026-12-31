@@ -34,9 +34,11 @@ final class PictureStore {
         let image: UIImage
         let version: Int
         let isCurrent: Bool
+        let isLocal: Bool
         let at = Date()
-        init(_ image: UIImage, version: Int, isCurrent: Bool) {
+        init(_ image: UIImage, version: Int, isCurrent: Bool, isLocal: Bool) {
             self.image = image; self.version = version; self.isCurrent = isCurrent
+            self.isLocal = isLocal
         }
     }
 
@@ -58,9 +60,13 @@ final class PictureStore {
     /// What is on disk, by key: the version each file was saved for.
     private lazy var onDisk: [String: Int] = Self.index(of: directory).versions
     private lazy var privateOnDisk: [String: Int] = Self.index(of: privateDirectory).versions
-    /// Keys whose file is an on-device drawing, not a server picture.
+    /// Keys whose file in the public cache is an on-device drawing.
     private lazy var localKeys: Set<String> = Self.index(of: directory).local
-        .union(Self.index(of: privateDirectory).local)
+    /// The same, for the private cache. Kept apart: a channel that changes
+    /// visibility can have a local drawing in one directory and a server
+    /// still in the other, and one set would make the reader look for the
+    /// wrong file.
+    private lazy var privateLocalKeys: Set<String> = Self.index(of: privateDirectory).local
     /// Bumped by `forget`, so a capture that finishes afterwards cannot
     /// write the picture back.
     private var epoch: [String: Int] = [:]
@@ -108,7 +114,9 @@ final class PictureStore {
     }
 
     func isLocal(_ channelId: String, _ shape: Shape) -> Bool {
-        localKeys.contains(Self.key(channelId, shape))
+        let key = Self.key(channelId, shape)
+        if let kept = memory.object(forKey: key as NSString) { return kept.isLocal }
+        return localKeys.contains(key) || privateLocalKeys.contains(key)
     }
 
     /// Whether a held picture should be redrawn on this device. A server
@@ -129,6 +137,7 @@ final class PictureStore {
             drop(key, from: &onDisk, in: directory)
             drop(key, from: &privateOnDisk, in: privateDirectory)
             localKeys.remove(key)
+            privateLocalKeys.remove(key)
             without[key] = nil
         }
         epoch[channelId, default: 0] += 1
@@ -143,18 +152,19 @@ final class PictureStore {
     /// The picture from the last run, decoded off the main thread.
     func fromDisk(_ channelId: String, _ shape: Shape, isPrivate: Bool = false) async -> UIImage? {
         let key = Self.key(channelId, shape)
-        if isPrivate, let image = await readDisk(key, index: privateOnDisk, in: privateDirectory, forget: {
+        if isPrivate, let image = await readDisk(key, index: privateOnDisk, locals: privateLocalKeys,
+                                                 in: privateDirectory, forget: {
             if self.privateOnDisk[key] == $0 { self.privateOnDisk[key] = nil }
         }) { return image }
-        return await readDisk(key, index: onDisk, in: directory, forget: {
+        return await readDisk(key, index: onDisk, locals: localKeys, in: directory, forget: {
             if self.onDisk[key] == $0 { self.onDisk[key] = nil }
         })
     }
 
-    private func readDisk(_ key: String, index: [String: Int], in directory: URL,
+    private func readDisk(_ key: String, index: [String: Int], locals: Set<String>, in directory: URL,
                           forget: (Int) -> Void) async -> UIImage? {
         guard let held = index[key] else { return nil }
-        let local = localKeys.contains(key)
+        let local = locals.contains(key)
         guard let image = await Self.read(Self.file(key, held, in: directory, local: local)) else {
             forget(held)
             return nil
@@ -162,8 +172,7 @@ final class PictureStore {
         if memory.object(forKey: key as NSString) == nil {
             // A local drawing is shown at once and the server is still asked.
             // A server picture of an older scene is the same: version 0.
-            let local = localKeys.contains(key)
-            remember(image, key: key, version: held, isCurrent: !local && held > 0)
+            remember(image, key: key, version: held, isCurrent: !local && held > 0, isLocal: local)
         }
         return image
     }
@@ -197,15 +206,21 @@ final class PictureStore {
         let started = epoch[channel.id, default: 0]
         let key = Self.key(channel.id, shape)
         let version = channel.lastEventAt ?? 0
-        remember(image, key: key, version: version, isCurrent: false)
-        localKeys.insert(key)
+        remember(image, key: key, version: version, isCurrent: false, isLocal: true)
         without[key] = nil
         let isPrivate = Self.isPrivate(channel)
         let dir = isPrivate ? privateDirectory : directory
         let old = isPrivate ? privateOnDisk[key] : onDisk[key]
-        if isPrivate { privateOnDisk[key] = version } else { onDisk[key] = version }
+        if isPrivate {
+            privateOnDisk[key] = version
+            privateLocalKeys.insert(key)
+        } else {
+            onDisk[key] = version
+            localKeys.insert(key)
+        }
         await Self.write(data, key: key, version: version, replacing: old, in: dir,
                          protect: isPrivate, local: true)
+        dropOtherCache(key, wrotePrivate: isPrivate)
         if epoch[channel.id, default: 0] != started {
             forget(channel.id)
         }
@@ -260,10 +275,10 @@ final class PictureStore {
         if let kept = memory.object(forKey: key as NSString) {
             if Self.isFresh(held: kept.version, isCurrent: kept.isCurrent,
                             age: Date().timeIntervalSince(kept.at), wanted: version) { return nil }
-        } else if !localKeys.contains(key), Self.isPrivate(channel),
+        } else if Self.isPrivate(channel), !privateLocalKeys.contains(key),
                   let saved = privateOnDisk[key], saved >= version, saved > 0 {
             return nil
-        } else if !localKeys.contains(key), !Self.isPrivate(channel),
+        } else if !Self.isPrivate(channel), !localKeys.contains(key),
                   let saved = onDisk[key], saved >= version, saved > 0 {
             return nil
         }
@@ -287,16 +302,22 @@ final class PictureStore {
         switch answer {
         case _ where revoked.contains(job.key): break
         case .picture(let image, let data, let isCurrent, let keyed):
-            remember(image, key: job.key, version: job.version, isCurrent: isCurrent)
+            remember(image, key: job.key, version: job.version, isCurrent: isCurrent, isLocal: false)
             if WebScenePool.isSafeFileName(job.channelId) {
                 let version = isCurrent ? job.version : 0
                 let priv = job.isPrivate || keyed
                 let dir = priv ? privateDirectory : directory
                 let old = priv ? privateOnDisk[job.key] : onDisk[job.key]
-                if priv { privateOnDisk[job.key] = version } else { onDisk[job.key] = version }
-                localKeys.remove(job.key)
+                if priv {
+                    privateOnDisk[job.key] = version
+                    privateLocalKeys.remove(job.key)
+                } else {
+                    onDisk[job.key] = version
+                    localKeys.remove(job.key)
+                }
                 await Self.write(data, key: job.key, version: version, replacing: old, in: dir,
                                  protect: priv, local: false)
+                dropOtherCache(job.key, wrotePrivate: priv)
                 if revoked.contains(job.key) {
                     try? FileManager.default.removeItem(at: Self.file(job.key, version, in: dir, local: false))
                 }
@@ -312,15 +333,31 @@ final class PictureStore {
         pump()
     }
 
-    private func remember(_ image: UIImage, key: String, version: Int, isCurrent: Bool) {
+    private func remember(_ image: UIImage, key: String, version: Int, isCurrent: Bool, isLocal: Bool) {
         let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
-        memory.setObject(Kept(image, version: version, isCurrent: isCurrent), forKey: key as NSString, cost: cost)
+        memory.setObject(Kept(image, version: version, isCurrent: isCurrent, isLocal: isLocal),
+                         forKey: key as NSString, cost: cost)
+    }
+
+    /// A channel lives in one cache. The other directory's copy is from
+    /// before it changed visibility, and leaving it there makes the next
+    /// launch treat the new file as the old kind.
+    private func dropOtherCache(_ key: String, wrotePrivate: Bool) {
+        if wrotePrivate {
+            drop(key, from: &onDisk, in: directory)
+            localKeys.remove(key)
+        } else {
+            drop(key, from: &privateOnDisk, in: privateDirectory)
+            privateLocalKeys.remove(key)
+        }
     }
 
     /// Channels that left the listing take their pictures with them.
     func prune(keeping ids: Set<String>) {
         prune(&onDisk, in: directory, keeping: ids)
         prune(&privateOnDisk, in: privateDirectory, keeping: ids)
+        localKeys = localKeys.filter { ids.contains(String($0.prefix(while: { $0 != "~" }))) }
+        privateLocalKeys = privateLocalKeys.filter { ids.contains(String($0.prefix(while: { $0 != "~" }))) }
     }
 
     private func prune(_ index: inout [String: Int], in directory: URL, keeping ids: Set<String>) {
@@ -430,6 +467,10 @@ struct ChannelPicture<Fallback: View>: View {
     let channel: PublicChannel
     var shape: PictureStore.Shape = .card
     let placeholder: Color
+    /// False when `fallback` is a flat colour. Drawing that over an older
+    /// local still hides the picture; the held image stays until a new one
+    /// lands.
+    var fallbackRedraws: Bool = true
     @ViewBuilder let fallback: Fallback
 
     @Environment(AppState.self) private var app
@@ -437,10 +478,12 @@ struct ChannelPicture<Fallback: View>: View {
     @State private var missing = false
 
     init(channel: PublicChannel, shape: PictureStore.Shape = .card, placeholder: Color,
+         fallbackRedraws: Bool = true,
          @ViewBuilder fallback: () -> Fallback) {
         self.channel = channel
         self.shape = shape
         self.placeholder = placeholder
+        self.fallbackRedraws = fallbackRedraws
         self.fallback = fallback()
         _image = State(initialValue: PictureStore.shared.remembered(channel.id, shape))
     }
@@ -461,7 +504,7 @@ struct ChannelPicture<Fallback: View>: View {
                 }
                 // A local drawing of an older scene is redrawn, with the
                 // previous picture still underneath until the new one lands.
-                if missing, image != nil {
+                if missing, image != nil, fallbackRedraws {
                     fallback
                 }
             }

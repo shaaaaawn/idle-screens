@@ -118,6 +118,47 @@ final class PictureStoreDiskTests: XCTestCase {
                       "a newer scene is drawn again")
         XCTAssertFalse(PictureStore.isFresh(held: 42, isCurrent: false, age: 0, wanted: 43))
     }
+
+    func testAPrivateServerStillIsReadEvenWhenThePublicCacheHasALocalDrawing() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let priv = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: priv)
+        }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: priv, withIntermediateDirectories: true)
+        let local = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor.orange.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let server = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let key = PictureStore.key("loft", .card)
+        try XCTUnwrap(local.jpegData(compressionQuality: 0.8))
+            .write(to: dir.appendingPathComponent("\(key)~42~local.jpg"))
+        try XCTUnwrap(server.jpegData(compressionQuality: 0.8))
+            .write(to: priv.appendingPathComponent("\(key)~42.jpg"))
+
+        let store = PictureStore(directory: dir, privateDirectory: priv)
+        let loaded = await store.fromDisk("loft", .card, isPrivate: true)
+        XCTAssertNotNil(loaded, "the private server still is the file for a private channel")
+        XCTAssertFalse(store.isLocal("loft", .card), "a local drawing in the other cache does not rename this file")
+        XCTAssertTrue(store.heldIsCurrent("loft", .card))
+    }
+}
+
+final class LocalStillFilingTests: XCTestCase {
+    func testAStaleSceneIsNotFiledUnderTheNewListingTime() {
+        XCTAssertFalse(ChannelDetails.mayFileLocalStill(detailLoaded: true, knowsDetail: true, fresh: false),
+                       "the listing moved on and the scene on the row is the previous one")
+        XCTAssertTrue(ChannelDetails.mayFileLocalStill(detailLoaded: true, knowsDetail: true, fresh: true))
+        XCTAssertTrue(ChannelDetails.mayFileLocalStill(detailLoaded: true, knowsDetail: false, fresh: false),
+                      "a row read whole carries its own scene")
+        XCTAssertFalse(ChannelDetails.mayFileLocalStill(detailLoaded: false, knowsDetail: false, fresh: false))
+    }
 }
 
 final class ThumbOriginTests: XCTestCase {

@@ -268,6 +268,15 @@ final class FeedSelectionTests: XCTestCase {
         XCTAssertEqual(FeedSelection.restore(saved: "gone", selected: "gone", among: ["a", "c"]), "a")
         XCTAssertNil(FeedSelection.restore(saved: nil, selected: nil, among: []))
     }
+
+    func testAListChangeLandsOnTheNextChannelWhenTheWatchedOneLeft() {
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "b", among: ["a", "c"],
+                                                     order: ["a", "b", "c"]), "c")
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "c", among: ["a", "b"],
+                                                     order: ["a", "b", "c"]), "b")
+        XCTAssertEqual(FeedSelection.afterListChange(selection: "b", among: ["a", "b", "c"],
+                                                     order: ["a", "b", "c"]), "b")
+    }
 }
 
 /// The "On now" rail under "Your channels": it must never show a card the row

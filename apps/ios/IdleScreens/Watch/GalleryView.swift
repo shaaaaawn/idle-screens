@@ -832,16 +832,21 @@ struct ChannelPreviewTile: View {
             let screen = UIScreen.main.bounds
             let dx = frame.midX - screen.midX
             let dy = frame.midY - screen.midY
-            return hypot(dx, dy)
+            // Distance ranks the card. Visibility is the part actually on
+            // screen: a card scrolled off sideways keeps a small distance
+            // and must not win autoplay.
+            let visible = frame.intersects(screen) && frame.width > 1 && frame.height > 1
+            return visible ? hypot(dx, dy) : .greatestFiniteMagnitude
         } action: { distance in
             GalleryAutoplay.shared.report(tile: tileId, channelId: channel.id,
-                                          distance: distance, visible: distance < UIScreen.main.bounds.height)
+                                          distance: distance, visible: distance < .greatestFiniteMagnitude)
         }
         .onChange(of: GalleryAutoplay.shared.focusedTile) { _, focused in
             Task { await claimIfFocused(focused) }
         }
         .onChange(of: PreviewBudget.shared.throttleReason) { _, _ in
             if !GalleryAutoplay.allowsMotion() { giveBack() }
+            else { Task { await claimIfFocused(GalleryAutoplay.shared.focusedTile) } }
         }
         .onAppear { Task { await claimIfFocused(GalleryAutoplay.shared.focusedTile) } }
         .onDisappear {
@@ -883,28 +888,54 @@ struct SceneStandIn: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
     @State private var image: UIImage?
+    /// Bumped when scrolling stops so a capture that gave up while the wall
+    /// was still moving tries again.
+    @State private var capturePass = 0
 
     var body: some View {
+        let live = app.current(channel)
+        let shape = PictureStore.shape(of: live)
+        let sceneReady = ChannelDetails.mayFileLocalStill(
+            detailLoaded: live.detailLoaded,
+            knowsDetail: app.details.known[live.id] != nil,
+            fresh: app.details.isFresh(live.id, lastEventAt: live.lastEventAt))
         ZStack {
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
+            } else if PictureStore.shared.remembered(live.id, shape) != nil {
+                // The older still stays visible underneath until this drawing
+                // lands. A placeholder here would cover it.
+                Color.clear
             } else {
-                ChannelPlaceholder(channel: channel)
+                ChannelPlaceholder(channel: live)
             }
         }
-        .task(id: "\(channel.id)-\(channel.lastEventAt ?? 0)-\(channel.detailLoaded)") {
+        .task(id: "\(live.id)-\(live.lastEventAt ?? 0)-\(live.detailLoaded)-\(sceneReady)-\(capturePass)") {
             if image == nil {
-                image = PictureStore.shared.remembered(channel.id, PictureStore.shape(of: channel))
+                image = PictureStore.shared.remembered(live.id, shape)
             }
-            let live = app.current(channel)
+            // Draw only the scene that belongs to this listing time. A row
+            // filled from the previous scene waits; the task id changes when
+            // the fresh scene lands.
+            guard sceneReady else { return }
             guard live.detailLoaded || live.spec != nil || live.classicSaverId != nil else { return }
             guard let drawn = await SceneStill.capture(channel: live) else { return }
             guard !Task.isCancelled else { return }
+            // The listing may have moved on while this capture waited.
+            let now = app.current(channel)
+            guard ChannelDetails.mayFileLocalStill(
+                detailLoaded: now.detailLoaded,
+                knowsDetail: app.details.known[now.id] != nil,
+                fresh: app.details.isFresh(now.id, lastEventAt: now.lastEventAt)),
+                  now.lastEventAt == live.lastEventAt else { return }
             image = drawn
             if let data = drawn.jpegData(compressionQuality: 0.72) {
-                await PictureStore.shared.keepLocal(drawn, data: data, channel: live,
-                                                    shape: PictureStore.shape(of: live))
+                await PictureStore.shared.keepLocal(drawn, data: data, channel: now,
+                                                    shape: PictureStore.shape(of: now))
             }
+        }
+        .onChange(of: ScrollActivity.shared.isScrolling) { _, moving in
+            if !moving, image == nil { capturePass += 1 }
         }
         .onAppear { app.wantDetail(channel) }
         .onDisappear { app.unwantDetail(channel.id) }

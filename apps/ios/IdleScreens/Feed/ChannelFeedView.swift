@@ -243,7 +243,11 @@ struct ChannelFeedView: View {
             .onChange(of: channels.map(\.id)) { _, refreshed in
                 if order.isEmpty { order = refreshed }
                 if selection == nil || !refreshed.contains(where: { $0 == selection }) {
-                    selection = pages.first?.id
+                    // The watched channel left. Land on the next one still in
+                    // the feed, not the first page — and do it here, because
+                    // this can run before the tab's `onAppear` restores.
+                    selection = FeedSelection.afterListChange(selection: selection, among: refreshed,
+                                                              order: order)
                 }
                 resync(reader)
             }
@@ -256,7 +260,12 @@ struct ChannelFeedView: View {
                 selection = target
                 restore(reader)
             }
-            .onChange(of: snapTick) { _, _ in restore(reader) }
+            .onChange(of: snapTick) { _, _ in
+                // A feed kept alive behind another tab must not snap, or it
+                // clears the page saved for the return.
+                guard isOnScreen else { return }
+                restore(reader)
+            }
             }
         }
         // Behind the pages, so it is only ever seen while the first page is
@@ -533,6 +542,16 @@ enum FeedSelection {
         if let saved, pages.contains(saved) { return saved }
         if let selected, pages.contains(selected) { return selected }
         if let saved { return FeedOrder.successor(of: saved, in: order.isEmpty ? pages : order, among: pages) }
+        return pages.first
+    }
+
+    /// The selection after the feed's channels change. A channel that left
+    /// is replaced by the next one in the held order, else the one before.
+    static func afterListChange(selection: String?, among pages: [String], order: [String]) -> String? {
+        if let selection, pages.contains(selection) { return selection }
+        if let selection {
+            return FeedOrder.successor(of: selection, in: order.isEmpty ? pages : order, among: pages)
+        }
         return pages.first
     }
 }

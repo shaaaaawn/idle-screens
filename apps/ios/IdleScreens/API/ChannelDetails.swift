@@ -152,6 +152,16 @@ final class ChannelDetails {
         self.known = cached
     }
 
+    /// Whether a still drawn from the scene on the row may be filed under
+    /// the listing's `lastEventAt`. A fresh listing is filled with the scene
+    /// already known (`apply`), so the row can carry the new time and the
+    /// previous scene until `/state` lands. Filing that drawing under the
+    /// new time would mark it current and the card would never redraw.
+    nonisolated static func mayFileLocalStill(detailLoaded: Bool, knowsDetail: Bool, fresh: Bool) -> Bool {
+        if knowsDetail { return fresh }
+        return detailLoaded
+    }
+
     /// Whether what is known for `id` is at least as new as a listing row
     /// last changed at `lastEventAt`.
     func isFresh(_ id: String, lastEventAt: Int?) -> Bool {
