@@ -337,8 +337,11 @@ final class PathDrawingTests: XCTestCase {
         let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
         guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
         let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
-        for n in 0..<8 { cache.store(ras, for: "storm\(n)", cost: 60); clock.t += 0.01 }
-        XCTAssertLessThanOrEqual(cache.bytes, 150)
+        for n in 0..<8 {
+            cache.store(ras, for: "storm\(n)", cost: 60)
+            XCTAssertLessThanOrEqual(cache.bytes, 150, "store \(n) crossed the hard limit")
+            clock.t += 0.01
+        }
         XCTAssertGreaterThan(cache.bytes, 0)
     }
 

@@ -448,7 +448,7 @@ final class CompiledSpriteScene: SKScene {
                 // cache's idle expiry must not redraw every unchanged path.
                 let uniform = drawing.span == "box"
                 let rKey = uniform ? pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : r
-                let pathKey = "path|\(drawing.key)|\(entity.color)|\(String(format: "%.2f", rKey))|\(Int(size.width))x\(Int(size.height))"
+                let pathKey = "path|\(drawing.key)|\(entity.color)|\(String(format: "%.2f", rKey))|\(String(format: "%.2f", size.width))x\(String(format: "%.2f", size.height))"
                 let k = uniform ? r / rKey : 1
                 if let hit = pathTextures[pathKey] {
                     let node = SKSpriteNode(texture: hit.texture)

@@ -37,8 +37,16 @@ final class CrashReporter: NSObject {
     private var notedOnce = false
 
     private var fileURL: URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return dir.appendingPathComponent("diagnostics.json")
+        Self.diagnosticsDirectory().appendingPathComponent("diagnostics.json")
+    }
+
+    /// Application Support survives a relaunch. Caches can be purged while
+    /// the app is not running, which would drop the only crash report.
+    nonisolated static func diagnosticsDirectory() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("IdleScreensDiagnostics", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
     }
 
     func start() {
@@ -116,7 +124,8 @@ final class CrashReporter: NSObject {
         }
     }
 
-    fileprivate func record(type: String, reason: String, frames: [String]) {
+    @discardableResult
+    fileprivate func record(type: String, reason: String, frames: [String]) -> Bool {
         let report: [String: Any] = [
             "type": type,
             "reason": reason,
@@ -128,11 +137,15 @@ final class CrashReporter: NSObject {
         var all = storedReports()
         all.insert(report, at: 0)
         all = Array(all.prefix(20))
-        if let data = try? JSONSerialization.data(withJSONObject: all, options: .prettyPrinted) {
-            try? data.write(to: fileURL, options: .atomic)
+        guard let data = try? JSONSerialization.data(withJSONObject: all, options: .prettyPrinted) else { return false }
+        do {
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            return false
         }
         NSLog("[idle-screens] diagnostic captured: %@ — %@ (channel %@)",
               type, reason, report["channel"] as? String ?? "unknown")
+        return true
     }
 
     #if !os(iOS)
@@ -152,12 +165,14 @@ final class CrashReporter: NSObject {
         guard let data = try? Data(contentsOf: pending),
               let text = String(data: data, encoding: .utf8), !text.isEmpty
         else { return false }
-        try? FileManager.default.removeItem(at: pending)
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let type = lines.first ?? "crash"
         let reason = lines.dropFirst().first ?? "unknown"
         let frames = Array(lines.dropFirst(2).prefix(8))
-        record(type: type, reason: reason, frames: frames)
+        // Keep the sidecar until the report is on disk. A failed write must
+        // not also suppress the unclean-exit fallback.
+        guard record(type: type, reason: reason, frames: frames) else { return false }
+        try? FileManager.default.removeItem(at: pending)
         return true
     }
 
@@ -176,26 +191,31 @@ final class CrashReporter: NSObject {
     }
 
     nonisolated fileprivate static var pendingTVURL: URL {
-        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return dir.appendingPathComponent("diagnostics.pending")
+        diagnosticsDirectory().appendingPathComponent("diagnostics.pending")
     }
 
     nonisolated fileprivate static func preparePendingPath() {
-        tvCrashPendingPath = pendingTVURL.path.utf8CString.map { $0 }
-        tvCrashStack = [UnsafeMutableRawPointer?](repeating: nil, count: 32)
+        if tvCrashPendingPath != nil { return }
+        tvCrashPendingPath = strdup(pendingTVURL.path)
+        tvCrashStack = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 32)
+        tvCrashStack?.initialize(repeating: nil, count: 32)
     }
 
     nonisolated fileprivate static func prepareSignalHeaders() {
-        for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] {
-            tvCrashSignalHeaders[sig] = Array("signal\nsignal \(sig)\n".utf8CString)
+        if tvCrashHeaderBySignal != nil { return }
+        let table = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: 32)
+        table.initialize(repeating: nil, count: 32)
+        for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] where sig >= 0 && sig < 32 {
+            table[Int(sig)] = UnsafePointer(strdup("signal\nsignal \(sig)\n"))
         }
+        tvCrashHeaderBySignal = table
     }
 
     /// Exception reports win: the runtime aborts after the handler returns,
     /// and that SIGABRT must not overwrite the name, reason and stack.
     nonisolated fileprivate static func writePendingTVReport(type: String, reason: String, frames: [String]) {
-        if tvCrashPendingWritten { return }
-        tvCrashPendingWritten = true
+        if tvCrashPendingWritten != 0 { return }
+        tvCrashPendingWritten = 1
         let body = ([type, reason] + frames.prefix(8)).joined(separator: "\n")
         try? body.data(using: .utf8)?.write(to: pendingTVURL, options: .atomic)
     }
@@ -203,12 +223,12 @@ final class CrashReporter: NSObject {
 }
 
 #if !os(iOS)
-/// Path and "already wrote" flag prepared at launch so the handler can stay
-/// async-signal-safe: open, write, backtrace_symbols_fd, close, raise.
-nonisolated(unsafe) private var tvCrashPendingPath: [CChar] = []
-nonisolated(unsafe) private var tvCrashPendingWritten = false
-nonisolated(unsafe) private var tvCrashSignalHeaders: [Int32: [CChar]] = [:]
-nonisolated(unsafe) private var tvCrashStack: [UnsafeMutableRawPointer?] = []
+/// Raw pointers and a signal flag prepared at launch. The handler must not
+/// touch Swift Array or Dictionary storage: those can allocate or lock.
+nonisolated(unsafe) private var tvCrashPendingPath: UnsafeMutablePointer<CChar>?
+nonisolated(unsafe) private var tvCrashPendingWritten: sig_atomic_t = 0
+nonisolated(unsafe) private var tvCrashHeaderBySignal: UnsafeMutablePointer<UnsafePointer<CChar>?>?
+nonisolated(unsafe) private var tvCrashStack: UnsafeMutablePointer<UnsafeMutableRawPointer?>?
 
 @_silgen_name("backtrace")
 private func tvBacktrace(_ buffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>, _ size: Int32) -> Int32
@@ -217,29 +237,20 @@ private func tvBacktrace(_ buffer: UnsafeMutablePointer<UnsafeMutableRawPointer?
 private func tvBacktraceSymbolsFd(_ buffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>, _ size: Int32, _ fd: Int32)
 
 private func tvCrashSignalHandler(_ received: Int32) {
-    if !tvCrashPendingWritten {
-        tvCrashPendingWritten = true
-        tvCrashPendingPath.withUnsafeBufferPointer { buf in
-            guard let base = buf.baseAddress else { return }
-            let fd = open(base, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
-            guard fd >= 0 else { return }
-            if let header = tvCrashSignalHeaders[received] {
-                header.withUnsafeBufferPointer { chars in
-                    if let ptr = chars.baseAddress {
-                        _ = write(fd, ptr, strlen(ptr))
-                    }
+    if tvCrashPendingWritten == 0 {
+        tvCrashPendingWritten = 1
+        if let path = tvCrashPendingPath {
+            let fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0o644)
+            if fd >= 0 {
+                if received >= 0, received < 32, let header = tvCrashHeaderBySignal?[Int(received)] {
+                    _ = write(fd, header, strlen(header))
                 }
-            }
-            let n = tvCrashStack.withUnsafeMutableBufferPointer { frames -> Int32 in
-                guard let base = frames.baseAddress else { return 0 }
-                return tvBacktrace(base, 32)
-            }
-            tvCrashStack.withUnsafeMutableBufferPointer { frames in
-                if let base = frames.baseAddress {
-                    tvBacktraceSymbolsFd(base, n, fd)
+                if let stack = tvCrashStack {
+                    let n = tvBacktrace(stack, 32)
+                    tvBacktraceSymbolsFd(stack, n, fd)
                 }
+                close(fd)
             }
-            close(fd)
         }
     }
     signal(received, SIG_DFL)
