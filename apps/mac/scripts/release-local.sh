@@ -7,8 +7,10 @@ source "$(dirname "$0")/lib.sh"
 
 load_mac_env
 
-export DEVELOPER_ID="$(require_developer_id)"
-export NOTARY_PROFILE="$(resolve_notary_profile)"
+DEVELOPER_ID="$(require_developer_id)"
+export DEVELOPER_ID
+NOTARY_PROFILE="$(resolve_notary_profile)"
+export NOTARY_PROFILE
 
 ensure_notary_profile
 trap 'unset_sensitive_env' EXIT
