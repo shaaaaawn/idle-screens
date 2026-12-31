@@ -248,6 +248,10 @@ final class PathDrawingTests: XCTestCase {
 
     /// A tile rasters its shapes for the size it shows, not the 1920-wide
     /// scene it composes; a full-size view is unchanged.
+    func testTvOSCapsPathRasterSideForMemory() {
+        XCTAssertEqual(PathRaster.maxSide, 2048)
+    }
+
     func testATileRastersForTheSizeItShows() {
         XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 1), 2)
         XCTAssertEqual(NativeSceneView.rasterScale(shownAt: .nan), 2)
@@ -285,6 +289,38 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertEqual(cache.bytes, 0, "a memory warning takes everything idle")
     }
 
+    /// Morphs mint a new raster every tick. Those one-shot frames must leave
+    /// even when the cache is still under its soft limit, or a looping
+    /// timeline fills the budget and never gives it back.
+    func testIdleRastersLeaveEvenWhenTheCacheIsUnderItsLimit() throws {
+        final class Clock: @unchecked Sendable { var t: TimeInterval = 0 }
+        let clock = Clock()
+        let cache = RasterCache(limit: 10_000, now: { clock.t })
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        for n in 0..<8 { cache.store(ras, for: "morph\(n)", cost: 60); clock.t += 0.05 }
+        XCTAssertEqual(cache.bytes, 480)
+        clock.t += 10
+        cache.store(ras, for: "live", cost: 60)
+        XCTAssertEqual(cache.bytes, 60, "idle morph frames leave under the limit")
+        XCTAssertNotNil(cache.raster(for: "live"))
+    }
+
+    /// The hard ceiling is never crossed, even when every raster was drawn
+    /// just now: a morph storm cannot jetsam the box.
+    func testTheRasterCacheNeverCrossesItsHardLimit() throws {
+        final class Clock: @unchecked Sendable { var t: TimeInterval = 0 }
+        let clock = Clock()
+        let cache = RasterCache(limit: 100, hardLimit: 150, now: { clock.t })
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        for n in 0..<8 { cache.store(ras, for: "storm\(n)", cost: 60); clock.t += 0.01 }
+        XCTAssertLessThanOrEqual(cache.bytes, 150)
+        XCTAssertGreaterThan(cache.bytes, 0)
+    }
+
     /// A scene that bakes its shapes once stops asking; the cache must come
     /// back under its limit without another store to prompt it.
     func testTheRasterCacheTrimsItselfOnceNothingIsDrawn() async throws {
@@ -310,6 +346,10 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertEqual(cache.bytes, 60, "still on screen")
         for _ in 0..<60 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(200)) }
         XCTAssertEqual(cache.bytes, 0)
+
+        cache.store(ras, for: "shown", cost: 60)
+        cache.trim(to: 0, force: true)
+        XCTAssertEqual(cache.bytes, 0, "a forced trim drops what is on screen too")
     }
 
     func testVisibilityCountsTheDrawingNotAHexagon() throws {

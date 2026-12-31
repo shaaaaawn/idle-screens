@@ -118,6 +118,7 @@ final class CompiledSpriteScene: SKScene {
     }
     private var driven: [Driven] = []
     private var textures: [String: SKTexture] = [:]
+    nonisolated(unsafe) private var memoryWarning: NSObjectProtocol?
     fileprivate(set) var startTime: TimeInterval?
     fileprivate var clockOffset: TimeInterval = 0
     /// The playhead's clock (phase 8b): when set, the scene's time is read from it
@@ -141,6 +142,19 @@ final class CompiledSpriteScene: SKScene {
         self.transparentGround = transparentGround
         self.seed = normalizedRenderSeed(seed)
         super.init(size: .zero)
+        memoryWarning = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.textures.removeAll(keepingCapacity: false)
+                PathRaster.purgeCache()
+            }
+        }
+    }
+
+    deinit {
+        if let memoryWarning { NotificationCenter.default.removeObserver(memoryWarning) }
     }
 
     @available(*, unavailable)
@@ -163,6 +177,7 @@ final class CompiledSpriteScene: SKScene {
         for d in driven { d.node.removeFromParent() }
         driven.removeAll(keepingCapacity: true)
         buildNodes()
+        pruneUnusedTextures()
         lastHeldT = nil  // new nodes stand at their defaults until the next update places them
         return true
     }
@@ -187,6 +202,7 @@ final class CompiledSpriteScene: SKScene {
         groundNode = nil
         if !transparentGround { buildBackground() }
         buildNodes()
+        pruneUnusedTextures()
         lastHeldT = nil  // new nodes stand at their defaults until the next update places them
         skLog.notice("built \(self.driven.count) nodes at \(self.size.width)x\(self.size.height) scene=\(ObjectIdentifier(self).debugDescription)")
     }
@@ -503,8 +519,22 @@ final class CompiledSpriteScene: SKScene {
         let tex = SKTexture(image: make())
         textures[key] = tex
         // A long typing reveal bakes many states: keep the cache bounded.
-        if textures.count > 512 { textures.removeAll(keepingCapacity: true); textures[key] = tex }
+        if textures.count > 128 { pruneUnusedTextures() }
+        if textures.count > 128 { textures.removeAll(keepingCapacity: true) }
+        textures[key] = tex
         return tex
+    }
+
+    /// Morphs and path keyframes mint a new drawing every tick. Drop textures
+    /// no node is showing, or a loop fills hundreds of megabytes of bitmaps
+    /// the scene will never ask for again.
+    private func pruneUnusedTextures() {
+        var live = Set<ObjectIdentifier>()
+        for d in driven {
+            if let tex = d.node.texture { live.insert(ObjectIdentifier(tex)) }
+        }
+        if let tex = groundNode?.texture { live.insert(ObjectIdentifier(tex)) }
+        textures = textures.filter { live.contains(ObjectIdentifier($0.value)) }
     }
 
     private func circleTexture(soft: Bool) -> SKTexture {

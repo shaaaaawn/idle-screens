@@ -67,7 +67,13 @@ final class TVAppState {
     var viewers: Int?
     var overlayText: String?
     var currentSpecJSON: JSONValue?
-    var compiledScene: [CompiledLayer] = []
+    var compiledScene: [CompiledLayer] = [] {
+        didSet {
+            CrashReporter.shared.noteRendering(
+                channelId: selectedChannelId,
+                entityCount: compiledScene.reduce(0) { $0 + $1.entities.count })
+        }
+    }
     var specBackground: SpecSubset.Background?
     /// 0…1 frame persistence declared by the scene (motion smear).
     var specGhosting: Double = 0

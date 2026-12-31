@@ -1,22 +1,33 @@
 import Foundation
+import UIKit
+#if os(iOS)
 import MetricKit
+#endif
 
 /// Captures crash/hang diagnostics so a device-only failure isn't invisible.
 ///
-/// MetricKit hands over the *previous* run's diagnostics shortly after launch
-/// (crashes, hangs, CPU-exception kills). We persist a compact summary — type,
-/// termination reason, top frames — plus a breadcrumb naming the channel that
-/// was on screen, so a repeat crash can be tied to a specific scene instead of
-/// guessed at.
+/// On iOS, MetricKit hands over the *previous* run's diagnostics shortly after
+/// launch (crashes, hangs, CPU-exception kills). MetricKit is unavailable on
+/// tvOS, so the TV app records uncaught exceptions and fatal signals as they
+/// happen, and treats a launch that finds the previous run still marked
+/// "running" as an unclean exit — the shape a jetsam kill takes, since SIGKILL
+/// cannot be caught.
+///
+/// We persist a compact summary — type, termination reason, top frames — plus
+/// a breadcrumb naming the channel that was on screen, so a repeat crash can
+/// be tied to a specific scene instead of guessed at.
 ///
 /// Inspect with:
 /// `xcrun simctl launch <device> com.hermosalabs.idlescreens -print-diagnostics`
+/// Shared by the iOS and tvOS apps. Nothing is uploaded: the Apple apps ship
+/// no analytics SDK, and there is no project key to send one.
 @MainActor
 final class CrashReporter: NSObject {
     static let shared = CrashReporter()
 
     private let breadcrumbKey = "diagnostics.lastRenderedChannel"
     private let loadKey = "diagnostics.renderLoadAtExit"
+    private let runningKey = "diagnostics.runInProgress"
 
     private var fileURL: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -24,7 +35,24 @@ final class CrashReporter: NSObject {
     }
 
     func start() {
+        #if os(iOS)
         MXMetricManager.shared.add(self)
+        #else
+        ingestPendingTVReports()
+        installTVHandlers()
+        if UserDefaults.standard.bool(forKey: runningKey) {
+            record(type: "unclean-exit",
+                   reason: "previous run ended without a clean shutdown (jetsam, crash, or force-quit)",
+                   frames: [])
+        }
+        UserDefaults.standard.set(true, forKey: runningKey)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willTerminateNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.markCleanExit() }
+        }
+        #endif
     }
 
     /// Breadcrumb: what's rendering right now. A crash report is far more
@@ -75,8 +103,59 @@ final class CrashReporter: NSObject {
         NSLog("[idle-screens] diagnostic captured: %@ — %@ (channel %@)",
               type, reason, report["channel"] as? String ?? "unknown")
     }
+
+    #if !os(iOS)
+    private func markCleanExit() {
+        UserDefaults.standard.set(false, forKey: runningKey)
+    }
+
+    /// Signal handlers cannot allocate or hop actors. They write a sidecar
+    /// file; the next launch turns that into a normal report.
+    private func ingestPendingTVReports() {
+        let pending = Self.pendingTVURL
+        guard let data = try? Data(contentsOf: pending),
+              let text = String(data: data, encoding: .utf8), !text.isEmpty
+        else { return }
+        try? FileManager.default.removeItem(at: pending)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let type = lines.first ?? "crash"
+        let reason = lines.dropFirst().first ?? "unknown"
+        let frames = Array(lines.dropFirst(2).prefix(8))
+        record(type: type, reason: reason, frames: frames)
+    }
+
+    private func installTVHandlers() {
+        NSSetUncaughtExceptionHandler { exception in
+            CrashReporter.writePendingTVReport(
+                type: "exception",
+                reason: "\(exception.name.rawValue): \(exception.reason ?? "")",
+                frames: exception.callStackSymbols)
+        }
+        for sig in [SIGABRT, SIGILL, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP] {
+            signal(sig) { received in
+                CrashReporter.writePendingTVReport(
+                    type: "signal",
+                    reason: "signal \(received)",
+                    frames: Thread.callStackSymbols)
+                signal(received, SIG_DFL)
+                raise(received)
+            }
+        }
+    }
+
+    nonisolated private static var pendingTVURL: URL {
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        return dir.appendingPathComponent("diagnostics.pending")
+    }
+
+    nonisolated private static func writePendingTVReport(type: String, reason: String, frames: [String]) {
+        let body = ([type, reason] + frames.prefix(8)).joined(separator: "\n")
+        try? body.data(using: .utf8)?.write(to: pendingTVURL, options: .atomic)
+    }
+    #endif
 }
 
+#if os(iOS)
 /// Plain, Sendable summary lifted out of MetricKit's non-Sendable payloads
 /// before hopping to the main actor.
 private struct CapturedDiagnostic: Sendable {
@@ -131,3 +210,4 @@ extension CrashReporter: MXMetricManagerSubscriber {
         }
     }
 }
+#endif

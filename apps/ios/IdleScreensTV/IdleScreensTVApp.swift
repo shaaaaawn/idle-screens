@@ -51,6 +51,12 @@ struct IdleScreensTVApp: App {
             .environment(appState)
             .preferredColorScheme(.dark)
             .task {
+                // Crash/hang capture: MetricKit delivers the previous
+                // run's diagnostics shortly after launch.
+                CrashReporter.shared.start()
+                if LaunchOptions.has("-print-diagnostics") {
+                    CrashReporter.shared.printReports()
+                }
                 appState.startGalleryRefresh()
                 TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
