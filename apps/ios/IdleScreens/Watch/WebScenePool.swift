@@ -167,8 +167,13 @@ final class WebScenePool {
             }
         }
         if keepSnapshots { return }
-        // Pictures only help within one visit; on the next the scene has moved on.
-        let stale = snapshotOrder.filter { channelId == nil || $0.hasPrefix("\(channelId!)#") }
+        // Pictures only help within one visit; on the next the scene has moved
+        // on. The live one stays while the feed is open: flipping straight
+        // back should slide in the scene just seen, not an older still.
+        let stale = snapshotOrder.filter { key in
+            guard let channelId else { return true }
+            return key.hasPrefix("\(channelId)#") && key != Self.snapshotKey(channelId, nil)
+        }
         stale.forEach { snapshots[$0] = nil }
         snapshotOrder.removeAll { stale.contains($0) }
     }

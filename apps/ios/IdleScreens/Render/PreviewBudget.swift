@@ -64,6 +64,10 @@ final class PreviewBudget {
         PreviewBudget(ceiling: ceiling, recovery: recovery, observePressure: false)
     }
 
+    /// Whether another preview could animate, for a tile deciding if its scene
+    /// is worth fetching.
+    var hasRoom: Bool { occupied.count < min(ceiling, allowance) }
+
     /// Take the lowest free slot number, or nil if the gallery is already full.
     /// Numbered rather than counted so the budget stays *revocable*: when
     /// pressure drops the allowance to N, every holder above N stops animating

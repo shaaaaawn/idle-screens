@@ -1,5 +1,20 @@
 import SwiftUI
 
+/// A scene ready to draw, and whether drawing it would show anything. Made off
+/// the main thread: a wall being scrolled needs one per tile coming in, and
+/// the visibility check used to run again on every redraw.
+struct DrawableScene: Sendable {
+    let layers: [CompiledLayer]
+    let isVisible: Bool
+
+    nonisolated static func compiled(_ spec: SpecSubset, seed: Int,
+                                     budget: (layers: Int, entities: Int)) async -> DrawableScene {
+        let layers = spec.compile(seed: seed, budget: budget)
+        return DrawableScene(layers: layers,
+                             isVisible: SceneVisibility.verdict(layers: layers, background: spec.background) == .visible)
+    }
+}
+
 /// Live, animated native preview of a channel's scene spec — used for
 /// gallery tiles and poster cards. Compiles the spec once per appearance
 /// and renders at the 30fps tier; no watchdog (previews never downgrade,
@@ -17,7 +32,11 @@ struct ScenePreviewView: View {
     /// Entity ceiling for the compiled preview (gallery default).
     var entityBudget: Int = SpecSubset.Budget.preview.entities
 
-    @State private var layers: [CompiledLayer]?
+    /// Draw only what moves: nothing until there is an animating scene to show,
+    /// for a tile that already has the channel's picture under it.
+    var overPicture: Bool = false
+
+    @State private var drawable: DrawableScene?
 
     /// Which animation slot this tile holds, if any. Tiles without one still
     /// draw — a single static frame — so the gallery looks the same at rest.
@@ -32,8 +51,10 @@ struct ScenePreviewView: View {
 
     var body: some View {
         ZStack {
-            if let layers {
-                if SceneVisibility.verdict(layers: layers, background: spec.background) == .invisible {
+            if let drawable {
+                if overPicture, slot == nil || !drawable.isVisible {
+                    Color.clear
+                } else if !drawable.isVisible {
                     // This scene would render as a black/blank tile —
                     // deterministic generative art beats broken-looking.
                     ProceduralChannelArt(channelId: fallbackSeed)
@@ -43,9 +64,14 @@ struct ScenePreviewView: View {
                     // 1920x1080pt cost a backing store of that size per tile
                     // (~75 MB at 3x) and jetsam-killed the gallery mid-scroll.
                     NativeSceneView(
-                        layers: layers,
+                        layers: drawable.layers,
                         background: spec.background,
                         tier: .t2,
+                        // Tiles hold their frame while the wall moves under a
+                        // finger, and carry on from it: each one animating is
+                        // a canvas redrawn on the thread that has to scroll.
+                        paused: animates && ScrollActivity.shared.isScrolling,
+                        holdsClock: true,
                         referenceSize: CGSize(width: 1920, height: 1080),
                         // Two independent gates, both required to animate:
                         // `live` is the caller's intent (grids pass false), and
@@ -53,15 +79,19 @@ struct ScenePreviewView: View {
                         staticFrame: !animates
                     )
                 }
-            } else {
+            } else if !overPicture {
                 // One frame of background color while the compile task runs.
                 Color(hex: spec.background?.primaryColor ?? "111114")
             }
         }
         .clipped()
+        .opacity(overPicture && drawable == nil ? 0 : 1)
+        .animation(overPicture ? .easeInOut(duration: 0.4) : nil, value: drawable != nil)
         .task(id: spec) {
-            layers = spec.compile(seed: spec.seed ?? Self.stableSeed(fallbackSeed),
-                                  budget: (SpecSubset.Budget.preview.layers, entityBudget))
+            if overPicture, slot == nil { return }
+            let made = await DrawableScene.compiled(spec, seed: spec.seed ?? Self.stableSeed(fallbackSeed),
+                                                    budget: (SpecSubset.Budget.preview.layers, entityBudget))
+            if !Task.isCancelled { drawable = made }
         }
         #if DEBUG
         // Proves the @Observable read in `animates` actually re-invokes body

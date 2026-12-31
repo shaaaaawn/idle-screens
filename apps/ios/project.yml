@@ -54,6 +54,8 @@ targets:
           - StackSansNotch-SemiBold.ttf
           - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
+        # Without it a 120 Hz iPhone runs the app's own animations at 60.
+        CADisableMinimumFrameDurationOnPhone: true
         # iPhone: sideways is allowed so the feed can turn; OrientationPolicy
         # (App/Orientation.swift) narrows it to portrait everywhere else.
         UISupportedInterfaceOrientations:

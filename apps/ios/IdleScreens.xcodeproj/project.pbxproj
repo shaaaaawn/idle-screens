@@ -79,6 +79,7 @@
 		3B95E3E2C09395C255A3539F /* ChannelKeysSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 685D94682C689CE876BDD39E /* ChannelKeysSheet.swift */; };
 		3C099A17EDC378F5095AAA21 /* LaunchOptionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D604E475CA42DF46ADFD8F85 /* LaunchOptionsTests.swift */; };
 		3D184EF0FB967E5B3251499A /* WebScenePool.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63E00BD543E8978DD1EBB553 /* WebScenePool.swift */; };
+		3D184EF0FB967E5B32514990 /* ChannelPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63E00BD543E8978DD1EBB550 /* ChannelPicture.swift */; };
 		3D2C49E6CF369E0EAD775292 /* FieldBackground.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3EBF33753AD96D3E4936C2D /* FieldBackground.swift */; };
 		3EF0AC464EDBC7A434553D5C /* PairedTVView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 773AA4A5F9D47466B26A7AA9 /* PairedTVView.swift */; };
 		3F67230A14ABFC7853C08929 /* ChannelRole.swift in Sources */ = {isa = PBXBuildFile; fileRef = 448C1316E08161072D168168 /* ChannelRole.swift */; };
@@ -491,6 +492,7 @@
 		5FAF2CAEEF3EC53EBCE656C8 /* KeychainHelper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainHelper.swift; sourceTree = "<group>"; };
 		60263E22DBC4604471719D8B /* AppReviewReadinessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppReviewReadinessTests.swift; sourceTree = "<group>"; };
 		63E00BD543E8978DD1EBB553 /* WebScenePool.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebScenePool.swift; sourceTree = "<group>"; };
+		63E00BD543E8978DD1EBB550 /* ChannelPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChannelPicture.swift; sourceTree = "<group>"; };
 		64B5A0CBD688755360E23C34 /* NativeSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeSceneView.swift; sourceTree = "<group>"; };
 		64D757754C3AA6ACA6EACBF6 /* PairingSheetAnchorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingSheetAnchorTests.swift; sourceTree = "<group>"; };
 		65CBC0B9D1A28E3D7A1FEEDF /* ThumbImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbImage.swift; sourceTree = "<group>"; };
@@ -926,6 +928,7 @@
 				6A7837B2C4483DFA183A8676 /* ComposerSheet.swift */,
 				212796CA3B1CF2A7C5513499 /* GalleryView.swift */,
 				63E00BD543E8978DD1EBB553 /* WebScenePool.swift */,
+				63E00BD543E8978DD1EBB550 /* ChannelPicture.swift */,
 				F75E101275D2605B4DC98F26 /* WebSceneView.swift */,
 			);
 			path = Watch;
@@ -1464,6 +1467,7 @@
 				E8A35E08A77232E6101B38C2 /* TokenHandoffSheet.swift in Sources */,
 				CD4EA14CBC7CC6587843DFF1 /* WatchFeedView.swift in Sources */,
 				3D184EF0FB967E5B3251499A /* WebScenePool.swift in Sources */,
+				3D184EF0FB967E5B32514990 /* ChannelPicture.swift in Sources */,
 				63E629BAF2C1E50555C3F779 /* WebSceneView.swift in Sources */,
 				B4B2850282998902A2467145 /* WipeMask.swift in Sources */,
 			);

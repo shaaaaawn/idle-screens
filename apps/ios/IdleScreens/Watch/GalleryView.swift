@@ -123,8 +123,15 @@ struct GalleryView: View {
         // Four of each category at once, two by two: you can compare them
         // without dragging a strip sideways, and "All N" opens the rest.
         let totals = Dictionary(allSections.map { ($0.id, $0.channels.count) }, uniquingKeysWith: { a, _ in a })
-        ForEach(shelves) { shelf in
+        let shelves = self.shelves
+        ForEach(Array(shelves.enumerated()), id: \.element.id) { index, shelf in
             SectionGrid(shelf: shelf, total: totals[shelf.id] ?? shelf.channels.count, columns: gridColumns, cardWidth: gridCardWidth)
+                // The pictures of the next two shelves, before the thumb
+                // reaches them.
+                .onAppear {
+                    PictureStore.shared.prefetch(shelves.dropFirst(index + 1).prefix(2)
+                        .flatMap { $0.channels.prefix(gridColumns * 2) }, from: app.gallery)
+                }
         }
         if !app.channels.isEmpty {
             NavigationLink {
@@ -249,6 +256,7 @@ struct GalleryView: View {
                           alignment: .leading, spacing: GalleryGrid.spacing) {
                     ForEach(found) { channel in
                         ChannelCard(channel: channel, width: width, peers: found)
+                            .onAppear { PictureStore.shared.prefetch(after: channel, in: found, from: app.gallery) }
                     }
                 }
                 .padding(.horizontal, DeviceScale.margin(scale))
@@ -340,6 +348,7 @@ private struct OnNowRail: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu { CardMenu(channel: channel) { reportTarget = channel; showReport = true } }
+                        .onAppear { PictureStore.shared.prefetch(after: channel, in: channels, count: 3, from: app.gallery) }
                     }
                 }
                 .padding(.horizontal, DeviceScale.margin(scale))
@@ -532,6 +541,7 @@ private struct ShelfGridView: View {
                               alignment: .leading, spacing: GalleryGrid.spacing) {
                         ForEach(shown) { channel in
                             ChannelCard(channel: channel, width: width, peers: shown)
+                                .onAppear { PictureStore.shared.prefetch(after: channel, in: shown, from: app.gallery) }
                         }
                     }
                 }
@@ -790,63 +800,66 @@ private struct GridWidthKey: PreferenceKey {
 
 // MARK: - Preview tile (shared)
 
-/// Live scene preview when the channel publishes a spec; a classic saver
-/// from its native port; otherwise the viewer-captured thumb; otherwise the
-/// channel's generative art — never a bare placeholder.
+/// A channel on the wall: its picture first, and, once the wall has come to
+/// rest on it, its scene moving over that picture.
+///
+/// The scene is a document of up to 800 KB, compiled and then drawn 30 times a
+/// second on the thread that scrolls. Every tile used to fetch its own on the
+/// way past; now only the few that will animate do.
 struct ChannelPreviewTile: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
+    /// On screen, with nothing moving, for long enough to be looked at.
+    @State private var resting = false
 
     var body: some View {
         // Artwork, so dark in either appearance: the placeholder sits under
         // white titles, and a light one would swallow them.
-        art.environment(\.colorScheme, .dark)
-            // The listing is slim: the scene this draws is fetched as the
-            // tile shows, and lands in `channel` when it does.
-            .onAppear { app.wantDetail(channel) }
-            .onDisappear { app.unwantDetail(channel.id) }
-    }
-
-    @ViewBuilder
-    private var art: some View {
-        if let spec = channel.spec {
-            ScenePreviewView(spec: spec, fallbackSeed: channel.id)
-        } else if let kind = ClassicSaverKind.supported(id: channel.classicSaverId) {
-            // A classic saver has no layers to preview and the server has no
-            // thumb for it (404), which left every tank a dot on the wall.
-            // One still from the native port, with the tank's own steered
-            // look — the same field the viewer opens into.
-            let still = ClassicPosterImage(kind: kind,
-                                           seed: ClassicSaverKind.seed(forChannel: channel.id),
-                                           params: channel.classicParams)
-            if kind.prefersServerThumb {
-                // The real 3D tank when the server has rendered one; the
-                // native still until then, and whenever the thumb 404s.
-                // Upright for an upright tile, so the tank is composed for
-                // the card, not cropped from TV art.
-                GeometryReader { geo in
-                    ThumbImage(urls: [app.gallery.thumbURL(for: channel.id, portrait: geo.size.height > geo.size.width)]) { still }
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                }
-            } else {
-                still
+        ZStack {
+            ChannelPicture(channel: channel, shape: PictureStore.shape(of: channel), placeholder: .appSurface) {
+                SceneStandIn(channel: channel)
             }
-        } else {
-            // Before its scene has loaded, and for a scene this phone cannot
-            // draw: the server's picture. Drawn art only once both are in.
-            GeometryReader { geo in
-                ThumbImage(urls: app.gallery.stillURLs(for: channel.id)) {
-                    if channel.detailLoaded {
-                        ProceduralChannelArt(channelId: channel.id)
-                    } else {
-                        Color.appSurface
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-                .clipped()
+            if resting, let spec = channel.spec {
+                ScenePreviewView(spec: spec, fallbackSeed: channel.id, overPicture: true)
             }
         }
+        .environment(\.colorScheme, .dark)
+        .task {
+            try? await Task.sleep(for: .milliseconds(350))
+            await ScrollActivity.shared.settled(within: .seconds(60))
+            guard !Task.isCancelled, PreviewBudget.shared.hasRoom else { return }
+            resting = true
+            app.wantDetail(channel)
+        }
+        .onDisappear {
+            if resting { app.unwantDetail(channel.id) }
+            resting = false
+        }
+    }
+}
+
+/// For a channel the server has no picture of: its scene as a still, drawn
+/// here; a classic saver from its native port; otherwise the channel's
+/// generative art. Never a bare placeholder.
+private struct SceneStandIn: View {
+    @Environment(AppState.self) private var app
+    let channel: PublicChannel
+
+    var body: some View {
+        Group {
+            if let spec = channel.spec {
+                ScenePreviewView(spec: spec, fallbackSeed: channel.id, live: false)
+            } else if let kind = ClassicSaverKind.supported(id: channel.classicSaverId) {
+                ClassicPosterImage(kind: kind, seed: ClassicSaverKind.seed(forChannel: channel.id),
+                                   params: channel.classicParams)
+            } else if channel.detailLoaded {
+                ProceduralChannelArt(channelId: channel.id)
+            } else {
+                Color.appSurface
+            }
+        }
+        .onAppear { app.wantDetail(channel) }
+        .onDisappear { app.unwantDetail(channel.id) }
     }
 }
 

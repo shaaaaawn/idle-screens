@@ -16,22 +16,27 @@ struct RecordedSceneView: View {
     var animating: Bool = true
     /// Tiles in the zoomed-out timeline: fewer entities, never animated.
     var thumbnail: Bool = false
-    @State private var layers: [CompiledLayer]?
+    @State private var drawable: DrawableScene?
+
+    /// Under a finger the picture holds: redrawing a full-screen canvas while
+    /// it slides is what the slide stuttered on.
+    private var paused: Bool { !animating || ScrollActivity.shared.isScrolling }
 
     var body: some View {
         ZStack {
             if let spec = scene.spec {
                 Color(hex: spec.background?.primaryColor ?? "111114")
-                if let layers {
-                    if SceneVisibility.verdict(layers: layers, background: spec.background) == .invisible {
+                if let drawable {
+                    if !drawable.isVisible {
                         // This scene would render as a black/blank tile or
                         // page — deterministic generative art beats
                         // broken-looking, same guard as ScenePreviewView.
                         ProceduralChannelArt(channelId: channelId)
                     } else {
-                        NativeSceneView(layers: layers, background: spec.background,
+                        NativeSceneView(layers: drawable.layers, background: spec.background,
                                         tier: thumbnail ? .t2 : .t3,
-                                        paused: !animating,
+                                        paused: paused,
+                                        holdsClock: true,
                                         staticFrame: thumbnail)
                             .transition(.opacity)
                     }
@@ -40,7 +45,8 @@ struct RecordedSceneView: View {
                 ClassicSaverView(kind: kind,
                                  seed: scene.seed ?? ClassicSaverKind.seed(forChannel: channelId),
                                  tier: thumbnail ? .t2 : .t3,
-                                 live: animating && !thumbnail)
+                                 live: !thumbnail,
+                                 paused: paused)
             } else {
                 // A classic saver with no native port. Say so rather than
                 // show a black page that looks like a failure.
@@ -59,12 +65,13 @@ struct RecordedSceneView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: layers != nil)
+        .animation(.easeInOut(duration: 0.3), value: drawable != nil)
         .task(id: scene.id) {
             guard let spec = scene.spec else { return }
-            layers = spec.compile(seed: scene.seed ?? spec.seed ?? 0,
-                                  budget: thumbnail ? SpecSubset.Budget.preview
-                                                    : SpecSubset.Budget.fullscreen)
+            let made = await DrawableScene.compiled(spec, seed: scene.seed ?? spec.seed ?? 0,
+                                                    budget: thumbnail ? SpecSubset.Budget.preview
+                                                                      : SpecSubset.Budget.fullscreen)
+            if !Task.isCancelled { drawable = made }
         }
     }
 }

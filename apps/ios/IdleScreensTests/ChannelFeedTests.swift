@@ -200,6 +200,19 @@ final class FeedOrderTests: XCTestCase {
 /// screen and the old one selected: chrome over a black scene, no web view,
 /// until you swiped away and back.
 final class FeedSelectionTests: XCTestCase {
+    func testThePageRunningChangesOnlyOnceTheNextHasLanded() {
+        let pages = ["a", "b", "c"]
+        XCTAssertEqual(FeedSelection.active("a", selected: "b", settled: nil, among: pages), "a",
+                       "past halfway, still moving: the page being left keeps running")
+        XCTAssertEqual(FeedSelection.active("a", selected: "b", settled: "a", among: pages), "a")
+        XCTAssertEqual(FeedSelection.active("a", selected: "b", settled: "b", among: pages), "b")
+    }
+
+    func testAPageThatLeftTheFeedStopsRunningAtOnce() {
+        XCTAssertEqual(FeedSelection.active("gone", selected: "b", settled: nil, among: ["b"]), "b")
+        XCTAssertNil(FeedSelection.active("gone", selected: nil, settled: nil, among: []))
+    }
+
     func testThePageOnScreenWinsOnceTheScrollIsAtRest() {
         XCTAssertEqual(FeedSelection.correction(selected: "old", settled: "new", among: ["new", "old"]), "new")
     }
@@ -281,5 +294,57 @@ final class ChannelFeedOnNowTests: XCTestCase {
         let latest = (0..<20).map { channel("c\($0)") }
         let rail = ChannelFeed.onNow(lead: [], following: [], watchedNow: [], latest: latest, owned: [], limit: 14)
         XCTAssertEqual(rail.count, 14)
+    }
+}
+
+final class ClockHoldTests: XCTestCase {
+    func testMotionCarriesOnFromTheFrameItStoppedOn() {
+        let t0 = Date(timeIntervalSince1970: 1_000)
+        var hold = ClockHold()
+        XCTAssertEqual(hold.date(t0), t0)
+        hold.set(true, now: t0 + 5)
+        XCTAssertEqual(hold.date(t0 + 9), t0 + 5, "held")
+        hold.set(true, now: t0 + 9)
+        hold.set(false, now: t0 + 15)
+        XCTAssertEqual(hold.date(t0 + 15), t0 + 5, "no jump on release")
+        XCTAssertEqual(hold.date(t0 + 18), t0 + 8)
+    }
+}
+
+@MainActor
+final class ScrollActivityTests: XCTestCase {
+    func testMovingUntilTheLastScrollViewStops() {
+        let activity = ScrollActivity(), outer = UUID(), inner = UUID()
+        activity.set(outer, moving: true)
+        activity.set(inner, moving: true)
+        activity.set(outer, moving: false)
+        XCTAssertTrue(activity.isScrolling)
+        activity.set(inner, moving: false)
+        XCTAssertFalse(activity.isScrolling)
+    }
+
+    func testAWaitIsBoundedForSomeoneWhoNeverStops() async {
+        let activity = ScrollActivity()
+        activity.set(UUID(), moving: true)
+        await activity.settled(within: .milliseconds(120))
+        XCTAssertTrue(activity.isScrolling)
+    }
+}
+
+@MainActor
+final class PictureStoreTests: XCTestCase {
+    func testAPictureIsAskedForAgainOnlyWhenTheChannelChanged() {
+        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: true, age: 9_999, wanted: 10))
+        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: true, age: 0, wanted: 11))
+        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: false, age: 10, wanted: 10))
+        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: false, age: 301, wanted: 10))
+    }
+
+    func testTheServerSaysWhichSceneAPictureIsOf() {
+        XCTAssertTrue(PictureStore.isCurrent(card: "current", at: nil, wanted: 5))
+        XCTAssertFalse(PictureStore.isCurrent(card: "previous", at: nil, wanted: 5))
+        XCTAssertTrue(PictureStore.isCurrent(card: nil, at: nil, wanted: 5))
+        XCTAssertTrue(PictureStore.isCurrent(card: "stored", at: "6", wanted: 5))
+        XCTAssertFalse(PictureStore.isCurrent(card: "stored", at: "4", wanted: 5))
     }
 }

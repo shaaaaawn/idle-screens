@@ -36,6 +36,9 @@ extension AppState {
             }
             channels = fresh + added
             details.refresh(channels)
+            #if os(iOS)
+            PictureStore.shared.prune(keeping: Set(channels.map(\.id)).union(keyring))
+            #endif
             if let fresh = await shelves { categories = fresh }
             galleryError = nil
             galleryLoadedAt = Date()

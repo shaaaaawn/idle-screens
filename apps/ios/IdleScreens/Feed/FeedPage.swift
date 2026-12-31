@@ -1,3 +1,4 @@
+import Observation
 import SwiftUI
 import UIKit
 
@@ -26,9 +27,10 @@ struct FeedPage: View {
     /// attribution the live caption wants.
     @State private var liveEvent: ChannelEvent?
     @State private var showOverview = false
-    /// 0 at rest, rising to 0.5 halfway between two moments. Drives the
-    /// caption's dissolve, so it is tied to the finger rather than to a timer.
-    @State private var swipeProgress: CGFloat = 0
+    /// How far between two moments the pager is. Held in an object only the
+    /// caption reads: as plain state here, every step of a swipe re-evaluated
+    /// this whole page, stills, glass and all.
+    @State private var swipe = SwipeProgress()
     /// Flipped false→true whenever there is new text to present, which replays
     /// the staggered entrance.
     @State private var captionEntered = false
@@ -38,6 +40,12 @@ struct FeedPage: View {
     /// swipe crosses halfway). See `engineMoment` for who uses which.
     @State private var settledMoment: String? = FeedPage.liveKey
     @State private var scrolling = false
+    /// The page's size, from the feed. A change is the phone turning.
+    var pageSize: CGSize = .zero
+    /// The size the pager was last anchored at (see `ChannelFeedView`, which
+    /// does the same for the other axis).
+    @State private var anchoredSize: CGSize?
+    @State private var turn: Task<Void, Never>?
     /// Changes when the feed was pulled to refresh.
     var refreshToken: Int = 0
     @Binding var chromeHidden: Bool
@@ -76,7 +84,6 @@ struct FeedPage: View {
     @State private var waking = false
     @State private var recalling = false
     @State private var reloadCount = 0
-    @State private var pulse = false
     /// The private gate's "Add a key" sheet.
     @State private var showAddKey = false
     /// Bumped when the gate's sheet closes with a key held, so the live page
@@ -112,7 +119,11 @@ struct FeedPage: View {
     /// drawn by the web (a 3D tank), the live page gives its WebView up — two
     /// three.js contexts is how a 13 Pro gets jettisoned. Coming back to live
     /// pays a reload; that is the right side of the trade.
+    ///
+    /// Only once the swipe has left the live page: giving it up as the swipe
+    /// crossed halfway swapped the live scene for its still in plain view.
     private var historyHoldsTheEngine: Bool {
+        guard let settledMoment, settledMoment != Self.liveKey else { return false }
         guard let stop = stops.first(where: { Self.key($0) == engineMoment }) else { return false }
         return app.scenes.scene(channelId: channelId, sceneId: stop.sceneId)?.needsWebEngine == true
     }
@@ -140,6 +151,10 @@ struct FeedPage: View {
         let tankInvolved = isTank || isTankMoment(moment) || isTankMoment(settledMoment)
         return tankInvolved ? settledMoment : moment
     }
+
+    /// A past scene stays lit until the swipe away from it has landed, and the
+    /// next one lights as it comes in.
+    private func isLit(_ key: String) -> Bool { engineMoment == key || settledMoment == key }
 
     private func isTankMoment(_ key: String?) -> Bool {
         guard let stop = stops.first(where: { Self.key($0) == key }) else { return false }
@@ -169,6 +184,7 @@ struct FeedPage: View {
             Color(hex: backdropHex).ignoresSafeArea()
             Color.black.opacity(0.55).ignoresSafeArea()
 
+            ScrollViewReader { reader in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     livePage
@@ -177,7 +193,7 @@ struct FeedPage: View {
                         .id(Self.liveKey)
                     ForEach(stops) { stop in
                         HistoryMomentPage(channelId: channelId, stop: stop,
-                                          isShowing: isActive && engineMoment == Self.key(stop),
+                                          isShowing: isActive && isLit(Self.key(stop)),
                                           holdingColor: backdropHex)
                             .containerRelativeFrame([.horizontal, .vertical])
                             .momentCard()
@@ -186,9 +202,11 @@ struct FeedPage: View {
                 }
                 .scrollTargetLayout()
             }
-            .modifier(SwipeProgressReader(progress: $swipeProgress))
+            .modifier(SwipeProgressReader(progress: swipe))
             .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $moment)
+            .scrollPosition(id: Binding(get: { moment },
+                                        set: { if !isTurning { moment = $0 } }))
+            .onChange(of: pageSize, initial: true) { _, _ in anchor(reader) }
             .reportsScrolling()
             .modifier(SettleReader(moment: moment, settled: $settledMoment, scrolling: $scrolling))
             .scrollIndicators(.hidden)
@@ -226,6 +244,8 @@ struct FeedPage: View {
                 // Stayed put a moment (not flicking through): load the page a
                 // left swipe lands on, so it arrives already drawn.
                 try? await Task.sleep(for: .seconds(0.9))
+                // Building a web view stalls the main thread for a beat.
+                await ScrollActivity.shared.settled()
                 guard !Task.isCancelled, isActive else { return }
                 prewarmNextOlder()
             }
@@ -235,6 +255,7 @@ struct FeedPage: View {
                 prefetchAroundCurrent()
                 Task { await loadOlderIfNeeded() }
                 replayCaptionEntrance()
+            }
             }
 
             if !chromeHidden {
@@ -313,7 +334,9 @@ struct FeedPage: View {
             if launchPicture == nil {
                 launchPicture = WebScenePool.shared.launchStill(channelId: channelId, signature: channel.lastEventAt)
             }
-            if isActive { activate() }
+            // A page on its way in brings its words with it; only the one the
+            // feed opens on has them rise.
+            if isActive { replayCaptionEntrance(); activate() } else { captionEntered = true }
             // QA / store shots: `-channel <id> -report` opens the Report
             // dialog on that one page, once.
             if Self.launchReportChannel == channelId {
@@ -336,8 +359,27 @@ struct FeedPage: View {
 
     // MARK: Lifecycle
 
+    private var isTurning: Bool { anchoredSize.map { $0 != pageSize } ?? false }
+
+    /// Keep the moment on screen through a turn, as the feed keeps the channel.
+    private func anchor(_ reader: ScrollViewProxy) {
+        guard isTurning else { anchoredSize = pageSize; return }
+        let key = settledMoment ?? moment ?? Self.liveKey
+        let size = pageSize
+        turn?.cancel()
+        moment = key
+        reader.scrollTo(key, anchor: .leading)
+        turn = Task { @MainActor in
+            for pause in [16, 120, 300] {
+                try? await Task.sleep(for: .milliseconds(pause))
+                guard !Task.isCancelled else { return }
+                reader.scrollTo(key, anchor: .leading)
+            }
+            anchoredSize = size
+        }
+    }
+
     private func activate() {
-        replayCaptionEntrance()
         let store = app.store, id = channelId
         session.start(channelId: channelId, seedSpec: live.spec, source: .host,
                       key: { store.token(for: id) })
@@ -444,7 +486,7 @@ struct FeedPage: View {
             // dropping both at once let the dark backdrop through mid-fade.
             if isTank && !(isActive && !historyHoldsTheEngine && liveTankStandInGone) {
                 ClassicSaverView(kind: .metaquarium, seed: ClassicSaverKind.seed(forChannel: channelId),
-                                 params: tankParams)
+                                 params: tankParams, paused: !isActive, restsWhileScrolling: true)
                     .ignoresSafeArea()
                     .transition(.opacity)
             }
@@ -555,7 +597,10 @@ struct FeedPage: View {
             ScenePreviewView(spec: spec, fallbackSeed: channelId, live: false)
                 .ignoresSafeArea()
         } else {
-            Color(hex: backdropHex).ignoresSafeArea()
+            // The server's picture, as on the wall: a channel never opened
+            // yet, whose scene native cannot draw, slid in as a flat colour.
+            ChannelPicture(channel: live, placeholder: Color(hex: backdropHex)) { Color(hex: backdropHex) }
+                .ignoresSafeArea()
         }
     }
 
@@ -646,12 +691,7 @@ struct FeedPage: View {
             .padding(28)
             .glassPanel(shape: RoundedRectangle(cornerRadius: 22))
         } else if session.phase == .connecting {
-            Circle()
-                .fill(Color.primary.opacity(0.18))
-                .frame(width: 10, height: 10)
-                .scaleEffect(pulse ? 1.6 : 0.8)
-                .animation(.easeInOut(duration: 1).repeatForever(autoreverses: true), value: pulse)
-                .onAppear { pulse = true }
+            if isActive { ConnectingDot() }
         }
     }
 
@@ -725,12 +765,11 @@ struct FeedPage: View {
         .animation(.easeInOut(duration: 0.35), value: topScheme)
         .animation(.easeInOut(duration: 0.35), value: footScheme)
         // Flipping channels: the chrome belongs to its page, so it leaves and
-        // arrives with it — but faded and softened while in flight, so two
-        // channels' names are never legible at once.
+        // arrives with it — but faded while in flight, so two channels' names
+        // are never legible at once. No blur: over this much glass it cost
+        // more than a frame, every frame of the flip.
         .scrollTransition(.interactive, axis: .vertical) { content, phase in
-            content
-                .opacity(phase.isIdentity ? 1 : 0)
-                .blur(radius: phase.isIdentity ? 0 : 6)
+            content.opacity(phase.isIdentity ? 1 : 0)
         }
         // Sideways the Dynamic Island and the corners are on the left and
         // right: clear them as well as the margin.
@@ -745,7 +784,12 @@ struct FeedPage: View {
     /// channel's past is the row of story segments above.
     private var topBar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if !stops.isEmpty { momentSegments }
+            // Always holds its line, so the bar does not drop when the history
+            // lands a moment after the page does.
+            momentSegments
+                .opacity(stops.isEmpty ? 0 : 1)
+                .animation(.easeInOut(duration: 0.25), value: stops.isEmpty)
+                .accessibilityHidden(stops.isEmpty)
 
             HStack(spacing: 10) {
                 if showsBack {
@@ -875,15 +919,13 @@ struct FeedPage: View {
     /// Bottom-left: the scene's name largest, then who made it and on what.
     ///
     /// Leaving is tied to the FINGER: by a quarter of the way into a swipe the
-    /// text has dissolved (fade + blur + a slight lift, like breath off glass),
+    /// text has dissolved (a fade and a slight lift),
     /// so the words never ride across the screen attached to the wrong picture.
     /// The content swaps while it is invisible. Arriving is a fast staggered
     /// rise — title, then artist, then the small print — replayed for each new
     /// moment and each new channel.
     private var caption: some View {
         let event = currentStop?.event ?? liveEvent
-        // 0 (gone) … 1 (fully present), from how far between pages we are.
-        let presence = 1 - min(1, swipeProgress / 0.24)
         return VStack(alignment: .leading, spacing: 8) {
             Text(sceneTitle)
                 .font(.brand(26, relativeTo: .title2))
@@ -933,10 +975,9 @@ struct FeedPage: View {
         // OPPOSITE tone to the text, or it just smudges it.
         .shadow(color: (footScheme == .light ? Color.white : Color.black).opacity(captionExpanded ? 0 : 0.6),
                 radius: 6, y: 1)
-        .opacity(presence)
-        .blur(radius: (1 - presence) * 9)
-        .offset(y: (1 - presence) * -10)
-        .scaleEffect(0.97 + 0.03 * presence, anchor: .bottomLeading)
+        // The credit lands with the history: grow into it, don't jump.
+        .animation(.easeInOut(duration: 0.25), value: liveEvent?.id)
+        .modifier(CaptionPresence(swipe: swipe))
     }
 
     /// What the info sheet used to hold, now one tap on the caption: the rest
@@ -1355,6 +1396,8 @@ private struct HistoryMomentPage: View {
                 && WebScenePool.shared.has(channelId: channelId, sceneId: stop.sceneId)
             if !warm && scene?.isTank != true {
                 try? await Task.sleep(for: .seconds(0.2))
+                // Building one stalls the main thread: not under a glide.
+                await ScrollActivity.shared.settled()
                 if Task.isCancelled { return }
             }
             engineGranted = true
@@ -1430,18 +1473,62 @@ private struct SettleReader: ViewModifier {
     }
 }
 
+/// 0 at rest, rising to 0.5 halfway between two moments.
+@MainActor @Observable
+private final class SwipeProgress {
+    var value: CGFloat = 0
+}
+
+/// The caption's dissolve, tied to the finger rather than to a timer. Its own
+/// modifier so a swipe re-evaluates this and nothing else.
+private struct CaptionPresence: ViewModifier {
+    let swipe: SwipeProgress
+
+    func body(content: Content) -> some View {
+        // 0 (gone) … 1 (fully present), from how far between pages we are.
+        let presence = 1 - min(1, swipe.value / 0.24)
+        content
+            .opacity(presence)
+            .offset(y: (1 - presence) * -10)
+            .scaleEffect(0.97 + 0.03 * presence, anchor: .bottomLeading)
+    }
+}
+
+/// Still connecting. Says nothing at first: a quick page showed a dot that
+/// blinked out again on every flip.
+private struct ConnectingDot: View {
+    @State private var shown = false
+    @State private var pulse = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.primary.opacity(0.18))
+            .frame(width: 10, height: 10)
+            .scaleEffect(pulse ? 1.6 : 0.8)
+            .animation(.easeInOut(duration: 1).repeatForever(autoreverses: true), value: pulse)
+            .opacity(shown ? 1 : 0)
+            .task {
+                try? await Task.sleep(for: .seconds(1.2))
+                guard !Task.isCancelled else { return }
+                pulse = true
+                withAnimation(.easeIn(duration: 0.3)) { shown = true }
+            }
+    }
+}
+
 private struct SwipeProgressReader: ViewModifier {
-    @Binding var progress: CGFloat
+    let progress: SwipeProgress
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { geo in
                 let width = max(1, geo.containerSize.width)
                 let pages = geo.contentOffset.x / width
-                // Quantised: the caption needs ~25 steps, not 120 a second.
-                return (abs(pages - pages.rounded()) * 50).rounded() / 50
+                // Fine enough that a slow drag fades without steps; nothing
+                // reported past the point where the caption has gone.
+                return min(0.24, (abs(pages - pages.rounded()) * 200).rounded() / 200)
             } action: { _, now in
-                progress = now
+                progress.value = now
             }
         } else {
             content
