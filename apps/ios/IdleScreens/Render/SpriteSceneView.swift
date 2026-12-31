@@ -119,6 +119,24 @@ final class CompiledSpriteScene: SKScene {
     private var driven: [Driven] = []
     private var textures: [String: SKTexture] = [:]
     private var pathTextures: [String: PathTexture] = [:]
+    /// Pixel cost of each entry in `textures`. Path textures live in both
+    /// dictionaries and are counted once, here.
+    private var textureCost: [String: Int] = [:]
+    private var textureBytes = 0
+    /// Texture count after the last prune. Playback prunes only once the
+    /// cache has grown past this, so a scene already showing more than the
+    /// budget does not drop and re-bake the same glyphs every frame.
+    private var texturesAtLastPrune = 0
+    /// Unused textures may sit until this many bytes. Live textures stay
+    /// even when the scene itself is heavier: dropping those redraws them.
+    #if os(tvOS)
+    private static let textureBudget = 48 << 20
+    #else
+    private static let textureBudget = 128 << 20
+    #endif
+    /// Tests read the cache the playback prune is supposed to bound.
+    var cachedTextureCount: Int { textures.count }
+    var cachedTextureBytes: Int { textureBytes }
     private struct PathTexture {
         let texture: SKTexture
         let size: CGSize
@@ -153,8 +171,7 @@ final class CompiledSpriteScene: SKScene {
             object: nil, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.textures.removeAll(keepingCapacity: false)
-                self?.pathTextures.removeAll(keepingCapacity: false)
+                self?.dropCachedTextures()
                 PathRaster.purgeCache()
             }
         }
@@ -539,9 +556,27 @@ final class CompiledSpriteScene: SKScene {
 
     private func texture(key: String, _ make: () -> UIImage) -> SKTexture {
         if let cached = textures[key] { return cached }
-        let tex = SKTexture(image: make())
+        let image = make()
+        let tex = SKTexture(image: image)
         textures[key] = tex
+        let cost = Self.byteCost(image)
+        textureCost[key] = cost
+        textureBytes += cost
         return tex
+    }
+
+    private static func byteCost(_ image: UIImage) -> Int {
+        if let cg = image.cgImage { return cg.bytesPerRow * cg.height }
+        let scale = max(image.scale, 1)
+        return Int(image.size.width * scale) * Int(image.size.height * scale) * 4
+    }
+
+    private func dropCachedTextures() {
+        textures.removeAll(keepingCapacity: false)
+        pathTextures.removeAll(keepingCapacity: false)
+        textureCost.removeAll(keepingCapacity: false)
+        textureBytes = 0
+        texturesAtLastPrune = 0
     }
 
     /// Morphs and path keyframes mint a new drawing every tick. Drop textures
@@ -558,6 +593,18 @@ final class CompiledSpriteScene: SKScene {
         if let tex = groundNode?.texture { live.insert(ObjectIdentifier(tex)) }
         textures = textures.filter { live.contains(ObjectIdentifier($0.value)) }
         pathTextures = pathTextures.filter { live.contains(ObjectIdentifier($0.value.texture)) }
+        textureCost = textureCost.filter { textures[$0.key] != nil }
+        textureBytes = textureCost.values.reduce(0, +)
+        texturesAtLastPrune = textures.count
+    }
+
+    /// Drop unused textures once the cache has grown by bytes or by count.
+    /// A count alone lets a long text reveal keep a full canvas per glyph.
+    private func pruneGrownTextures() {
+        guard textures.count > texturesAtLastPrune else { return }
+        if textureBytes > Self.textureBudget || textures.count > texturesAtLastPrune + 128 {
+            pruneUnusedTextures()
+        }
     }
 
     private func circleTexture(soft: Bool) -> SKTexture {
@@ -888,9 +935,7 @@ final class CompiledSpriteScene: SKScene {
         // Typing reveals and cycled glyphs mint a texture per visible state.
         // Drop states no node is showing once the cache grows. `driven` is
         // complete here, so live textures stay.
-        if textures.count > 128 || pathTextures.count > 128 {
-            pruneUnusedTextures()
-        }
+        pruneGrownTextures()
     }
 }
 

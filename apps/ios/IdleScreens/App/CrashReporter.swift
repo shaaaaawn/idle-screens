@@ -30,6 +30,11 @@ final class CrashReporter: NSObject {
     private let breadcrumbKey = "diagnostics.lastRenderedChannel"
     private let loadKey = "diagnostics.renderLoadAtExit"
     private let runningKey = "diagnostics.runInProgress"
+    /// Last breadcrumb written. Morphs re-report the same channel every
+    /// frame; comparing here avoids a UserDefaults read on that path.
+    private var notedChannel: String?
+    private var notedCount: Int?
+    private var notedOnce = false
 
     private var fileURL: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -71,11 +76,19 @@ final class CrashReporter: NSObject {
     /// Breadcrumb: what's rendering right now. A crash report is far more
     /// actionable when it names the scene and how heavy it was.
     func noteRendering(channelId: String?, entityCount: Int? = nil) {
+        // Leaving a channel clears the selection while a sequence or morph
+        // tick can still assign the scene. Keep the last channel so a crash
+        // just after exit still names what was on screen.
+        let channel = channelId ?? notedChannel
         // Keyframes and morphs reassign the scene up to 60 times a second,
         // usually with the same channel and count. Skip the writes when
         // nothing changed so diagnostics stay off the main-thread hot path.
-        if UserDefaults.standard.string(forKey: breadcrumbKey) != channelId {
-            UserDefaults.standard.set(channelId, forKey: breadcrumbKey)
+        if notedOnce, notedChannel == channel, notedCount == entityCount { return }
+        notedOnce = true
+        notedChannel = channel
+        notedCount = entityCount
+        if let channel, UserDefaults.standard.string(forKey: breadcrumbKey) != channel {
+            UserDefaults.standard.set(channel, forKey: breadcrumbKey)
         }
         if let entityCount, UserDefaults.standard.integer(forKey: loadKey) != entityCount {
             UserDefaults.standard.set(entityCount, forKey: loadKey)

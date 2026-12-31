@@ -30,6 +30,31 @@ final class SpriteTierParityTests: XCTestCase {
         XCTAssertEqual(node.anchorPoint, CGPoint(x: 0, y: 1))
     }
 
+    func testSharedPathTexturesKeepEachEntityRadius() throws {
+        // Both radii snap to the same 1/8-octave step, so they share one
+        // raster. Each node still has to take its own r / rKey.
+        let scene = try present(##"{"layers":[{"count":1,"position":{"x":0.3,"y":0.5},"motion":{"type":"static"},"sprite":{"kind":"polygon","radius":[0.100,0.100],"color":"#ffffff","span":"box","path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z"}},{"count":1,"position":{"x":0.7,"y":0.5},"motion":{"type":"static"},"sprite":{"kind":"polygon","radius":[0.104,0.104],"color":"#ffffff","span":"box","path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z"}}]}"##)
+        let nodes = scene.children.compactMap { $0 as? SKSpriteNode }.filter { $0.zPosition == 0 }
+        XCTAssertEqual(nodes.count, 2)
+        let widths = nodes.map(\.size.width).sorted()
+        XCTAssertGreaterThan(widths[1], widths[0] + 1, "the larger radius draws larger")
+        XCTAssertEqual(widths[1] / widths[0], 0.104 / 0.100, accuracy: 0.02)
+    }
+
+    func testATypingRevealDropsTexturesItIsNoLongerShowing() throws {
+        let text = String(repeating: "reveal ", count: 30)
+        let scene = try present("""
+        {"layers":[{"count":1,"position":{"x":0.1,"y":0.1},"motion":{"type":"static"},"sprite":{"kind":"textBlock","text":"\(text)","maxWidth":0.8,"fontSize":0.03,"color":"#ffffff","reveal":{"mode":"typewriter","speed":80}}}]}
+        """)
+        // Each step shows a longer prefix and bakes a new canvas. Unused
+        // canvases must leave, or a long reveal fills the texture cache.
+        for step in 0..<180 {
+            scene.update(TimeInterval(step) * 0.05)
+        }
+        XCTAssertLessThanOrEqual(scene.cachedTextureCount, 8, "only the live reveal state stays")
+        XCTAssertGreaterThan(scene.cachedTextureCount, 0)
+    }
+
     func testAFieldGroundIsItsKeyBandNotBlack() throws {
         let scene = try present(##"{"background":{"type":"field","bands":["#030010","#0a0326","#3a0b5c","#3a0b5c","#14062e"]},"layers":[{"count":1,"sprite":{"kind":"circle","radius":[0.01,0.01],"color":"#fff"},"motion":{"type":"static"}}]}"##)
         let ground = try XCTUnwrap(scene.children.compactMap { $0 as? SKSpriteNode }.first { $0.zPosition == -1 })

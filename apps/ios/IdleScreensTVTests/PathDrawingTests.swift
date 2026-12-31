@@ -248,8 +248,16 @@ final class PathDrawingTests: XCTestCase {
 
     /// A tile rasters its shapes for the size it shows, not the 1920-wide
     /// scene it composes; a full-size view is unchanged.
-    func testTvOSCapsPathRasterSideForMemory() {
+    func testTvOSCapsPathRasterSideForMemory() throws {
         XCTAssertEqual(PathRaster.maxSide, 2048)
+        // A box this large wants well over 2048 px on a side at scale 2.
+        // The clamp has to shrink the bitmap, not only the named constant.
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.9,0.9],"color":"#ffffff","span":"box","path":"M -1 -1 L 1 -1 L 1 1 L -1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 1800, width: 1920, height: 1080, scale: 2))
+        XCTAssertLessThanOrEqual(ras.image.width, Int(PathRaster.maxSide) + 1)
+        XCTAssertLessThanOrEqual(ras.image.height, Int(PathRaster.maxSide) + 1)
+        XCTAssertGreaterThan(max(ras.image.width, ras.image.height), Int(PathRaster.maxSide) - 2)
     }
 
     func testATileRastersForTheSizeItShows() {
