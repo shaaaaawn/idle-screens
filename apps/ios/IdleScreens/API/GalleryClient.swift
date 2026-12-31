@@ -378,8 +378,13 @@ actor GalleryClient {
     /// named, then the usual endpoints. Relative paths resolve against this
     /// client's host.
     nonisolated func stillURLs(for channel: PublicChannel, portrait: Bool) -> [URL] {
+        // `ready` false means the JPEG on the server is the previous scene.
+        // Do not fetch it as the picture of the scene on now.
+        if channel.thumbReady == false { return [] }
         var urls: [URL] = []
-        if let named = channel.thumbUrl, let url = resolveThumb(named) { urls.append(url) }
+        let named = portrait ? (channel.thumbPortraitUrl ?? channel.thumbUrl) : channel.thumbUrl
+        if let named, let url = resolveThumb(named) { urls.append(url) }
+        if channel.thumbReady == true { return urls }
         if portrait {
             urls.append(thumbURL(for: channel.id, portrait: true))
         } else {

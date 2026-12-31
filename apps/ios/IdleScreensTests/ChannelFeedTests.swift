@@ -391,10 +391,14 @@ final class PictureStoreTests: XCTestCase {
     }
 
     func testAPictureIsAskedForAgainOnlyWhenTheChannelChanged() {
-        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: true, age: 9_999, wanted: 10))
-        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: true, age: 0, wanted: 11))
-        XCTAssertTrue(PictureStore.isFresh(held: 10, isCurrent: false, age: 10, wanted: 10))
-        XCTAssertFalse(PictureStore.isFresh(held: 10, isCurrent: false, age: 301, wanted: 10))
+        XCTAssertTrue(PictureStore.isFresh(held: "10", isCurrent: true, age: 9_999, wanted: "10"))
+        XCTAssertFalse(PictureStore.isFresh(held: "10", isCurrent: true, age: 0, wanted: "11"))
+        XCTAssertTrue(PictureStore.isFresh(held: "10", isCurrent: false, age: 10, wanted: "10"))
+        XCTAssertFalse(PictureStore.isFresh(held: "10", isCurrent: false, age: 301, wanted: "10"))
+        XCTAssertTrue(PictureStore.isFresh(held: "a1b2c3d4.1.2", isCurrent: true, age: 0,
+                                           wanted: "a1b2c3d4.1.2"))
+        XCTAssertFalse(PictureStore.isFresh(held: "a1b2c3d4.1.2", isCurrent: true, age: 0,
+                                            wanted: "a1b2c3d4.1.3"))
     }
 
     func testTheServerSaysWhichSceneAPictureIsOf() {

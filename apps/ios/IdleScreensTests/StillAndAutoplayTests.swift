@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import IdleScreens
 
@@ -63,6 +64,31 @@ final class ThumbURLTests: XCTestCase {
         XCTAssertNil(row.thumbUrl)
         XCTAssertNil(row.thumbColors)
     }
+
+    func testTheStillObjectNamesTheUrlVersionAndReadyFlag() throws {
+        let json = ##"{"id":"loft","thumb":{"url":"/c/loft/still.jpg","portraitUrl":"/c/loft/still.jpg?aspect=portrait","version":"a1b2c3d4.1798755592826.1798755592901","ready":true}}"##
+        let row = try JSONDecoder().decode(PublicChannel.self, from: Data(json.utf8))
+        XCTAssertEqual(row.thumbUrl, "/c/loft/still.jpg")
+        XCTAssertEqual(row.thumbPortraitUrl, "/c/loft/still.jpg?aspect=portrait")
+        XCTAssertEqual(row.thumbVersion, "a1b2c3d4.1798755592826.1798755592901")
+        XCTAssertEqual(row.thumbReady, true)
+        XCTAssertEqual(row.pictureStamp, "a1b2c3d4.1798755592826.1798755592901")
+    }
+
+    func testAStillThatIsNotReadyIsNotFetched() throws {
+        let json = ##"{"id":"loft","lastEvent":{"at":9},"thumb":{"url":"/c/loft/still.jpg","version":"a1b2c3d4.1.2","ready":false}}"##
+        let row = try JSONDecoder().decode(PublicChannel.self, from: Data(json.utf8))
+        let gallery = GalleryClient(baseURL: URL(string: "https://idlescreens.com")!)
+        XCTAssertEqual(row.thumbReady, false)
+        XCTAssertTrue(gallery.stillURLs(for: row, portrait: false).isEmpty)
+        XCTAssertEqual(row.pictureStamp, "a1b2c3d4.1.2")
+    }
+
+    func testAChannelWithNoSceneAnswersNoStill() {
+        XCTAssertTrue(ThumbImage<EmptyView>.isMissing(status: 404))
+        XCTAssertFalse(ThumbImage<EmptyView>.isTransient(status: 404))
+        XCTAssertTrue(ThumbImage<EmptyView>.isTransient(status: 202))
+    }
 }
 
 @MainActor
@@ -109,14 +135,14 @@ final class PictureStoreDiskTests: XCTestCase {
                                     lastEventAt: 42, access: "private")
         let store = PictureStore(directory: dir, privateDirectory: priv)
         await store.keepLocal(image, data: data, channel: channel, shape: .card)
-        XCTAssertEqual(store.heldVersion("loft", .card), 42)
+        XCTAssertEqual(store.heldVersion("loft", .card), "42")
         XCTAssertFalse(store.heldIsCurrent("loft", .card))
         XCTAssertTrue(store.isLocal("loft", .card))
-        XCTAssertFalse(store.needsLocalRedraw("loft", .card, wanted: 42),
+        XCTAssertFalse(store.needsLocalRedraw("loft", .card, wanted: "42"),
                        "the same scene is not drawn again")
-        XCTAssertTrue(store.needsLocalRedraw("loft", .card, wanted: 43),
+        XCTAssertTrue(store.needsLocalRedraw("loft", .card, wanted: "43"),
                       "a newer scene is drawn again")
-        XCTAssertFalse(PictureStore.isFresh(held: 42, isCurrent: false, age: 0, wanted: 43))
+        XCTAssertFalse(PictureStore.isFresh(held: "42", isCurrent: false, age: 0, wanted: "43"))
     }
 
     func testAPrivateServerStillIsReadEvenWhenThePublicCacheHasALocalDrawing() async throws {

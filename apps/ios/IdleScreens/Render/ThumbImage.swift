@@ -71,10 +71,13 @@ struct ThumbImage<Fallback: View>: View {
     }
 
     /// An answer that says "not now", not "no picture": the request is worth
-    /// asking again.
+    /// asking again. A channel with no scene answers 404, which is no still.
     nonisolated static func isTransient(status: Int) -> Bool {
         status == 202 || status == 408 || status == 429 || status >= 500
     }
+
+    /// The server has no still for this channel.
+    nonisolated static func isMissing(status: Int) -> Bool { status == 404 }
 
     /// A raster picture of the channel that was asked for.
     nonisolated static func isStill(status: Int, requested: URL, answered: URL?, type: String?) -> Bool {

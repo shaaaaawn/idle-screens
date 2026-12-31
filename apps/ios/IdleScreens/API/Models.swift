@@ -51,8 +51,26 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
     /// `thumbnailUrl`, `thumb`, `ogUrl`, …). Nil: the app asks `/og.jpg` and
     /// `/thumb` as before, then draws a still on device.
     let thumbUrl: String?
+    /// Upright still, when `thumb` is the server object and names one.
+    let thumbPortraitUrl: String?
+    /// Still version from `thumb.version`. Preferred cache key when present.
+    let thumbVersion: String?
+    /// `thumb.ready`: true only when both stills match the scene on now.
+    /// Nil when the server did not send the object, so older listings keep
+    /// the previous fetch path.
+    let thumbReady: Bool?
     /// Dominant colours for a placeholder (`thumbColors` / `colors`), hex.
     let thumbColors: [String]?
+
+    /// Cache stamp: the still's `version` when the server sent one, else
+    /// the listing's `lastEventAt`.
+    var pictureStamp: String {
+        if let thumbVersion, !thumbVersion.isEmpty,
+           !thumbVersion.contains("~"), !thumbVersion.contains("/") {
+            return thumbVersion
+        }
+        return String(lastEventAt ?? 0)
+    }
     /// Inline scene spec (`scene.spec`) — powers live native previews.
     let spec: SpecSubset?
     /// Saver id when the channel publishes a classic saver (`{"id":"warp"}`)
@@ -87,7 +105,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
                       featuredRank: featuredRank, timeCard: timeCard,
-                      thumbUrl: thumbUrl, thumbColors: thumbColors, detailLoaded: detailLoaded)
+                      thumbUrl: thumbUrl, thumbPortraitUrl: thumbPortraitUrl,
+                      thumbVersion: thumbVersion, thumbReady: thumbReady,
+                      thumbColors: thumbColors, detailLoaded: detailLoaded)
     }
 
     /// A row from the public listing, which never carries a private channel
@@ -104,7 +124,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                              createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                              lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: "public",
                              featuredRank: featuredRank, timeCard: timeCard,
-                             thumbUrl: thumbUrl, thumbColors: thumbColors, detailLoaded: detailLoaded)
+                             thumbUrl: thumbUrl, thumbPortraitUrl: thumbPortraitUrl,
+                             thumbVersion: thumbVersion, thumbReady: thumbReady,
+                             thumbColors: thumbColors, detailLoaded: detailLoaded)
     }
 
     /// This row with its scene half from `detail` (a channel's `/state`).
@@ -118,7 +140,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
                       createdAt: createdAt, lastEventAt: lastEventAt, saverLabel: saverLabel,
                       lastSteer: lastSteer, isProtected: isProtected, remixOf: remixOf, access: access,
                       featuredRank: featuredRank, timeCard: timeCard,
-                      thumbUrl: thumbUrl, thumbColors: thumbColors,
+                      thumbUrl: thumbUrl, thumbPortraitUrl: thumbPortraitUrl,
+                      thumbVersion: thumbVersion, thumbReady: thumbReady,
+                      thumbColors: thumbColors,
                       detailLoaded: true)
     }
 
@@ -173,7 +197,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
          lastSteer: Steer? = nil, isProtected: Bool? = nil,
          remixOf: String? = nil, access: String? = nil,
          featuredRank: Int? = nil, timeCard: TimeCard? = nil,
-         thumbUrl: String? = nil, thumbColors: [String]? = nil, detailLoaded: Bool? = nil) {
+         thumbUrl: String? = nil, thumbPortraitUrl: String? = nil,
+         thumbVersion: String? = nil, thumbReady: Bool? = nil,
+         thumbColors: [String]? = nil, detailLoaded: Bool? = nil) {
         self.channelId = channelId
         self.label = label
         self.tags = tags
@@ -186,6 +212,9 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         self.featuredRank = featuredRank
         self.timeCard = timeCard
         self.thumbUrl = thumbUrl
+        self.thumbPortraitUrl = thumbPortraitUrl
+        self.thumbVersion = thumbVersion
+        self.thumbReady = thumbReady
         self.thumbColors = thumbColors
         self.classicSaverId = classicSaverId
         self.classicParams = classicParams
@@ -225,7 +254,19 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         remixOf = try? c.decodeIfPresent(String.self, forKey: .remixOf)
         access = try? c.decodeIfPresent(String.self, forKey: .access)
         timeCard = (try? c.decodeIfPresent(TimeCard.self, forKey: .timeCard)) ?? nil
-        thumbUrl = Self.firstString(c, keys: [.thumbUrl, .thumbnailUrl, .thumbnail, .thumb, .ogUrl, .og, .picture])
+        // `thumb` is an object on the still contract (`url`, `portraitUrl`,
+        // `version`, `ready`). A bare string is the older field.
+        if let object = try? c.decodeIfPresent(ThumbObject.self, forKey: .thumb) {
+            thumbUrl = object.url
+            thumbPortraitUrl = object.portraitUrl
+            thumbVersion = object.version
+            thumbReady = object.ready
+        } else {
+            thumbUrl = Self.firstString(c, keys: [.thumbUrl, .thumbnailUrl, .thumbnail, .thumb, .ogUrl, .og, .picture])
+            thumbPortraitUrl = nil
+            thumbVersion = nil
+            thumbReady = nil
+        }
         thumbColors = Self.firstColors(c, keys: [.thumbColors, .colors])
         // Prefer the RESOLVED spec (base + all steering deltas applied) —
         // it's what the fullscreen viewer shows. The base `scene.spec` can be
@@ -264,6 +305,14 @@ struct PublicChannel: Decodable, Identifiable, Equatable {
         // A slim row has neither key; `/state` and the full row always carry
         // both (null on a channel with nothing published, which is known).
         detailLoaded = c.contains(.scene) || c.contains(.resolvedSpec)
+    }
+
+    /// The still object on `/state` and the slim listing.
+    private struct ThumbObject: Decodable {
+        let url: String?
+        let portraitUrl: String?
+        let version: String?
+        let ready: Bool?
     }
 
     /// First non-empty string among `keys`. A thumbnail field the server
