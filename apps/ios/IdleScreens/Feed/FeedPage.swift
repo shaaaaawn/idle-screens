@@ -183,20 +183,28 @@ struct FeedPage: View {
             // the rounded cards without the flash.
             Color(hex: backdropHex).ignoresSafeArea()
             Color.black.opacity(0.55).ignoresSafeArea()
+            // Turning, the page takes its new size before the window has: what
+            // it does not cover yet is the scene's own colour, not a gap.
+            Color(hex: heldBackdropHex)
+                .padding(-max(pageSize.width, pageSize.height))
+                .animation(nil) { $0.opacity(isTurning ? 1 : 0) }
+                .allowsHitTesting(false)
 
             ScrollViewReader { reader in
             ScrollView(.horizontal) {
                 LazyHStack(spacing: 0) {
                     livePage
                         .containerRelativeFrame([.horizontal, .vertical])
-                        .momentCard()
+                        .momentCard(still: isTurning)
+                        .heldThroughTurn(isTurning, axis: .horizontal, isCurrent: heldMoment == Self.liveKey)
                         .id(Self.liveKey)
                     ForEach(stops) { stop in
                         HistoryMomentPage(channelId: channelId, stop: stop,
                                           isShowing: isActive && isLit(Self.key(stop)),
                                           holdingColor: backdropHex)
                             .containerRelativeFrame([.horizontal, .vertical])
-                            .momentCard()
+                            .momentCard(still: isTurning)
+                            .heldThroughTurn(isTurning, axis: .horizontal, isCurrent: heldMoment == Self.key(stop))
                             .id(Self.key(stop))
                     }
                 }
@@ -361,13 +369,23 @@ struct FeedPage: View {
 
     private var isTurning: Bool { FeedSelection.isTurning(anchored: anchoredSize, to: pageSize) }
 
+    /// The moment a turn keeps on screen.
+    private var heldMoment: String { settledMoment ?? moment ?? Self.liveKey }
+
+    /// The backdrop of the scene a turn keeps on screen.
+    private var heldBackdropHex: String {
+        guard let stop = stops.first(where: { Self.key($0) == heldMoment }) else { return backdropHex }
+        return app.scenes.scene(channelId: channelId, sceneId: stop.sceneId)?
+            .spec?.background?.primaryColor ?? backdropHex
+    }
+
     /// Keep the moment on screen through a turn, as the feed keeps the channel.
     private func anchor(_ reader: ScrollViewProxy) {
         turn?.cancel()
         turn = nil
         guard isTurning else { anchoredSize = pageSize; return }
         anchoredSize = FeedSelection.midTurn
-        let key = settledMoment ?? moment ?? Self.liveKey
+        let key = heldMoment
         let size = pageSize
         moment = key
         reader.scrollTo(key, anchor: .leading)
@@ -1430,11 +1448,12 @@ private extension View {
     /// Moments travel as cards: mid-swipe a page pulls back slightly and
     /// rounds its corners, so you see two frames of a timeline passing rather
     /// than one slab pushing another off the edge. At rest it is full-bleed.
-    func momentCard() -> some View {
+    /// Also while `still`: a turn moves pages about, and is not a swipe.
+    func momentCard(still: Bool) -> some View {
         scrollTransition(.interactive, axis: .horizontal) { content, phase in
             content
-                .scaleEffect(phase.isIdentity ? 1 : 0.93)
-                .opacity(phase.isIdentity ? 1 : 0.72)
+                .scaleEffect(still || phase.isIdentity ? 1 : 0.93)
+                .opacity(still || phase.isIdentity ? 1 : 0.72)
         }
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
     }

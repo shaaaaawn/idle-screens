@@ -117,6 +117,8 @@ struct ChannelFeedView: View {
                                  chromeHidden: $chromeHidden)
                             .environment(\.viewerChromeInsets, insets)
                             .containerRelativeFrame([.horizontal, .vertical])
+                            .heldThroughTurn(isTurning(to: size), axis: .vertical,
+                                             isCurrent: channel.id == (activePage ?? selection))
                             .onGeometryChange(for: Bool.self) { proxy in
                                 FeedSelection.fills(proxy.frame(in: .scrollView))
                             } action: { fills in
@@ -461,6 +463,24 @@ enum FeedOrder {
         guard let at = order.firstIndex(of: id) else { return remaining.first }
         return order[(at + 1)...].first(where: left.contains)
             ?? order[..<at].last(where: left.contains)
+    }
+}
+
+extension View {
+    /// One page of a pager while the phone turns. The pager's offset and its
+    /// pages' places move to the new size separately, and the neighbours slid
+    /// through the picture between the two. So for the turn the current page is
+    /// pinned to the viewport, wherever the offset is, and no other is drawn.
+    func heldThroughTurn(_ turning: Bool, axis: Axis, isCurrent: Bool) -> some View {
+        visualEffect { content, proxy in
+            let frame = proxy.frame(in: .scrollView)
+            let held = turning && isCurrent
+            return content.offset(x: held && axis == .horizontal ? -frame.minX : 0,
+                                  y: held && axis == .vertical ? -frame.minY : 0)
+        }
+        // At once: the turn's own animation would fade the neighbours out
+        // while they cross.
+        .animation(nil) { $0.opacity(turning && !isCurrent ? 0 : 1) }
     }
 }
 
