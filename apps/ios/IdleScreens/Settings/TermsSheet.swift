@@ -73,15 +73,22 @@ extension View {
     /// Present the terms from here when a post was refused for want of them.
     /// Applied at the root and inside every sheet or screen that can post:
     /// SwiftUI only presents a sheet from the topmost presented view, so a
-    /// root-level sheet alone would stay silent under the composer.
+    /// root-level sheet alone would stay silent under the composer. Of those
+    /// on screen, only the latest presents (`AppState.termsPromptGate`).
     func termsGate() -> some View { modifier(TermsGate()) }
 }
 
 private struct TermsGate: ViewModifier {
     @Environment(AppState.self) private var app
+    @State private var id = UUID()
 
     func body(content: Content) -> some View {
-        @Bindable var app = app
-        content.sheet(isPresented: $app.termsPromptShown) { TermsSheet() }
+        content
+            .sheet(isPresented: Binding(
+                get: { app.termsPromptShown && app.termsPromptGate == id },
+                set: { if !$0, app.termsPromptGate == id { app.termsPromptShown = false } }
+            )) { TermsSheet() }
+            .onAppear { if !app.termsGates.contains(id) { app.termsGates.append(id) } }
+            .onDisappear { app.termsGates.removeAll { $0 == id } }
     }
 }

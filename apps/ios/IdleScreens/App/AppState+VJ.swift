@@ -252,6 +252,9 @@ extension AppState {
     /// Stop and show the terms if this device hasn't agreed to them yet.
     func requireTerms() throws {
         guard termsAccepted else {
+            // Chosen once, here: a view that leaves or returns while the terms
+            // are up must not move them.
+            termsPromptGate = termsGates.last
             termsPromptShown = true
             throw TermsError.notAccepted
         }

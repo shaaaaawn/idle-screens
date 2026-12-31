@@ -36,6 +36,11 @@ final class AppState {
         didSet { UserDefaults.standard.set(termsAccepted, forKey: Self.termsAcceptedKey) }
     }
     var termsPromptShown = false
+    /// The views on screen that can show the terms, the latest last, and the
+    /// one asked to. Only that one answers: when the root answered as well, it
+    /// closed the sheets above it, the terms and the New channel form included.
+    var termsGates: [UUID] = []
+    var termsPromptGate: UUID?
     var isLoadingGallery = false
     var galleryError: String?
     /// A gallery fetch has come back (either way). Until then an empty list
