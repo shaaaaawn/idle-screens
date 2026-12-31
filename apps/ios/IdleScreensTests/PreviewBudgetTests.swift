@@ -114,3 +114,25 @@ final class PreviewBudgetTests: XCTestCase {
                              "even the smallest device animates something")
     }
 }
+
+/// Scenes are made off the main thread. A shape helper still tied to the main
+/// actor does not fail to build there, it stops the app.
+final class DrawableSceneTests: XCTestCase {
+    func testEveryMeasuredShapeCanBeMadeOffTheMainThread() async throws {
+        let shapes = [
+            #"{"kind":"polygon","radius":[0.2,0.2],"color":"#ffffff","sides":5}"#,
+            #"{"kind":"polygon","radius":[0.2,0.2],"color":"#ffffff","points":[[-1,-1],[1,-1],[0,1]]}"#,
+            #"{"kind":"stroke","length":[0.4,0.4],"color":"#ffffff","width":0.02,"smooth":true,"points":[[-1,0],[0,1],[1,0]]}"#,
+            #"{"kind":"bar","values":[1,2,3],"length":0.4,"thickness":0.05,"color":"#ffffff"}"#,
+        ]
+        for shape in shapes {
+            let json = """
+            {"schemaVersion":1,"id":"a","label":"a","background":{"type":"solid","color":"#000000"},
+             "layers":[{"count":3,"sprite":\(shape),"alpha":[1,1],"motion":{"type":"static"}}]}
+            """
+            let spec = try JSONDecoder().decode(SpecSubset.self, from: Data(json.utf8))
+            let scene = await DrawableScene.compiled(spec, seed: 1, budget: SpecSubset.Budget.preview)
+            XCTAssertTrue(scene.isVisible, shape)
+        }
+    }
+}

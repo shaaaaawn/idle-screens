@@ -868,7 +868,7 @@ struct NativeSceneView: View {
 
     /// Polygon vertices about the origin. `points` (unit −1…1) wins; otherwise
     /// a regular n-gon of `sides` (default 6), point up.
-    static func polygonPoints(sides: Int?, points: [[Double]]?, radius: Double) -> [CGPoint] {
+    nonisolated static func polygonPoints(sides: Int?, points: [[Double]]?, radius: Double) -> [CGPoint] {
         if let points, points.count >= 3 {
             return points.compactMap {
                 $0.count >= 2 ? CGPoint(x: $0[0] * radius, y: $0[1] * radius) : nil
@@ -883,7 +883,7 @@ struct NativeSceneView: View {
 
     /// The stroke path, sampled. Smooth strokes run Catmull-Rom through the
     /// control points; enough samples that every segment keeps its curve.
-    static func strokeSamples(points: [[Double]], halfSize: Double, smooth: Bool) -> [CGPoint] {
+    nonisolated static func strokeSamples(points: [[Double]], halfSize: Double, smooth: Bool) -> [CGPoint] {
         let pts = points.compactMap {
             $0.count >= 2 ? (x: $0[0] * halfSize, y: $0[1] * halfSize) : nil
         }
@@ -988,7 +988,7 @@ struct NativeSceneView: View {
 
     /// 0…1 fill of bar `index`: `values[i] / max`, max defaulting to the
     /// largest value.
-    static func barFraction(values: [Double], max maxValue: Double?, index: Int) -> Double {
+    nonisolated static func barFraction(values: [Double], max maxValue: Double?, index: Int) -> Double {
         guard !values.isEmpty else { return 0 }
         let v = values[((index % values.count) + values.count) % values.count]
         let top = maxValue ?? values.reduce(0) { Swift.max($0, $1) }
