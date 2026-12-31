@@ -326,8 +326,11 @@ final class ScrollActivityTests: XCTestCase {
     func testAWaitIsBoundedForSomeoneWhoNeverStops() async {
         let activity = ScrollActivity()
         activity.set(UUID(), moving: true)
+        let start = ContinuousClock.now
         await activity.settled(within: .milliseconds(120))
         XCTAssertTrue(activity.isScrolling)
+        // The default limit is 4 s: under that, the one given was used.
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(3))
     }
 }
 

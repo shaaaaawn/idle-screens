@@ -465,7 +465,7 @@ struct FeedPage: View {
 
     private func deactivate() {
         // Warm pages are for the channel you are on; leaving it frees them.
-        WebScenePool.shared.drain(channelId: channelId)
+        WebScenePool.shared.drain(channelId: channelId, keepLiveSnapshot: true)
         session.stop()
         // Flip back to a channel and it is live again — returning to a feed
         // page parked on last Tuesday would be disorienting.

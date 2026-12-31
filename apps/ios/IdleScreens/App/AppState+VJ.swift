@@ -207,6 +207,7 @@ extension AppState {
         channels.removeAll { $0.id == credential.channelId }
         if follows.isFollowing(credential.channelId) { _ = follows.toggle(credential.channelId) }
         WebScenePool.shared.drain(channelId: credential.channelId)
+        PictureStore.shared.forget(credential.channelId)
     }
 
     // MARK: Deck operations

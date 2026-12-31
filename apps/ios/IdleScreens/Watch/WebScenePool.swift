@@ -153,7 +153,8 @@ final class WebScenePool {
     ///
     /// Leaving one channel spares its public live page for `adoptionGrace`:
     /// that is the page the channel flipped to switches in place.
-    func drain(channelId: String? = nil, keepSnapshots: Bool = false) {
+    /// `keepLiveSnapshot` is for flipping past a channel, not for losing it.
+    func drain(channelId: String? = nil, keepSnapshots: Bool = false, keepLiveSnapshot: Bool = false) {
         let (gone, kept) = idle.reduce(into: ([Entry](), [Entry]())) { acc, entry in
             if channelId == nil || entry.key.channelId == channelId { acc.0.append(entry) } else { acc.1.append(entry) }
         }
@@ -172,7 +173,8 @@ final class WebScenePool {
         // back should slide in the scene just seen, not an older still.
         let stale = snapshotOrder.filter { key in
             guard let channelId else { return true }
-            return key.hasPrefix("\(channelId)#") && key != Self.snapshotKey(channelId, nil)
+            return key.hasPrefix("\(channelId)#")
+                && !(keepLiveSnapshot && key == Self.snapshotKey(channelId, nil))
         }
         stale.forEach { snapshots[$0] = nil }
         snapshotOrder.removeAll { stale.contains($0) }

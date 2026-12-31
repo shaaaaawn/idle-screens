@@ -9,7 +9,11 @@ struct DrawableScene: Sendable {
 
     nonisolated static func compiled(_ spec: SpecSubset, seed: Int,
                                      budget: (layers: Int, entities: Int)) async -> DrawableScene {
+        // Swiped or scrolled past before its turn came: the caller drops a
+        // cancelled scene, so don't spend the time making it.
+        if Task.isCancelled { return DrawableScene(layers: [], isVisible: false) }
         let layers = spec.compile(seed: seed, budget: budget)
+        if Task.isCancelled { return DrawableScene(layers: [], isVisible: false) }
         return DrawableScene(layers: layers,
                              isVisible: SceneVisibility.verdict(layers: layers, background: spec.background) == .visible)
     }
