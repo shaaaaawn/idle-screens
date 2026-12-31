@@ -158,6 +158,8 @@ extension AppState {
             }
             if heldWorks { throw VJError.lesserKey(held: held, offered: role) }
         }
+        // Before `credentials` changes, which redraws "Your channels".
+        if verdict.access == "public" { keyringPublicIds.insert(channelId) } else { keyringPublicIds.remove(channelId) }
         if let index = credentials.firstIndex(where: { $0.channelId == channelId }) {
             // Store the replacement token before the role metadata that
             // describes it — a failed Keychain write must not leave the
@@ -189,6 +191,8 @@ extension AppState {
     }
 
     func removeChannel(_ credential: ChannelCredential) {
+        // Added again later, it has to be read again: it may have closed since.
+        keyringPublicIds.remove(credential.channelId)
         credentials.removeAll { $0.channelId == credential.channelId }
         store.save(credentials)
         store.removeToken(for: credential.channelId)
