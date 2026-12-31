@@ -126,10 +126,12 @@ developer_id_from_cer() {
   local cer="$1" subject
   # bash 3.2 (macOS) treats an empty array as unbound under set -u, so branch
   # rather than passing an optional -inform flag.
+  # utf8,-esc_msb: -nameopt multiline turns on esc_msb, which would print a
+  # non-ASCII name as \C3\A9 and push an identity codesign cannot find.
   if openssl x509 -in "$cer" -noout >/dev/null 2>&1; then
-    subject="$(openssl x509 -in "$cer" -noout -subject -nameopt multiline 2>/dev/null)"
+    subject="$(openssl x509 -in "$cer" -noout -subject -nameopt multiline,utf8,-esc_msb 2>/dev/null)"
   else
-    subject="$(openssl x509 -in "$cer" -inform DER -noout -subject -nameopt multiline 2>/dev/null)"
+    subject="$(openssl x509 -in "$cer" -inform DER -noout -subject -nameopt multiline,utf8,-esc_msb 2>/dev/null)"
   fi
   printf '%s\n' "$subject" | sed -n 's/^ *commonName *= //p' | head -1
 }
