@@ -211,6 +211,8 @@ final class FeedSelectionTests: XCTestCase {
     func testAPageThatLeftTheFeedStopsRunningAtOnce() {
         XCTAssertEqual(FeedSelection.active("gone", selected: "b", settled: nil, among: ["b"]), "b")
         XCTAssertNil(FeedSelection.active("gone", selected: nil, settled: nil, among: []))
+        XCTAssertEqual(FeedSelection.active("a", selected: "gone", settled: "gone", among: ["a"]), "a",
+                       "settled on a page that has since left")
     }
 
     func testThePageOnScreenWinsOnceTheScrollIsAtRest() {
@@ -354,7 +356,7 @@ final class PictureStoreTests: XCTestCase {
     func testNothingIsHeldOfAPrivateChannel() {
         XCTAssertFalse(PictureStore.holds(row(access: "private")))
         XCTAssertTrue(PictureStore.holds(row(access: "public")))
-        XCTAssertTrue(PictureStore.holds(row()))
+        XCTAssertFalse(PictureStore.holds(row()), "not known to be public")
     }
 
     /// The slim listing has no scene, only the saver's name.

@@ -167,7 +167,8 @@ struct GalleryView: View {
         let owned = app.credentials.map { credential in
             byId[credential.channelId]
                 ?? PublicChannel(channelId: credential.channelId, label: credential.label,
-                                 tags: nil, viewers: nil)
+                                 tags: nil, viewers: nil,
+                                 access: app.keyringPublicIds.contains(credential.channelId) ? "public" : nil)
         }
         return owned.sorted { ($0.lastEventAt ?? 0) > ($1.lastEventAt ?? 0) }
     }

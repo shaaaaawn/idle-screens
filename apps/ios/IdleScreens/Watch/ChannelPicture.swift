@@ -53,6 +53,8 @@ final class PictureStore {
     private lazy var onDisk: [String: Int] = Self.index(of: directory)
     private var queue: [Job] = []
     private var running: Set<String> = []
+    /// Being fetched when the channel closed: the answer is thrown away.
+    private var revoked: Set<String> = []
     private var waiting: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
     /// Answered with no picture, so nothing to ask again for that version.
     private var without: [String: Int] = [:]
@@ -67,8 +69,9 @@ final class PictureStore {
 
     /// Whether this channel's pictures may be held or shown at all. They are
     /// asked for with no key, so any there is of a private channel is from
-    /// when it was public.
-    static func holds(_ channel: PublicChannel) -> Bool { channel.access != "private" }
+    /// when it was public. A row that does not say (a key's stand-in, its
+    /// read failed) is not known to be public; every listed row is.
+    static func holds(_ channel: PublicChannel) -> Bool { channel.access == "public" }
 
     /// The channel closed: nothing from when it was open is shown again.
     func forget(_ channelId: String) {
@@ -76,6 +79,7 @@ final class PictureStore {
             let key = Self.key(channelId, shape)
             memory.removeObject(forKey: key as NSString)
             queue.removeAll { $0.key == key && waiting[key] == nil }
+            if running.contains(key) { revoked.insert(key) }
             guard let version = onDisk.removeValue(forKey: key) else { continue }
             try? FileManager.default.removeItem(at: Self.file(key, version, in: directory))
         }
@@ -198,6 +202,7 @@ final class PictureStore {
 
     private func finish(_ job: Job, _ answer: Answer) async {
         switch answer {
+        case _ where revoked.contains(job.key): break
         case .picture(let image, let data, let isCurrent):
             remember(image, key: job.key, version: job.version, isCurrent: isCurrent)
             if WebScenePool.isSafeFileName(String(job.key.prefix(while: { $0 != "~" }))) {
@@ -206,11 +211,16 @@ final class PictureStore {
                 let old = onDisk[job.key], version = isCurrent ? job.version : 0
                 onDisk[job.key] = version
                 await Self.write(data, key: job.key, version: version, replacing: old, in: directory)
+                // Closed while it was being written.
+                if revoked.contains(job.key) {
+                    try? FileManager.default.removeItem(at: Self.file(job.key, version, in: directory))
+                }
             }
         case .nothing: without[job.key] = job.version
         case .unreachable: break
         }
         running.remove(job.key)
+        revoked.remove(job.key)
         waiting.removeValue(forKey: job.key)?.values.forEach { $0.resume() }
         pump()
     }
@@ -336,7 +346,9 @@ struct ChannelPicture<Fallback: View>: View {
                           held: PictureStore.holds(channel))) {
             let store = PictureStore.shared
             guard PictureStore.holds(channel) else {
-                store.forget(channel.id)
+                // Not known yet (the key's read is still out): hidden, but
+                // kept for when it turns out to be public.
+                if channel.access == "private" { store.forget(channel.id) }
                 image = nil
                 missing = true
                 return

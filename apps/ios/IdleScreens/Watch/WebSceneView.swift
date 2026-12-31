@@ -526,7 +526,8 @@ struct WebSceneView: UIViewRepresentable {
                     if showing, !ScrollActivity.shared.isScrolling, webView.window != nil, webView.bounds.width > 0 {
                         let config = WKSnapshotConfiguration()
                         config.snapshotWidth = NSNumber(value: Double(webView.bounds.width / 2))
-                        if let image = try? await webView.takeSnapshot(configuration: config), !Task.isCancelled {
+                        if let image = try? await webView.takeSnapshot(configuration: config),
+                           !Task.isCancelled, !ScrollActivity.shared.isScrolling {
                             WebScenePool.shared.storeSnapshot(image, channelId: channelId, sceneId: sceneId)
                         }
                     }
