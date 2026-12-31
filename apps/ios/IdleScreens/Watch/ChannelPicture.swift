@@ -110,11 +110,14 @@ final class PictureStore {
     func refresh(_ channel: PublicChannel, _ shape: Shape, from gallery: GalleryClient) async {
         guard let job = job(for: channel, shape, from: gallery) else { return }
         queue.removeAll { $0.key == job.key }
-        if !running.contains(job.key) { queue.append(job) }
+        let joined = running.contains(job.key)
+        if !joined { queue.append(job) }
         await withCheckedContinuation { done in
             waiting[job.key, default: []].append(done)
             pump()
         }
+        // The fetch it joined may have been for the scene before this one.
+        if joined, !Task.isCancelled { await refresh(channel, shape, from: gallery) }
     }
 
     /// Ahead of the scroll: behind everything a tile is waiting for.
