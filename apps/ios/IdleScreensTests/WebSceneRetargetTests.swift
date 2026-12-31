@@ -59,10 +59,24 @@ final class WebSceneRetargetTests: XCTestCase {
     </script></body></html>
     """
 
-    override func setUp() async throws {
+    /// Long waits for WebKit's cold start, granted to the first test only.
+    private static var bootAllowance = true
+
+    /// The load attempt whose frames count. A retry replaces the web view and
+    /// bumps this, so a late frame from the page it replaced cannot stand in
+    /// for the new page's own socket.
+    private var attempt = 0
+
+    /// Load the stand-in page into a fresh web view and coordinator.
+    private func startPage() {
+        attempt += 1
+        let mine = attempt
         frames = []
         host = WebSceneView.Coordinator(channelId: "alpha", baseURL: base,
-                                        onFrame: { [weak self] in self?.frames.append($0) }, onFailure: {})
+                                        onFrame: { [weak self] in
+                                            guard let self, self.attempt == mine else { return }
+                                            self.frames.append($0)
+                                        }, onFailure: {})
         let config = WKWebViewConfiguration()
         let controller = config.userContentController
         controller.add(host, name: WebSceneView.handlerName)
@@ -70,22 +84,31 @@ final class WebSceneRetargetTests: XCTestCase {
         controller.addUserScript(WKUserScript(
             source: WebSceneView.bootstrapScript(channelId: "alpha", token: nil, baseURL: base),
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 400), configuration: config)
-        let window = UIWindow(frame: webView.frame)
-        window.addSubview(webView)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 200, height: 400), configuration: config)
+        let window = UIWindow(frame: view.frame)
+        window.addSubview(view)
         window.isHidden = false
         self.window = window
-        webView.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
-        // The first web view on a cold simulator starts WebKit's processes, and a
-        // busy CI Mac has taken longer than 10 s over it — and on 2026-12-31
-        // (Apple CI run 53018131811) longer than 60 s: the wait below expired and
-        // took every test in the class down in setUp. Startup is not what this
-        // suite is testing, so give it longer and reload once if the page is
-        // still silent — a fresh load restarts the content process.
-        let loaded = await waitUntil(60) { self.frames.count >= 2 }
-        if !loaded {
-            webView.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
-            _ = await waitUntil(120) { self.frames.count >= 2 }
+        self.webView = view
+        view.loadHTMLString(page, baseURL: base.appendingPathComponent("channel/alpha"))
+    }
+
+    override func setUp() async throws {
+        // The first web view in the process starts WebKit's processes; a busy
+        // CI Mac has taken longer than 10 s over it, and on 2026-12-31 (Apple
+        // CI run 53018131811) longer than 60 s, which took every test in the
+        // class down in setUp. Startup is not what this suite is testing, so
+        // the first test gets a long wait and one retry in a fresh web view
+        // (a fresh content process; a reload of the same one can keep a stuck
+        // one). That allowance is spent once: if WebKit is still silent, the
+        // rest of the class fails fast instead of eating the job's 40 minutes.
+        let long = Self.bootAllowance
+        Self.bootAllowance = false
+        startPage()
+        var loaded = await waitUntil(long ? 60 : 10) { self.frames.count >= 2 }
+        if !loaded && long {
+            startPage()
+            loaded = await waitUntil(60) { self.frames.count >= 2 }
         }
         XCTAssertGreaterThanOrEqual(frames.count, 2, "the page's own socket to stream")
     }
@@ -109,7 +132,7 @@ final class WebSceneRetargetTests: XCTestCase {
     private func waitUntil(_ timeout: TimeInterval, _ done: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while !done() {
-            if Date() > deadline { return false }
+            if Date() > deadline || Task.isCancelled { return false }
             try? await Task.sleep(for: .milliseconds(20))
         }
         return true

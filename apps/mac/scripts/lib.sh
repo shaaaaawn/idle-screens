@@ -130,13 +130,34 @@ export_p12_from_keychain() {
 
 export_p12_from_cer() {
   local key="$1" cer="$2" out="$3" password="$4"
-  # -legacy: OpenSSL 3's default PKCS#12 algorithms (AES-256/PBKDF2-SHA256) are
-  # rejected by macOS `security import` with "MAC verification failed during
-  # PKCS12 import (wrong password?)" even with the right password — which is how
-  # the MACOS_CERTIFICATE secret broke Mac Release (run 52171176315, 2026-12-27).
-  # The legacy (3DES/RC2) container imports cleanly with the same password.
+  # OpenSSL 3's default PKCS#12 algorithms (AES-256/PBKDF2-SHA256) are rejected
+  # by macOS `security import` with "MAC verification failed during PKCS12
+  # import (wrong password?)" even with the right password — which is how the
+  # MACOS_CERTIFICATE secret broke Mac Release (run 52171176315, 2026-12-27).
+  # -legacy asks for the older (3DES/RC2) container that imports cleanly with
+  # the same password. Only OpenSSL 3 has that option: macOS's bundled LibreSSL
+  # aborts on an unknown flag, and its own default is already that container.
   # Use env: so the password is not passed on the openssl command line.
+  local legacy="" cert="$cer" pem=""
+  # OpenSSL 3 reads the DER .cer Apple hands out directly; LibreSSL's pkcs12
+  # reads PEM only, so convert first when the file is not already PEM.
+  if ! openssl x509 -in "$cer" -noout >/dev/null 2>&1; then
+    pem="$(mktemp "${TMPDIR:-/tmp}/idle-cert.XXXXXX")"
+    if ! openssl x509 -in "$cer" -inform DER -out "$pem" >/dev/null 2>&1; then
+      rm -f "$pem"
+      echo "Cannot read $cer as a certificate (DER or PEM)." >&2
+      return 1
+    fi
+    cert="$pem"
+  fi
+  if { openssl pkcs12 -export -help 2>&1 || true; } | grep -q -- '-legacy'; then
+    legacy="-legacy"
+  fi
+  local rc=0
   OPENSSL_P12_PASSWORD="$password" \
-    openssl pkcs12 -export -legacy -out "$out" -inkey "$key" -in "$cer" -passout env:OPENSSL_P12_PASSWORD
+    openssl pkcs12 -export ${legacy:+"$legacy"} -out "$out" -inkey "$key" -in "$cert" \
+      -passout env:OPENSSL_P12_PASSWORD || rc=$?
   unset OPENSSL_P12_PASSWORD
+  if [[ -n "$pem" ]]; then rm -f "$pem"; fi
+  return $rc
 }
