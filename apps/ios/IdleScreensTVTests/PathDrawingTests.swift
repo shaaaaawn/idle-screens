@@ -249,11 +249,12 @@ final class PathDrawingTests: XCTestCase {
     /// A tile rasters its shapes for the size it shows, not the 1920-wide
     /// scene it composes; a full-size view is unchanged.
     func testATileRastersForTheSizeItShows() {
-        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 1), 2)
-        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: .nan), 2)
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: 1), NativeSceneView.rasterScale)
+        XCTAssertEqual(NativeSceneView.rasterScale(shownAt: .nan), NativeSceneView.rasterScale)
         for fit in [0.1, 0.19, 0.25, 0.4] as [CGFloat] {
             let scale = NativeSceneView.rasterScale(shownAt: fit)
-            XCTAssertGreaterThanOrEqual(scale, 3 * fit - 0.0001, "sharp at 3x")
+            let sharp = min(NativeSceneView.rasterScale, 3 * fit)
+            XCTAssertGreaterThanOrEqual(scale, sharp - 0.0001, "sharp at the pixels shown")
             XCTAssertLessThanOrEqual(scale, max(0.25, 3 * fit * 1.2), "and no more than a step over")
         }
         // A small move inside a step reuses the raster.
@@ -310,6 +311,25 @@ final class PathDrawingTests: XCTestCase {
         XCTAssertEqual(cache.bytes, 60, "still on screen")
         for _ in 0..<60 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(200)) }
         XCTAssertEqual(cache.bytes, 0)
+    }
+
+    /// tvOS drops rasters nothing has drawn lately even while under the
+    /// limit, so surfing channels cannot accumulate every previous scene.
+    func testIdleRastersLeaveEvenUnderTheLimit() async throws {
+        let cache = RasterCache(limit: 10_000, evictIdle: true)
+        let decoded = try layers(##"{"kind":"polygon","radius":[0.3,0.3],"color":"#ffffff","path":"M -1 -1 L 1 -1 L 1 1 Z"}"##)
+        guard case .polygon(_, _, _, _, _, _, let d) = decoded[0].sprite, let d else { return XCTFail() }
+        let ras = try XCTUnwrap(PathRaster.raster(d, color: "#ffffff", r: 8, width: 100, height: 100, scale: 1))
+        cache.store(ras, for: "gone", cost: 60)
+        XCTAssertEqual(cache.bytes, 60)
+        for _ in 0..<60 where cache.bytes > 0 { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertEqual(cache.bytes, 0, "an unused raster leaves even under the limit")
+    }
+
+    func testTvOSRasterBudgetFitsATelevision() {
+        XCTAssertLessThanOrEqual(PathRaster.byteLimit, 48 << 20)
+        XCTAssertLessThanOrEqual(PathRaster.maxSide, 2048)
+        XCTAssertEqual(NativeSceneView.rasterScale, 1)
     }
 
     func testVisibilityCountsTheDrawingNotAHexagon() throws {

@@ -140,6 +140,9 @@ targets:
           - AgentHandoff.swift
       - path: IdleScreens/Theme
       - path: IdleScreens/Render
+      # MetricKit crash/hang capture. The rest of App/ is iPhone-only
+      # (AppState, orientation); this file is the shared reporter.
+      - path: IdleScreens/App/CrashReporter.swift
       - path: IdleScreens/Assets.xcassets
       # The app writes the hidden channels the Top Shelf reads.
       - path: IdleScreensTVTopShelf/HiddenShelf.swift

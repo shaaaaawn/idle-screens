@@ -132,14 +132,32 @@ enum PathRaster {
     }
 
     /// 256 MB on a phone, which only draws tiles; a TV plays whole scenes.
+    /// tvOS used to allow 512 MB and let a playing scene go over that: one
+    /// path-heavy channel already holds ~90–190 MB of 4K rasters, and surfing
+    /// a few of them jetsams the box. 48 MB plus idle eviction keeps the
+    /// working set to the scene on screen.
     #if os(tvOS)
-    private static let cache = RasterCache(limit: min(512 << 20, Int(ProcessInfo.processInfo.physicalMemory / 8)))
+    static let byteLimit = min(48 << 20, Int(ProcessInfo.processInfo.physicalMemory / 32))
+    private static let cache = RasterCache(limit: byteLimit, evictIdle: true)
     #else
-    private static let cache = RasterCache(limit: 256 << 20)
+    static let byteLimit = 256 << 20
+    private static let cache = RasterCache(limit: byteLimit)
     #endif
 
-    /// Longest image side, px — a screen-spanning drawing at 4K stays bounded.
+    /// Bytes currently held by path rasters. Diagnostics and tests.
+    static var residentBytes: Int { cache.bytes }
+
+    /// Drop every raster that is not on screen this instant, then the rest
+    /// once nothing draws them. Memory warnings and leaving a channel.
+    static func purge() { cache.trim(to: 0) }
+
+    /// Longest image side, px — a screen-spanning drawing stays bounded.
+    /// 4096² RGBA is 64 MB, which a TV cannot hold even once; 2048² is 16 MB.
+    #if os(tvOS)
+    static let maxSide: CGFloat = 2048
+    #else
     static let maxSide: CGFloat = 4096
+    #endif
 
     /// `r` in points; `scale` px per point (the screen's scale).
     static func raster(_ d: PathDrawing, color: String, r: Double, width: Double, height: Double,

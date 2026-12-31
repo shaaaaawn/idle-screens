@@ -212,6 +212,15 @@ enum FieldRaster {
         return r
     }
 
+    /// Drop cached field rasters. A memory warning on tvOS; NSCache already
+    /// evicts under pressure, but `latest` does not.
+    static func purge() {
+        cache.removeAllObjects()
+        lock.lock()
+        latest.removeAll()
+        lock.unlock()
+    }
+
     private static func sample(_ bg: SpecSubset.Background, seed: UInt32, w: Double, h: Double,
                                cols: Int, rows: Int, ft: Double, bands: [String]) -> Raster? {
         let short = Swift.max(1, Swift.min(w, h))

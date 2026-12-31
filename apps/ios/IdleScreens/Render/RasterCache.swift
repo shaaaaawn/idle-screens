@@ -18,6 +18,10 @@ final class RasterCache: @unchecked Sendable {
     static let keepFor: TimeInterval = 2
 
     private let limit: Int
+    /// When true, rasters nothing has drawn for `keepFor` are dropped even
+    /// while the cache is under its limit. A TV that surfs channels would
+    /// otherwise keep every previous scene until the limit filled.
+    private let evictIdle: Bool
     private let now: @Sendable () -> TimeInterval
     // Everything below is guarded by `lock`: Canvas may draw off the main thread.
     private let lock = NSLock()
@@ -26,8 +30,10 @@ final class RasterCache: @unchecked Sendable {
     private var lastSweep: TimeInterval = -.infinity
     private var sweepQueued = false
 
-    init(limit: Int, now: @escaping @Sendable () -> TimeInterval = { CACurrentMediaTime() }) {
+    init(limit: Int, evictIdle: Bool = false,
+         now: @escaping @Sendable () -> TimeInterval = { CACurrentMediaTime() }) {
         self.limit = limit
+        self.evictIdle = evictIdle
         self.now = now
         // NSCache did this by itself. The cache lives as long as the app, so
         // the observer is never removed.
@@ -55,12 +61,15 @@ final class RasterCache: @unchecked Sendable {
             total += cost
             // A sweep that could free nothing is not worth repeating for every
             // shape of a scene that is over the limit on its own.
-            guard total > limit else { return }
-            if t - lastSweep > 0.25 {
-                lastSweep = t
-                sweep(to: limit, at: t)
+            if total > limit {
+                if t - lastSweep > 0.25 {
+                    lastSweep = t
+                    sweep(to: limit, at: t)
+                }
+                queueSweep()
+            } else if evictIdle {
+                queueSweep()
             }
-            queueSweep()
         }
     }
 
@@ -77,15 +86,24 @@ final class RasterCache: @unchecked Sendable {
 
     /// Call with `lock` held. Sprites bake their shapes once and never ask
     /// again, so waiting for the next `store` would keep them for the whole
-    /// scene. Looks again until the cache is back under its limit.
+    /// scene. Looks again until the cache is back under its limit, and, when
+    /// `evictIdle` is set, until nothing unused is left.
     private func queueSweep() {
-        guard total > limit, !sweepQueued else { return }
+        let over = total > limit
+        // Schedule even before anything is idle yet: a scene that baked once
+        // never stores again, and the previous channel's rasters have to leave.
+        let watching = evictIdle && !entries.isEmpty
+        guard (over || watching), !sweepQueued else { return }
         sweepQueued = true
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.keepFor + 0.5) { [weak self] in
             guard let self else { return }
             lock.withLock {
                 self.sweepQueued = false
-                self.sweep(to: self.limit, at: self.now())
+                let t = self.now()
+                // Idle eviction still leaves whatever is on screen: sweep()
+                // never takes a raster drawn within `keepFor`.
+                if self.evictIdle { self.sweep(to: 0, at: t) }
+                if self.total > self.limit { self.sweep(to: self.limit, at: t) }
                 self.queueSweep()
             }
         }

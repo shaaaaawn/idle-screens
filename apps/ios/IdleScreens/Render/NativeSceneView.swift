@@ -807,8 +807,13 @@ struct NativeSceneView: View {
         #endif
     }
 
-    /// Path-drawing raster density, px per point (Apple TV renders at 1×–2×).
+    /// Path-drawing raster density, px per point. Apple TV's UIKit scale is
+    /// 1× (1080p) or 2× (4K); 2× on a 1× box quadrupled every raster.
+    #if os(tvOS)
+    static let rasterScale: CGFloat = 1
+    #else
     static let rasterScale: CGFloat = 2
+    #endif
 
     /// `rasterScale`, less when the scene is drawn small. A tile composes at
     /// 1920×1080 and is shrunk into place, so rastering at the scene's own

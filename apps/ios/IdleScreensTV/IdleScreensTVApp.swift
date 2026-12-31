@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct IdleScreensTVApp: App {
@@ -51,6 +52,13 @@ struct IdleScreensTVApp: App {
             .environment(appState)
             .preferredColorScheme(.dark)
             .task {
+                // Crash/hang capture: MetricKit delivers the previous
+                // run's diagnostics shortly after launch. Jetsam kills
+                // leave no other trace on this target.
+                CrashReporter.shared.start()
+                if LaunchOptions.has("-print-diagnostics") {
+                    CrashReporter.shared.printReports()
+                }
                 appState.startGalleryRefresh()
                 TVIntentRouter.shared.attach(appState)
                 // Debug affordance: `xcrun simctl launch booted <id> -channel lobby`
@@ -89,9 +97,28 @@ struct IdleScreensTVApp: App {
                 // paint (cache-first, so content is ready almost immediately).
                 try? await Task.sleep(for: .milliseconds(600))
                 withAnimation(.easeOut(duration: 0.5)) { showingSplash = false }
+                // Debug: `-surf-every <seconds>` walks channels without a
+                // remote, so a memory soak can cover scene transitions.
+                // After the splash: this loop never returns.
+                if let every = LaunchOptions.value("-surf-every").flatMap(Double.init), every > 0 {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(every))
+                        appState.surf(1)
+                    }
+                }
             }
             .onChange(of: scenePhase) {
                 appState.scenePhaseChanged(active: scenePhase == .active)
+                if scenePhase == .active {
+                    CrashReporter.shared.markRunning()
+                } else {
+                    CrashReporter.shared.markBackgrounded()
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                PathRaster.purge()
+                FieldRaster.purge()
+                CrashReporter.shared.noteMemory()
             }
             // Top Shelf deep links: idlescreens://channel/<id> from the home
             // screen goes straight into that channel fullscreen.

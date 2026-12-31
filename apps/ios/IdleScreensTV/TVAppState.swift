@@ -1022,6 +1022,8 @@ final class TVAppState {
         stopKeyframes()
         resetTimeline()
         rotationTask?.cancel()
+        PathRaster.purge()
+        CrashReporter.shared.noteRendering(channelId: nil, entityCount: 0)
         // Stay reachable: keep a socket on the last channel so a paired phone
         // can still push a switch while this TV sits on the grid.
         openSocket(channelId: lastChannelId, watching: false)
@@ -1400,6 +1402,9 @@ final class TVAppState {
         setGround(spec, seed: seed)
         complexityCap = SceneComplexity.precap(for: compiledScene, renderClass: renderClass)
         startKeyframes(json, seed: seed)
+        CrashReporter.shared.noteRendering(
+            channelId: selectedChannelId,
+            entityCount: compiledScene.reduce(0) { $0 + $1.entities.count })
     }
 
     // MARK: Sequence playback
