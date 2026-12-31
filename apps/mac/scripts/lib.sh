@@ -65,6 +65,12 @@ asc_key_partial() {
 }
 
 resolve_notary_profile() {
+  # A lone ASC_KEY_ID / ASC_ISSUER is a typo, not a choice of auth method:
+  # silently treating it as "no API key" would notarize with a stale password.
+  if asc_key_partial; then
+    echo "Set both ASC_KEY_ID and ASC_ISSUER in $ENV_FILE (or neither, for the app-specific password)." >&2
+    return 1
+  fi
   # API-key auth gets its own profile name: notarytool keeps every credential
   # stored for a profile under one keychain account, and a leftover app-specific
   # password item keeps winning the lookup (401) even after the API key is

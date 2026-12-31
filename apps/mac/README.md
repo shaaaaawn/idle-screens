@@ -204,8 +204,10 @@ Requires an Apple Developer account (Developer ID Application cert).
    is set. With the API key the Keychain profile is `idle-notary-asc-<id>`
    instead of `idle-notary`, so a stale app-specific-password profile cannot
    shadow it and rotating the key id gets fresh credentials. A key id without
-   its `.p8` on disk fails (`setup-notary.sh`, `setup-gh-secrets.sh`,
-   `check-signing.sh`) rather than silently storing a password instead.
+   its `.p8` on disk fails when credentials still have to be stored
+   (`setup-notary.sh`, `setup-gh-secrets.sh`, `check-signing.sh`) rather than
+   silently storing a password instead; a key id without its issuer fails
+   everywhere.
 
 2. Generate a CSR and create the cert at [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) (**Developer ID Application**, not Apple Distribution):
 

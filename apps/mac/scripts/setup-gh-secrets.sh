@@ -90,8 +90,18 @@ else
   # clear a stale trio when switching back to the app-specific password
   # (tolerate secrets that were never set).
   for name in ASC_KEY ASC_KEY_ID ASC_ISSUER; do
-    gh secret delete "$name" >/dev/null 2>&1 || true
+    if ! err="$(gh secret delete "$name" 2>&1)"; then
+      # 404 = the secret was never set; anything else is a real failure.
+      case "$err" in
+        *"HTTP 404"*) ;;
+        *) echo "Could not delete stale secret $name: $err" >&2; exit 1 ;;
+      esac
+    fi
   done
+  if gh secret list | awk '{print $1}' | grep -qxE 'ASC_KEY|ASC_KEY_ID|ASC_ISSUER'; then
+    echo "Stale ASC_* secrets still present after delete — CI would keep using the API key." >&2
+    exit 1
+  fi
   echo "  ASC_KEY / ASC_KEY_ID / ASC_ISSUER cleared (not configured locally)"
 fi
 

@@ -40,12 +40,14 @@ if asc_key_partial; then
   OK=0
 fi
 
-PROFILE="$(resolve_notary_profile)"
-if notary_profile_exists "$PROFILE"; then
-  echo "  ok  Notary profile: $PROFILE"
-else
-  echo "  FAIL Notary profile '$PROFILE' (run ./scripts/setup-notary.sh)" >&2
-  OK=0
+if ! asc_key_partial; then
+  PROFILE="$(resolve_notary_profile)"
+  if notary_profile_exists "$PROFILE"; then
+    echo "  ok  Notary profile: $PROFILE"
+  else
+    echo "  FAIL Notary profile '$PROFILE' (run ./scripts/setup-notary.sh)" >&2
+    OK=0
+  fi
 fi
 
 if asc_key_configured; then
