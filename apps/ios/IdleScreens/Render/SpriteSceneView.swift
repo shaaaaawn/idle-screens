@@ -432,9 +432,10 @@ final class CompiledSpriteScene: SKScene {
                 let uniform = drawing.span == "box"
                 let rKey = uniform ? pow(2, ceil(log2(max(r, 0.5)) * 8) / 8) : r
                 let pathKey = "path|\(drawing.key)|\(entity.color)|\(String(format: "%.2f", rKey))|\(Int(size.width))x\(Int(size.height))"
+                let k = uniform ? r / rKey : 1
                 if let hit = pathTextures[pathKey] {
                     let node = SKSpriteNode(texture: hit.texture)
-                    node.size = hit.size
+                    node.size = CGSize(width: hit.size.width * k, height: hit.size.height * k)
                     node.anchorPoint = hit.anchor
                     return node
                 }
@@ -444,14 +445,16 @@ final class CompiledSpriteScene: SKScene {
                 let tex = texture(key: pathKey) {
                     UIImage(cgImage: ras.image)
                 }
-                let k = uniform ? r / rKey : 1
-                let nodeSize = CGSize(width: CGFloat(ras.image.width) / ras.scale * k,
-                                      height: CGFloat(ras.image.height) / ras.scale * k)
+                // Store the unscaled raster size. Each entity applies its own
+                // r / rKey, so two drawings that share a 1/8-octave step keep
+                // their own sizes.
+                let unscaled = CGSize(width: CGFloat(ras.image.width) / ras.scale,
+                                      height: CGFloat(ras.image.height) / ras.scale)
                 let anchor = CGPoint(x: ras.anchor.x / CGFloat(ras.image.width),
                                      y: 1 - ras.anchor.y / CGFloat(ras.image.height))
-                pathTextures[pathKey] = PathTexture(texture: tex, size: nodeSize, anchor: anchor)
+                pathTextures[pathKey] = PathTexture(texture: tex, size: unscaled, anchor: anchor)
                 let node = SKSpriteNode(texture: tex)
-                node.size = nodeSize
+                node.size = CGSize(width: unscaled.width * k, height: unscaled.height * k)
                 node.anchorPoint = anchor
                 return node
             }
@@ -881,6 +884,12 @@ final class CompiledSpriteScene: SKScene {
                 node.yScale = grow
             }
             node.zRotation = -deg * .pi / 180
+        }
+        // Typing reveals and cycled glyphs mint a texture per visible state.
+        // Drop states no node is showing once the cache grows. `driven` is
+        // complete here, so live textures stay.
+        if textures.count > 128 || pathTextures.count > 128 {
+            pruneUnusedTextures()
         }
     }
 }
