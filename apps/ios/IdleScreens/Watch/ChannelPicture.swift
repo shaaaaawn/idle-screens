@@ -53,7 +53,7 @@ final class PictureStore {
     private lazy var onDisk: [String: Int] = Self.index(of: directory)
     private var queue: [Job] = []
     private var running: Set<String> = []
-    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
+    private var waiting: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
     /// Answered with no picture, so nothing to ask again for that version.
     private var without: [String: Int] = [:]
 
@@ -112,21 +112,39 @@ final class PictureStore {
         queue.removeAll { $0.key == job.key }
         let joined = running.contains(job.key)
         if !joined { queue.append(job) }
-        await withCheckedContinuation { done in
-            waiting[job.key, default: []].append(done)
-            pump()
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { done in
+                waiting[job.key, default: [:]][id] = done
+                pump()
+            }
+        } onCancel: {
+            Task { @MainActor in self.leave(job.key, id) }
         }
         // The fetch it joined may have been for the scene before this one.
         if joined, !Task.isCancelled { await refresh(channel, shape, from: gallery) }
     }
 
-    /// Ahead of the scroll: behind everything a tile is waiting for.
+    /// A tile that scrolled away stops waiting. Its picture, if not started,
+    /// is then only one fetched ahead, and goes first when there are too many.
+    private func leave(_ key: String, _ id: UUID) {
+        guard let done = waiting[key]?.removeValue(forKey: id) else { return }
+        if waiting[key]?.isEmpty == true { waiting[key] = nil }
+        done.resume()
+        if waiting[key] == nil, let at = queue.firstIndex(where: { $0.key == key }) {
+            let ahead = queue.remove(at: at)
+            queue.insert(ahead, at: 0)
+        }
+    }
+
+    /// Ahead of the scroll: behind everything a tile is waiting for, before
+    /// what an earlier part of the scroll asked for.
     func prefetch(_ channels: some Sequence<PublicChannel>, from gallery: GalleryClient) {
         for channel in channels {
             let shape = Self.shape(of: channel)
             guard let job = job(for: channel, shape, from: gallery), !running.contains(job.key),
                   !queue.contains(where: { $0.key == job.key }) else { continue }
-            queue.insert(job, at: 0)
+            queue.insert(job, at: queue.firstIndex { waiting[$0.key] != nil } ?? queue.endIndex)
         }
         // A long fling leaves a trail; the oldest of it is long gone.
         while queue.count > 60, let ahead = queue.firstIndex(where: { waiting[$0.key] == nil }) {
@@ -192,7 +210,7 @@ final class PictureStore {
         case .unreachable: break
         }
         running.remove(job.key)
-        waiting.removeValue(forKey: job.key)?.forEach { $0.resume() }
+        waiting.removeValue(forKey: job.key)?.values.forEach { $0.resume() }
         pump()
     }
 

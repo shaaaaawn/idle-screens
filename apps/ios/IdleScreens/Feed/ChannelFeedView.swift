@@ -287,9 +287,8 @@ struct ChannelFeedView: View {
             OrientationPolicy.feedDisappeared()
             autoHide?.cancel()
             settleCheck?.cancel()
-            turn?.cancel()
-            turn = nil
-            anchoredSize = nil
+            // `anchoredSize` stays, and a turn under way finishes: on the way
+            // back the size may be the same, and nothing would set it again.
         }
     }
 
