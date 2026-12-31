@@ -271,14 +271,20 @@ final class PictureStore {
     }
 
     /// A decimal stamp is the old `lastEventAt` key and stays ordered. A
-    /// still `version` is opaque, so it matches only when it is the same.
+    /// still `version` is opaque — the contract version contains dots — so
+    /// it matches only when it is the same.
     static func stampCovers(_ held: String, wanted: String) -> Bool {
+        if held.contains(".") || wanted.contains(".") { return held == wanted }
         if let heldAt = Int(held), let wantedAt = Int(wanted) { return heldAt >= wantedAt }
         return held == wanted
     }
 
     private func job(for channel: PublicChannel, _ shape: Shape, from gallery: GalleryClient) -> Job? {
         guard Self.holds(channel) else { return nil }
+        // Not ready: the server is still drawing. Do not record that as
+        // "no picture", or the same version is never fetched when ready
+        // flips true.
+        guard channel.thumbReady != false else { return nil }
         let key = Self.key(channel.id, shape), version = channel.pictureStamp
         if let missing = without[key], Self.stampCovers(missing, wanted: version) { return nil }
         if let kept = memory.object(forKey: key as NSString) {

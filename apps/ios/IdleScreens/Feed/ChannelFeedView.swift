@@ -242,11 +242,12 @@ struct ChannelFeedView: View {
             // to the selection for that would yank a swipe in progress.
             .onChange(of: channels.map(\.id)) { _, refreshed in
                 if order.isEmpty { order = refreshed }
-                if selection == nil || !refreshed.contains(where: { $0 == selection }) {
-                    // The watched channel left. Land on the next one still in
-                    // the feed, not the first page — and do it here, because
-                    // this can run before the tab's `onAppear` restores.
-                    selection = FeedSelection.afterListChange(selection: selection, among: refreshed,
+                let visible = pages.map(\.id)
+                if selection == nil || !visible.contains(where: { $0 == selection }) {
+                    // The watched channel left, or is hidden. Land on the next
+                    // visible page, not the first one and not a hidden id —
+                    // and do it here, because this can run before `onAppear`.
+                    selection = FeedSelection.afterListChange(selection: selection, among: visible,
                                                               order: order)
                 }
                 resync(reader)

@@ -399,6 +399,8 @@ final class PictureStoreTests: XCTestCase {
                                            wanted: "a1b2c3d4.1.2"))
         XCTAssertFalse(PictureStore.isFresh(held: "a1b2c3d4.1.2", isCurrent: true, age: 0,
                                             wanted: "a1b2c3d4.1.3"))
+        XCTAssertFalse(PictureStore.stampCovers("9.1", wanted: "8.1"),
+                       "a still version matches only when it is the same")
     }
 
     func testTheServerSaysWhichSceneAPictureIsOf() {
