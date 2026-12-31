@@ -409,11 +409,19 @@ final class ChannelDetailsTests: XCTestCase {
         let details = ChannelDetails(gallery: GalleryClient(baseURL: baseURL, transport: transport))
         let row = PublicChannel(channelId: "down", label: nil, tags: nil, viewers: nil, lastEventAt: 1)
         details.want(row)
-        try await Task.sleep(for: .milliseconds(150))
-        details.want(row)
-        details.want(row)
-        try await Task.sleep(for: .milliseconds(150))
+        // Wait for the read to go out and fail rather than sleeping a fixed
+        // 150 ms first: on a stalled CI simulator (2026-12-31, Apple CI run
+        // 53030854012) that expired before the request had even been made (0
+        // requests where the test wanted 1).
+        for _ in 0..<500 where !details.isBackingOff("down") {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertTrue(details.isBackingOff("down"), "the read went out and failed")
         XCTAssertEqual(transport.requests.count, 1)
+        details.want(row)
+        details.want(row)
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(transport.requests.count, 1, "the redraws waited out the backoff")
     }
 
     /// Rows decoded whole (a private channel's `/state`, the old full-list

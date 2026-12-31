@@ -6,7 +6,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 load_mac_env
 require_cmd gh
-trap 'unset_sensitive_env; rm -rf "${TMP:-}"' EXIT
+# The verify keychain is removed from the search list as well as the disk,
+# even on an early exit.
+VERIFY_KC=""
+trap 'unset_sensitive_env; if [[ -n "${VERIFY_KC:-}" ]]; then security delete-keychain "$VERIFY_KC" 2>/dev/null || true; fi; rm -rf "${TMP:-}"' EXIT
 
 P12_PASSWORD="${P12_PASSWORD:-${MACOS_CERTIFICATE_PWD:-}}"
 : "${P12_PASSWORD:?Set P12_PASSWORD (or MACOS_CERTIFICATE_PWD) in $ENV_FILE}"
@@ -34,6 +37,21 @@ else
   DEVELOPER_ID="$(developer_id_from_cer "$CER")"
   export_p12_from_cer "$KEY" "$CER" "$P12" "$P12_PASSWORD"
 fi
+
+# Prove the export imports before it goes anywhere: OpenSSL 3's default PKCS#12
+# algorithms are rejected by `security import` ("MAC verification failed"), and
+# a broken secret only shows up when Mac Release runs days later (2026-12-27).
+VERIFY_KC="$TMP/verify.keychain-db"
+security create-keychain -p verify "$VERIFY_KC"
+security unlock-keychain -p verify "$VERIFY_KC"
+# Keep `security import`'s stderr: its reason (a bad container, a keychain or
+# permission problem) is worth more than the summary below.
+if ! security import "$P12" -k "$VERIFY_KC" -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null; then
+  echo "The exported p12 does not import with its password — refusing to push it as MACOS_CERTIFICATE." >&2
+  exit 1
+fi
+security delete-keychain "$VERIFY_KC" 2>/dev/null || true
+VERIFY_KC=""
 
 base64 < "$P12" | gh secret set MACOS_CERTIFICATE
 gh secret set MACOS_CERTIFICATE_PWD --body "$P12_PASSWORD"

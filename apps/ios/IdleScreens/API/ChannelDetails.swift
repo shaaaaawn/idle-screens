@@ -161,6 +161,13 @@ final class ChannelDetails {
         return haveAt >= lastEventAt
     }
 
+    /// Whether `id`'s last read failed and is still inside `retryAfter`: the
+    /// backoff a tile redraw waits out.
+    func isBackingOff(_ id: String) -> Bool {
+        guard let failed = failedAt[id] else { return false }
+        return Date().timeIntervalSince(failed) < Self.retryAfter
+    }
+
     /// A tile showing `channel` is on screen: fetch its scene unless what is
     /// known is current.
     func want(_ channel: PublicChannel) {
@@ -172,7 +179,7 @@ final class ChannelDetails {
             if let at = channel.lastEventAt { again[id] = max(again[id] ?? 0, at) }
             return
         }
-        if let failed = failedAt[id], Date().timeIntervalSince(failed) < Self.retryAfter { return }
+        guard !isBackingOff(id) else { return }
         wantedAt[id] = channel.lastEventAt
         queue.removeAll { $0 == id }
         queue.append(id)
