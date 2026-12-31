@@ -33,6 +33,8 @@ struct WatchFeedView: View {
                             } actions: {
                                 Button("Try again") { Task { await app.loadGallery() } }
                             }
+                            // No feed after all: only a feed turns a phone.
+                            .onAppear { OrientationPolicy.openedElsewhere() }
                         }
                     }
                 } else {

@@ -1,5 +1,36 @@
 import SwiftUI
 
+/// A clock that can stand still. The time spent held is taken out of every
+/// date after it, so motion carries on from the frame it stopped on.
+struct ClockHold: Equatable {
+    private var since: Date?
+    private var held: TimeInterval = 0
+
+    mutating func set(_ holding: Bool, now: Date) {
+        if holding {
+            if since == nil { since = now }
+        } else if let from = since {
+            held += now.timeIntervalSince(from)
+            since = nil
+        }
+    }
+
+    func date(_ date: Date) -> Date {
+        (since.map { min($0, date) } ?? date).addingTimeInterval(-held)
+    }
+}
+
+enum SceneFrameRate {
+    /// A phone with a 120 Hz screen scrolls and animates at 120; a scene drawn
+    /// on the main thread stays at 60 so it leaves room for that. A hair under
+    /// 1/60 so a 60 Hz screen never skips every other frame.
+    #if os(iOS)
+    static let full: Double? = 1.0 / 62.0
+    #else
+    static let full: Double? = nil
+    #endif
+}
+
 /// Native Canvas renderer for compiled scenes. Constant-velocity drift with
 /// edge wrapping; pulse opacity breathing; spin; blend honored at t3 only.
 /// Feeds frame durations to the watchdog.
@@ -20,6 +51,9 @@ struct NativeSceneView: View {
     /// Freeze on the current frame (backgrounded, or the guard stepped down
     /// to paused) — a view that keeps animating unseen is pure battery cost.
     var paused: Bool = false
+    /// Carry on from the frame it was paused on, instead of jumping ahead by
+    /// however long the pause was. Off where the scene keeps wall time.
+    var holdsClock: Bool = false
     /// Per-frame cost callback so a host can adapt the renderer at runtime.
     var onFrame: ((TimeInterval, TimeInterval) -> Void)?
     /// Draw the scene in this coordinate space and map it into whatever size
@@ -49,6 +83,7 @@ struct NativeSceneView: View {
 
     @State private var start = Date()
     @State private var lastTick: Date?
+    @State private var hold = ClockHold()
 
     var body: some View {
         if staticFrame {
@@ -63,10 +98,10 @@ struct NativeSceneView: View {
 
     private var animated: some View {
         // Held by the playhead (rate 0), the frame does not change: stop ticking.
-        TimelineView(.animation(minimumInterval: tier == .t3 ? nil : 1.0 / 30.0,
+        TimelineView(.animation(minimumInterval: tier == .t3 ? SceneFrameRate.full : 1.0 / 30.0,
                                 paused: paused || clock?.rate == 0)) { context in
             Canvas { ctx, size in
-                let t = clock?.time(at: context.date) ?? (context.date.timeIntervalSince(start) + clockOffset)
+                let t = clock?.time(at: context.date) ?? (hold.date(context.date).timeIntervalSince(start) + clockOffset)
                 draw(into: &ctx, size: size, t: t)
             }
             .onChange(of: context.date) { _, newDate in
@@ -85,6 +120,9 @@ struct NativeSceneView: View {
                 }
                 lastTick = newDate
             }
+        }
+        .onChange(of: paused && holdsClock, initial: true) { _, holding in
+            hold.set(holding, now: Date())
         }
         .ignoresSafeArea()
     }
@@ -830,7 +868,7 @@ struct NativeSceneView: View {
 
     /// Polygon vertices about the origin. `points` (unit −1…1) wins; otherwise
     /// a regular n-gon of `sides` (default 6), point up.
-    static func polygonPoints(sides: Int?, points: [[Double]]?, radius: Double) -> [CGPoint] {
+    nonisolated static func polygonPoints(sides: Int?, points: [[Double]]?, radius: Double) -> [CGPoint] {
         if let points, points.count >= 3 {
             return points.compactMap {
                 $0.count >= 2 ? CGPoint(x: $0[0] * radius, y: $0[1] * radius) : nil
@@ -845,7 +883,7 @@ struct NativeSceneView: View {
 
     /// The stroke path, sampled. Smooth strokes run Catmull-Rom through the
     /// control points; enough samples that every segment keeps its curve.
-    static func strokeSamples(points: [[Double]], halfSize: Double, smooth: Bool) -> [CGPoint] {
+    nonisolated static func strokeSamples(points: [[Double]], halfSize: Double, smooth: Bool) -> [CGPoint] {
         let pts = points.compactMap {
             $0.count >= 2 ? (x: $0[0] * halfSize, y: $0[1] * halfSize) : nil
         }
@@ -950,7 +988,7 @@ struct NativeSceneView: View {
 
     /// 0…1 fill of bar `index`: `values[i] / max`, max defaulting to the
     /// largest value.
-    static func barFraction(values: [Double], max maxValue: Double?, index: Int) -> Double {
+    nonisolated static func barFraction(values: [Double], max maxValue: Double?, index: Int) -> Double {
         guard !values.isEmpty else { return 0 }
         let v = values[((index % values.count) + values.count) % values.count]
         let top = maxValue ?? values.reduce(0) { Swift.max($0, $1) }

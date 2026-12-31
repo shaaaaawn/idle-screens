@@ -523,10 +523,11 @@ struct WebSceneView: UIViewRepresentable {
                     guard let self, let webView else { return }
                     let host = self.host ?? self
                     let showing = sceneId == nil ? host.lastFrame != nil && !host.switching : host.painted
-                    if showing, webView.window != nil, webView.bounds.width > 0 {
+                    if showing, !ScrollActivity.shared.isScrolling, webView.window != nil, webView.bounds.width > 0 {
                         let config = WKSnapshotConfiguration()
                         config.snapshotWidth = NSNumber(value: Double(webView.bounds.width / 2))
-                        if let image = try? await webView.takeSnapshot(configuration: config), !Task.isCancelled {
+                        if let image = try? await webView.takeSnapshot(configuration: config),
+                           !Task.isCancelled, !ScrollActivity.shared.isScrolling {
                             WebScenePool.shared.storeSnapshot(image, channelId: channelId, sceneId: sceneId)
                         }
                     }

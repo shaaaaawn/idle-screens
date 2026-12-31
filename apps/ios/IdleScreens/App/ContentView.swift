@@ -37,6 +37,9 @@ struct ContentView: View {
                 .opacity(curtainUp ? 0 : 1)
                 .allowsHitTesting(false)
         }
+        .onChange(of: tab, initial: true) {
+            if tab != "watch" { OrientationPolicy.openedElsewhere() }
+        }
         .task {
             // One frame for the first page to lay out and draw its still.
             try? await Task.sleep(for: .milliseconds(120))

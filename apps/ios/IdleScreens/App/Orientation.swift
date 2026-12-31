@@ -16,16 +16,22 @@ import UIKit
 enum OrientationPolicy {
     /// Feeds on screen right now (a feed pushed over the Watch tab's makes two).
     private static var feeds = 0
+    /// The app is opening on Watch and its feed is still on the way. A phone
+    /// already held sideways has to open sideways: iOS turns the app when the
+    /// phone turns, not when the feed arrives and starts allowing it.
+    private static var opening = true
 
     /// The short side at which a screen counts as roomy enough to turn freely.
     static let roomyShortSide: CGFloat = 600
 
-    static func feedAppeared() { feeds += 1; if feeds == 1 { refresh() } }
+    static func feedAppeared() { opening = false; feeds += 1; if feeds == 1 { refresh() } }
     static func feedDisappeared() { feeds = max(0, feeds - 1); if feeds == 0 { refresh() } }
+    /// Another page is showing before any feed did.
+    static func openedElsewhere() { if opening { opening = false; refresh() } }
 
     static func mask(for window: UIWindow?) -> UIInterfaceOrientationMask {
         if UIDevice.current.userInterfaceIdiom == .pad { return .all }
-        if feeds > 0 { return .allButUpsideDown }
+        if opening || feeds > 0 { return .allButUpsideDown }
         let bounds = window?.windowScene?.screen.bounds ?? UIScreen.main.bounds
         return min(bounds.width, bounds.height) >= roomyShortSide ? .allButUpsideDown : .portrait
     }
