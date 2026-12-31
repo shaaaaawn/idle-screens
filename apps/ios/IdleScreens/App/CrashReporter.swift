@@ -71,8 +71,13 @@ final class CrashReporter: NSObject {
     /// Breadcrumb: what's rendering right now. A crash report is far more
     /// actionable when it names the scene and how heavy it was.
     func noteRendering(channelId: String?, entityCount: Int? = nil) {
-        UserDefaults.standard.set(channelId, forKey: breadcrumbKey)
-        if let entityCount {
+        // Keyframes and morphs reassign the scene up to 60 times a second,
+        // usually with the same channel and count. Skip the writes when
+        // nothing changed so diagnostics stay off the main-thread hot path.
+        if UserDefaults.standard.string(forKey: breadcrumbKey) != channelId {
+            UserDefaults.standard.set(channelId, forKey: breadcrumbKey)
+        }
+        if let entityCount, UserDefaults.standard.integer(forKey: loadKey) != entityCount {
             UserDefaults.standard.set(entityCount, forKey: loadKey)
         }
     }
