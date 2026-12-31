@@ -215,7 +215,8 @@ struct ChannelFeedView: View {
                 checkSettled()
             }
             .onChange(of: selection, initial: true) { _, id in prefetchScenes(around: id) }
-            .onChange(of: settledPage) { _, _ in
+            .onChange(of: settledPage) { _, page in
+                if page != nil { restoreId = nil }
                 updateActivePage()
                 checkSettled()
             }
@@ -470,11 +471,11 @@ struct ChannelFeedView: View {
                 selection = onScreen
                 return
             }
-            // Idle, and no page fills the screen: snap to the one we meant
-            // to be watching, never leave the pager on a seam.
+            // Idle, and no page fills the screen: snap to the page this
+            // feed is on now, never to a channel left on an earlier visit.
             if settledPage == nil,
-               Date().timeIntervalSince(lastSnapAt) > 0.6,
-               let snap = FeedSelection.restore(saved: restoreId, selected: selection,
+               Date().timeIntervalSince(lastSnapAt) > 1.2,
+               let snap = FeedSelection.restore(saved: nil, selected: selection,
                                                 among: pages.map(\.id)) {
                 lastSnapAt = Date()
                 selection = snap

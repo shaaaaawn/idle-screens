@@ -92,4 +92,36 @@ final class PictureStoreDiskTests: XCTestCase {
         let gone = await again.fromDisk("loft", .card, isPrivate: true)
         XCTAssertNil(gone, "losing the key deletes the private still")
     }
+
+    func testALocalStillIsProvisionalSoTheServerIsAskedAgain() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let priv = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer {
+            try? FileManager.default.removeItem(at: dir)
+            try? FileManager.default.removeItem(at: priv)
+        }
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { ctx in
+            UIColor.orange.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 32, height: 32))
+        }
+        let data = try XCTUnwrap(image.jpegData(compressionQuality: 0.8))
+        let channel = PublicChannel(channelId: "loft", label: "Loft", tags: nil, viewers: nil,
+                                    lastEventAt: 42, access: "private")
+        let store = PictureStore(directory: dir, privateDirectory: priv)
+        await store.keepLocal(image, data: data, channel: channel, shape: .card)
+        XCTAssertEqual(store.heldVersion("loft", .card), 0)
+        XCTAssertFalse(store.heldIsCurrent("loft", .card))
+        XCTAssertFalse(PictureStore.isFresh(held: 0, isCurrent: false, age: 0, wanted: 42))
+    }
+}
+
+final class ThumbOriginTests: XCTestCase {
+    func testANamedThumbnailOnAnotherHostIsIgnored() {
+        let gallery = GalleryClient(baseURL: URL(string: "https://idlescreens.com")!)
+        XCTAssertNil(gallery.resolveThumb("https://evil.example/thumb.jpg"))
+        XCTAssertNil(gallery.resolveThumb("http://idlescreens.com/c/loft/thumb.jpg"))
+        XCTAssertEqual(gallery.resolveThumb("/c/loft/thumb.jpg")?.host, "idlescreens.com")
+        XCTAssertTrue(GalleryClient.sameOrigin(URL(string: "https://idlescreens.com/c/a/og.jpg")!,
+                                               as: URL(string: "https://idlescreens.com")!))
+    }
 }

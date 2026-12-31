@@ -368,6 +368,7 @@ final class PictureStoreTests: XCTestCase {
         XCTAssertTrue(PictureStore.holds(row(access: "public")))
         XCTAssertTrue(PictureStore.holds(row()), "a stand-in still shows a cached picture")
         XCTAssertTrue(PictureStore.isPrivate(row(access: "private")))
+        XCTAssertTrue(PictureStore.isPrivate(row()), "unknown access is stored as private")
         XCTAssertFalse(PictureStore.isPrivate(row(access: "public")))
     }
 

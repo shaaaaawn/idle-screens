@@ -19,15 +19,20 @@ enum SceneStill {
         let previous = chain
         let task = Task { @MainActor in
             _ = await previous?.value
+            guard !Task.isCancelled else { return nil as UIImage? }
             return await render(channel)
         }
         chain = task
-        return await task.value
+        return await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
     }
 
     private static func render(_ channel: PublicChannel) async -> UIImage? {
-        await ScrollActivity.shared.settled()
-        guard !Task.isCancelled else { return nil }
+        await ScrollActivity.shared.settled(within: .seconds(60))
+        guard !Task.isCancelled, !ScrollActivity.shared.isScrolling else { return nil }
 
         if let spec = channel.spec {
             let ms = StillTime.milliseconds(spec: spec, raw: channel.rawSpec)

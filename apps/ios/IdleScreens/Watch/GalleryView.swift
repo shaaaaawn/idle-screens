@@ -59,6 +59,7 @@ struct GalleryView: View {
             .reportsScrolling()
             .onChange(of: ScrollActivity.shared.isScrolling) { _, moving in
                 if moving { GalleryAutoplay.shared.scrolling() }
+                else { GalleryAutoplay.shared.stopped() }
             }
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Channels, tags, artists, models")
@@ -814,6 +815,7 @@ struct ChannelPreviewTile: View {
     @Environment(AppState.self) private var app
     let channel: PublicChannel
     @State private var slot: Int?
+    @State private var tileId = UUID().uuidString
 
     var body: some View {
         ZStack {
@@ -827,24 +829,26 @@ struct ChannelPreviewTile: View {
         .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGFloat.self) { proxy in
             let frame = proxy.frame(in: .global)
-            let mid = UIScreen.main.bounds.midY
-            return abs(frame.midY - mid)
+            let screen = UIScreen.main.bounds
+            let dx = frame.midX - screen.midX
+            let dy = frame.midY - screen.midY
+            return hypot(dx, dy)
         } action: { distance in
-            let visible = distance < UIScreen.main.bounds.height
-            GalleryAutoplay.shared.report(id: channel.id, distance: distance, visible: visible)
+            GalleryAutoplay.shared.report(tile: tileId, channelId: channel.id,
+                                          distance: distance, visible: distance < UIScreen.main.bounds.height)
         }
-        .onChange(of: GalleryAutoplay.shared.focusedId) { _, focused in
+        .onChange(of: GalleryAutoplay.shared.focusedTile) { _, focused in
             Task { await claimIfFocused(focused) }
         }
-        .onAppear { Task { await claimIfFocused(GalleryAutoplay.shared.focusedId) } }
+        .onAppear { Task { await claimIfFocused(GalleryAutoplay.shared.focusedTile) } }
         .onDisappear {
-            GalleryAutoplay.shared.leave(channel.id)
+            GalleryAutoplay.shared.leave(tileId)
             giveBack()
         }
     }
 
     private func claimIfFocused(_ focused: String?) async {
-        guard focused == channel.id, GalleryAutoplay.allowsMotion() else { giveBack(); return }
+        guard focused == tileId, GalleryAutoplay.allowsMotion() else { giveBack(); return }
         guard ClassicSaverKind.supported(id: channel.classicSaverId ?? channel.saverLabel) == nil,
               !Self.hasNoScene(channel) else { return }
         if slot != nil { return }

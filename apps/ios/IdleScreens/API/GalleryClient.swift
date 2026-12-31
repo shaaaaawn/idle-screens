@@ -232,12 +232,20 @@ actor GalleryClient {
     func channelRead(_ url: URL, channelId: String, request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, http) = try await transport.data(for: request)
         guard http.statusCode == 403, Self.isPrivateRefusal(data),
-              let key = key(channelId), ChannelTokenFormat.isWellFormedToken(key) else {
+              let key = key(channelId), ChannelTokenFormat.isWellFormedToken(key),
+              Self.sameOrigin(url, as: baseURL) else {
             return (data, http)
         }
         var keyed = request
         keyed.setValue(key, forHTTPHeaderField: "X-Idle-Token")
         return try await transport.data(for: keyed)
+    }
+
+    /// The key is only ever sent to this client's own host, over the same
+    /// scheme. A thumbnail URL that names another host never sees it.
+    static func sameOrigin(_ url: URL, as base: URL) -> Bool {
+        url.scheme?.lowercased() == base.scheme?.lowercased()
+            && url.host?.lowercased() == base.host?.lowercased()
     }
 
     /// The read gate's own refusal: `403 {code: "private"}`.
@@ -373,20 +381,37 @@ actor GalleryClient {
     }
 
     nonisolated func resolveThumb(_ named: String) -> URL? {
-        if let url = URL(string: named), url.scheme != nil { return url }
-        if named.hasPrefix("/") { return URL(string: named, relativeTo: baseURL)?.absoluteURL }
-        return baseURL.appendingPathComponent(named)
+        let url: URL?
+        if let absolute = URL(string: named), absolute.scheme != nil {
+            url = absolute
+        } else if named.hasPrefix("/") {
+            url = URL(string: named, relativeTo: baseURL)?.absoluteURL
+        } else {
+            url = baseURL.appendingPathComponent(named)
+        }
+        guard let url, Self.sameOrigin(url, as: baseURL) else { return nil }
+        return url
     }
 
     /// Fetch one still. Anonymous first, then with this device's key if the
     /// channel is private — the same gate as `/state`. A 202 means the
-    /// server has not drawn it yet.
-    func fetchStill(_ url: URL, channelId: String) async -> (Data, HTTPURLResponse)? {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
-        guard let (data, http) = try? await channelRead(url, channelId: channelId, request: request) else {
-            return nil
+    /// server has not drawn it yet. `keyed` is true when the key was sent,
+    /// so the picture can be stored in the private cache even if the row
+    /// did not yet say the channel was private. `refused` is true when the
+    /// key was sent and the channel still answered 403.
+    func fetchStill(_ url: URL, channelId: String) async -> (data: Data, http: HTTPURLResponse, keyed: Bool, refused: Bool)? {
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        guard let (first, firstHTTP) = try? await transport.data(for: request) else { return nil }
+        guard firstHTTP.statusCode == 403, Self.isPrivateRefusal(first),
+              let held = key(channelId), ChannelTokenFormat.isWellFormedToken(held),
+              Self.sameOrigin(url, as: baseURL) else {
+            return (first, firstHTTP, false, false)
         }
-        return (data, http)
+        var keyed = request
+        keyed.setValue(held, forHTTPHeaderField: "X-Idle-Token")
+        guard let (data, http) = try? await transport.data(for: keyed) else { return nil }
+        let refused = http.statusCode == 403 && Self.isPrivateRefusal(data)
+        return (data, http, true, refused)
     }
 
     /// `GET /channel/:channelId` — the hosted viewer web page.

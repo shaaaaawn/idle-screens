@@ -88,7 +88,18 @@ final class PictureStore {
         channel.access != "denied"
     }
 
-    static func isPrivate(_ channel: PublicChannel) -> Bool { channel.access == "private" }
+    /// Anything not known to be public is stored as private: a stand-in
+    /// whose keyring read has not finished still fetches with the key.
+    static func isPrivate(_ channel: PublicChannel) -> Bool { channel.access != "public" }
+
+    /// The version of the picture held in memory, if any.
+    func heldVersion(_ channelId: String, _ shape: Shape) -> Int? {
+        memory.object(forKey: Self.key(channelId, shape) as NSString)?.version
+    }
+
+    func heldIsCurrent(_ channelId: String, _ shape: Shape) -> Bool {
+        memory.object(forKey: Self.key(channelId, shape) as NSString)?.isCurrent ?? false
+    }
 
     /// The channel closed: nothing from when it was open is shown again.
     func forget(_ channelId: String) {
@@ -112,27 +123,24 @@ final class PictureStore {
     /// The picture from the last run, decoded off the main thread.
     func fromDisk(_ channelId: String, _ shape: Shape, isPrivate: Bool = false) async -> UIImage? {
         let key = Self.key(channelId, shape)
-        let version: Int?
-        let file: URL
-        if isPrivate {
-            version = privateOnDisk[key]
-            guard let version else { return await fromDisk(channelId, shape, isPrivate: false) }
-            file = Self.file(key, version, in: privateDirectory)
-        } else {
-            version = onDisk[key]
-            guard let version else { return nil }
-            file = Self.file(key, version, in: directory)
-        }
-        guard let held = version else { return nil }
-        guard let image = await Self.read(file) else {
-            if isPrivate {
-                if privateOnDisk[key] == held { privateOnDisk[key] = nil }
-            } else if onDisk[key] == held {
-                onDisk[key] = nil
-            }
+        if isPrivate, let image = await readDisk(key, index: privateOnDisk, in: privateDirectory, forget: {
+            if self.privateOnDisk[key] == $0 { self.privateOnDisk[key] = nil }
+        }) { return image }
+        return await readDisk(key, index: onDisk, in: directory, forget: {
+            if self.onDisk[key] == $0 { self.onDisk[key] = nil }
+        })
+    }
+
+    private func readDisk(_ key: String, index: [String: Int], in directory: URL,
+                          forget: (Int) -> Void) async -> UIImage? {
+        guard let held = index[key] else { return nil }
+        guard let image = await Self.read(Self.file(key, held, in: directory)) else {
+            forget(held)
             return nil
         }
         if memory.object(forKey: key as NSString) == nil {
+            // Version 0 is a provisional local drawing, or a picture of an
+            // older scene: shown now, asked for again.
             remember(image, key: key, version: held, isCurrent: held > 0)
         }
         return image
@@ -159,18 +167,18 @@ final class PictureStore {
         if joined, !Task.isCancelled { await refresh(channel, shape, from: gallery) }
     }
 
-    /// Keep a still drawn on this device, keyed by the channel's version so
-    /// the next visit shows it without compiling the scene again.
+    /// Keep a still drawn on this device. It is provisional: stored as
+    /// version 0 so the next visit shows it at once, and the server is
+    /// still asked for a real thumbnail.
     func keepLocal(_ image: UIImage, data: Data, channel: PublicChannel, shape: Shape) async {
         let key = Self.key(channel.id, shape)
-        let version = channel.lastEventAt ?? 0
-        remember(image, key: key, version: version, isCurrent: true)
+        remember(image, key: key, version: 0, isCurrent: false)
         without[key] = nil
         let isPrivate = Self.isPrivate(channel)
         let dir = isPrivate ? privateDirectory : directory
         let old = isPrivate ? privateOnDisk[key] : onDisk[key]
-        if isPrivate { privateOnDisk[key] = version } else { onDisk[key] = version }
-        await Self.write(data, key: key, version: version, replacing: old, in: dir, protect: isPrivate)
+        if isPrivate { privateOnDisk[key] = 0 } else { onDisk[key] = 0 }
+        await Self.write(data, key: key, version: 0, replacing: old, in: dir, protect: isPrivate)
     }
 
     private func leave(_ key: String, _ id: UUID) {
@@ -222,9 +230,9 @@ final class PictureStore {
         if let kept = memory.object(forKey: key as NSString) {
             if Self.isFresh(held: kept.version, isCurrent: kept.isCurrent,
                             age: Date().timeIntervalSince(kept.at), wanted: version) { return nil }
-        } else if Self.isPrivate(channel), let saved = privateOnDisk[key], saved >= version {
+        } else if Self.isPrivate(channel), let saved = privateOnDisk[key], saved >= version, saved > 0 {
             return nil
-        } else if !Self.isPrivate(channel), let saved = onDisk[key], saved >= version {
+        } else if !Self.isPrivate(channel), let saved = onDisk[key], saved >= version, saved > 0 {
             return nil
         }
         let urls = gallery.stillURLs(for: channel, portrait: shape == .upright)
@@ -246,20 +254,23 @@ final class PictureStore {
     private func finish(_ job: Job, _ answer: Answer) async {
         switch answer {
         case _ where revoked.contains(job.key): break
-        case .picture(let image, let data, let isCurrent):
+        case .picture(let image, let data, let isCurrent, let keyed):
             remember(image, key: job.key, version: job.version, isCurrent: isCurrent)
             if WebScenePool.isSafeFileName(job.channelId) {
                 let version = isCurrent ? job.version : 0
-                let dir = job.isPrivate ? privateDirectory : directory
-                let old = job.isPrivate ? privateOnDisk[job.key] : onDisk[job.key]
-                if job.isPrivate { privateOnDisk[job.key] = version } else { onDisk[job.key] = version }
+                let priv = job.isPrivate || keyed
+                let dir = priv ? privateDirectory : directory
+                let old = priv ? privateOnDisk[job.key] : onDisk[job.key]
+                if priv { privateOnDisk[job.key] = version } else { onDisk[job.key] = version }
                 await Self.write(data, key: job.key, version: version, replacing: old, in: dir,
-                                 protect: job.isPrivate)
+                                 protect: priv)
                 if revoked.contains(job.key) {
                     try? FileManager.default.removeItem(at: Self.file(job.key, version, in: dir))
                 }
             }
         case .nothing: without[job.key] = job.version
+        case .refused:
+            forget(job.channelId)
         case .unreachable: break
         }
         running.remove(job.key)
@@ -294,8 +305,9 @@ final class PictureStore {
     // MARK: Off the main thread
 
     enum Answer: Sendable {
-        case picture(UIImage, Data, isCurrent: Bool)
+        case picture(UIImage, Data, isCurrent: Bool, keyed: Bool)
         case nothing
+        case refused
         case unreachable
     }
 
@@ -304,10 +316,12 @@ final class PictureStore {
     private static func fetch(_ job: Job, from gallery: GalleryClient) async -> Answer {
         var unreachable = false
         for url in job.urls {
-            guard let (data, http) = await gallery.fetchStill(url, channelId: job.channelId) else {
+            guard let fetched = await gallery.fetchStill(url, channelId: job.channelId) else {
                 unreachable = true
                 continue
             }
+            if fetched.refused { return .refused }
+            let data = fetched.data, http = fetched.http
             if Still.isTransient(status: http.statusCode) { unreachable = true; continue }
             guard Still.isStill(status: http.statusCode, requested: url, answered: http.url,
                                 type: http.value(forHTTPHeaderField: "Content-Type")),
@@ -315,7 +329,8 @@ final class PictureStore {
                   Still.hasVisibleContent(image) else { continue }
             return .picture(image, data, isCurrent: isCurrent(card: http.value(forHTTPHeaderField: "X-Og-Card"),
                                                               at: http.value(forHTTPHeaderField: "X-Og-At"),
-                                                              wanted: job.version))
+                                                              wanted: job.version),
+                            keyed: fetched.keyed)
         }
         return unreachable ? .unreachable : .nothing
     }
@@ -392,10 +407,11 @@ struct ChannelPicture<Fallback: View>: View {
             ZStack {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFill()
-                } else if missing {
-                    fallback
-                } else {
+                } else if !missing {
                     placeholderView
+                }
+                if missing {
+                    fallback
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -412,9 +428,14 @@ struct ChannelPicture<Fallback: View>: View {
             }
             await store.refresh(channel, shape, from: app.gallery)
             guard !Task.isCancelled else { return }
+            let wanted = channel.lastEventAt ?? 0
             if let now = store.remembered(channel.id, shape) {
                 if now !== image { image = now }
-            } else if image == nil {
+                // A provisional local drawing, or a picture of an older
+                // scene: keep showing it, and let the stand-in redraw.
+                let held = store.heldVersion(channel.id, shape) ?? 0
+                missing = held < wanted || !store.heldIsCurrent(channel.id, shape)
+            } else {
                 missing = true
             }
         }

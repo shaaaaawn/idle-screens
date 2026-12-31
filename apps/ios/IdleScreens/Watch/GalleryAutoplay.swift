@@ -12,10 +12,14 @@ import UIKit
 final class GalleryAutoplay {
     static let shared = GalleryAutoplay()
 
-    /// The channel allowed to animate, if any.
+    /// The tile allowed to animate, if any. A tile id, not a channel id:
+    /// the same channel can sit in "Your channels" and on a shelf.
+    private(set) var focusedTile: String?
+    /// The channel that tile is showing, for callers that only have the id.
     private(set) var focusedId: String?
 
     private struct Candidate {
+        var channelId: String
         var distance: CGFloat
         var seen: Date
     }
@@ -24,25 +28,34 @@ final class GalleryAutoplay {
     private var settle: Task<Void, Never>?
 
     /// A tile reports how far its centre is from the screen's centre.
-    func report(id: String, distance: CGFloat, visible: Bool) {
+    func report(tile: String, channelId: String, distance: CGFloat, visible: Bool) {
         if visible {
-            candidates[id] = Candidate(distance: distance, seen: Date())
+            candidates[tile] = Candidate(channelId: channelId, distance: distance, seen: Date())
         } else {
-            candidates[id] = nil
+            candidates[tile] = nil
         }
         schedule()
     }
 
-    func leave(_ id: String) {
-        candidates[id] = nil
-        if focusedId == id { focusedId = nil }
+    func leave(_ tile: String) {
+        candidates[tile] = nil
+        if focusedTile == tile {
+            focusedTile = nil
+            focusedId = nil
+        }
         schedule()
     }
 
     /// Scrolling started: drop the live card at once.
     func scrolling() {
         settle?.cancel()
+        focusedTile = nil
         focusedId = nil
+    }
+
+    /// Scrolling stopped: pick again from the tiles still on screen.
+    func stopped() {
+        schedule()
     }
 
     static func allowsMotion() -> Bool {
@@ -51,11 +64,11 @@ final class GalleryAutoplay {
         case .serious, .critical: return false
         default: break
         }
-        if PreviewBudget.shared.allowance == 0 { return false }
+        if PreviewBudget.shared.throttleReason != nil { return false }
         return true
     }
 
-    /// The visible card whose centre is closest to the screen's.
+    /// The visible tile whose centre is closest to the screen's.
     static func pick(among distances: [String: CGFloat]) -> String? {
         distances.min { a, b in
             a.value == b.value ? a.key < b.key : a.value < b.value
@@ -69,12 +82,15 @@ final class GalleryAutoplay {
             await ScrollActivity.shared.settled(within: .seconds(60))
             guard !Task.isCancelled else { return }
             guard Self.allowsMotion(), !ScrollActivity.shared.isScrolling else {
+                focusedTile = nil
                 focusedId = nil
                 return
             }
             let now = Date()
             let live = candidates.filter { now.timeIntervalSince($0.value.seen) < 2 }
-            focusedId = Self.pick(among: live.mapValues(\.distance))
+            let tile = Self.pick(among: live.mapValues(\.distance))
+            focusedTile = tile
+            focusedId = tile.flatMap { live[$0]?.channelId }
         }
     }
 }
