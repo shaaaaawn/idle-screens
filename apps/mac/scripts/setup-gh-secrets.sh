@@ -15,7 +15,15 @@ P12_PASSWORD="${P12_PASSWORD:-${MACOS_CERTIFICATE_PWD:-}}"
 : "${P12_PASSWORD:?Set P12_PASSWORD (or MACOS_CERTIFICATE_PWD) in $ENV_FILE}"
 : "${APPLE_ID:?Set APPLE_ID in $ENV_FILE}"
 : "${APPLE_TEAM_ID:?Set APPLE_TEAM_ID in $ENV_FILE}"
-: "${APPLE_APP_PASSWORD:?Set APPLE_APP_PASSWORD in $ENV_FILE}"
+ASC_KEY_FILE="$(resolve_asc_key_path)"
+if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]; then
+  [[ -f "$ASC_KEY_FILE" ]] || {
+    echo "ASC_KEY_ID=$ASC_KEY_ID but no API key at $ASC_KEY_FILE (set ASC_KEY_PATH)" >&2
+    exit 1
+  }
+else
+  : "${APPLE_APP_PASSWORD:?Set APPLE_APP_PASSWORD (or ASC_KEY_ID + ASC_ISSUER) in $ENV_FILE}"
+fi
 
 DEVELOPER_ID="$(resolve_developer_id)"
 
@@ -58,7 +66,18 @@ gh secret set MACOS_CERTIFICATE_PWD --body "$P12_PASSWORD"
 gh secret set MACOS_DEVELOPER_ID --body "$DEVELOPER_ID"
 gh secret set APPLE_ID --body "$APPLE_ID"
 gh secret set APPLE_TEAM_ID --body "$APPLE_TEAM_ID"
-gh secret set APPLE_APP_PASSWORD --body "$APPLE_APP_PASSWORD"
+if [[ -n "${APPLE_APP_PASSWORD:-}" ]]; then
+  gh secret set APPLE_APP_PASSWORD --body "$APPLE_APP_PASSWORD"
+fi
+# App Store Connect API key: preferred notary auth (see lib.sh
+# ensure_notary_profile — app-specific passwords die when the Apple ID
+# password changes, and notarytool only notices at release time).
+if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]; then
+  gh secret set ASC_KEY < "$ASC_KEY_FILE"
+  gh secret set ASC_KEY_ID --body "$ASC_KEY_ID"
+  gh secret set ASC_ISSUER --body "$ASC_ISSUER"
+  echo "  ASC_KEY / ASC_KEY_ID / ASC_ISSUER set"
+fi
 
-echo "==> GitHub secrets updated (6 signing secrets)"
-gh secret list | grep -E 'MACOS_|APPLE_'
+echo "==> GitHub secrets updated"
+gh secret list | grep -E 'MACOS_|APPLE_|ASC_'

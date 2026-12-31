@@ -192,9 +192,17 @@ Requires an Apple Developer account (Developer ID Application cert).
    APPLE_ID=you@example.com
    APPLE_TEAM_ID=TEAMID
    APPLE_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+   ASC_KEY_ID=XXXXXXXXXX
+   ASC_ISSUER=00000000-0000-0000-0000-000000000000
    P12_PASSWORD=strong-export-password
    CSR_ORG=Your Org, LLC
    ```
+
+   The App Store Connect API key (`ASC_KEY_ID` + `ASC_ISSUER`, key file at
+   `~/.appstoreconnect/private_keys/AuthKey_<id>.p8`) is the preferred notary
+   auth; `APPLE_APP_PASSWORD` is only the fallback when neither is set. With the
+   API key the Keychain profile is `idle-notary-asc` instead of `idle-notary`,
+   so a stale app-specific-password profile cannot shadow it.
 
 2. Generate a CSR and create the cert at [developer.apple.com](https://developer.apple.com/account/resources/certificates/add) (**Developer ID Application**, not Apple Distribution):
 
@@ -236,7 +244,8 @@ Options:
 ```
 
 Or push a `mac-v*` tag manually to trigger `.github/workflows/mac-release.yml`.
-GitHub needs these repo secrets ( `./scripts/setup-gh-secrets.sh` sets all six):
+GitHub needs these repo secrets (`./scripts/setup-gh-secrets.sh` sets all of
+them, the `ASC_*` trio only when `ASC_KEY_ID`/`ASC_ISSUER` are in `.env`):
 
 | Secret | What |
 |--------|------|
@@ -245,7 +254,10 @@ GitHub needs these repo secrets ( `./scripts/setup-gh-secrets.sh` sets all six):
 | `MACOS_DEVELOPER_ID` | the `Developer ID Application: … (TEAMID)` string |
 | `APPLE_ID` | Apple ID email for notarytool |
 | `APPLE_TEAM_ID` | 10-char team id |
-| `APPLE_APP_PASSWORD` | app-specific password for notarytool |
+| `APPLE_APP_PASSWORD` | app-specific password for notarytool (fallback) |
+| `ASC_KEY` | the App Store Connect `.p8` private key (preferred notary auth) |
+| `ASC_KEY_ID` | API key id |
+| `ASC_ISSUER` | API issuer id |
 
 The release workflow validates the `mac-v*` tag against
 `Info.plist`'s `CFBundleShortVersionString` and refuses to publish a DMG whose

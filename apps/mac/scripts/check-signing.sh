@@ -43,14 +43,24 @@ else
   OK=0
 fi
 
-for var in APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
-  if [[ -n "${!var:-}" ]]; then
-    echo "  ok  $var set"
+if [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]; then
+  ASC_KEY_FILE="$(resolve_asc_key_path)"
+  if [[ -f "$ASC_KEY_FILE" ]]; then
+    echo "  ok  App Store Connect API key $ASC_KEY_ID (notary auth)"
   else
-    echo "  FAIL $var not set in .env" >&2
+    echo "  FAIL ASC_KEY_ID=$ASC_KEY_ID but no key file at $ASC_KEY_FILE" >&2
     OK=0
   fi
-done
+else
+  for var in APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD; do
+    if [[ -n "${!var:-}" ]]; then
+      echo "  ok  $var set"
+    else
+      echo "  FAIL $var not set in .env" >&2
+      OK=0
+    fi
+  done
+fi
 
 if [[ -n "${P12_PASSWORD:-}" || -n "${MACOS_CERTIFICATE_PWD:-}" ]]; then
   echo "  ok  P12 export password set"

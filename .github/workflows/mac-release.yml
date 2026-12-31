@@ -76,16 +76,34 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          ASC_KEY: ${{ secrets.ASC_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER: ${{ secrets.ASC_ISSUER }}
         run: |
-          xcrun notarytool store-credentials idle-notary \
-            --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-            --password "$APPLE_APP_PASSWORD"
+          # Prefer the App Store Connect API key: Apple revokes every
+          # app-specific password when the Apple ID password changes, and
+          # notarytool only finds out at release time (401, 2026-12-31).
+          # API-key auth gets its own profile name (idle-notary-asc), like
+          # lib.sh resolve_notary_profile.
+          profile=idle-notary
+          if [[ -n "$ASC_KEY_ID" ]]; then
+            profile=idle-notary-asc
+            key="$RUNNER_TEMP/asc-key.p8"
+            printf '%s\n' "$ASC_KEY" > "$key"
+            trap 'rm -f "$key"' EXIT
+            xcrun notarytool store-credentials "$profile" \
+              --key "$key" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER"
+          else
+            xcrun notarytool store-credentials "$profile" \
+              --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD"
+          fi
+          echo "NOTARY_PROFILE=$profile" >> "$GITHUB_ENV"
 
       - name: Sign, notarize, staple
         working-directory: apps/mac
         env:
           DEVELOPER_ID: ${{ secrets.MACOS_DEVELOPER_ID }}
-          NOTARY_PROFILE: idle-notary
         run: ./scripts/notarize.sh
 
       # The DMG is the artifact users get; confirm it is actually universal

@@ -55,8 +55,22 @@ resolve_developer_id() {
     | awk -F'"' '/Developer ID Application/ { print $2; exit }'
 }
 
+asc_key_configured() {
+  [[ -n "${ASC_KEY_ID:-}" && -n "${ASC_ISSUER:-}" ]]
+}
+
 resolve_notary_profile() {
-  printf '%s\n' "${NOTARY_PROFILE:-$DEFAULT_NOTARY_PROFILE}"
+  # API-key auth gets its own profile name: notarytool keeps every credential
+  # stored for a profile under one keychain account, and a leftover app-specific
+  # password item keeps winning the lookup (401) even after the API key is
+  # stored (2026-12-31).
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    printf '%s\n' "$NOTARY_PROFILE"
+  elif asc_key_configured; then
+    printf '%s\n' "${DEFAULT_NOTARY_PROFILE}-asc"
+  else
+    printf '%s\n' "$DEFAULT_NOTARY_PROFILE"
+  fi
 }
 
 notary_profile_exists() {
@@ -64,11 +78,33 @@ notary_profile_exists() {
   xcrun notarytool history --keychain-profile "$profile" >/dev/null 2>&1
 }
 
+resolve_asc_key_path() {
+  local path="${ASC_KEY_PATH:-}"
+  if [[ -z "$path" && -n "${ASC_KEY_ID:-}" ]]; then
+    path="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+  fi
+  printf '%s\n' "$path"
+}
+
 ensure_notary_profile() {
   local profile
   profile="$(resolve_notary_profile)"
   if notary_profile_exists "$profile"; then
     echo "==> Notary profile '$profile' already in Keychain"
+    return 0
+  fi
+
+  # An App Store Connect API key beats an app-specific password: Apple revokes
+  # every app-specific password when the Apple ID password changes, and
+  # notarytool only finds out at release time (2026-12-31: 401).
+  local asc_key
+  asc_key="$(resolve_asc_key_path)"
+  if asc_key_configured && [[ -f "$asc_key" ]]; then
+    echo "==> Storing notary credentials as '$profile' (API key $ASC_KEY_ID)"
+    xcrun notarytool store-credentials "$profile" \
+      --key "$asc_key" \
+      --key-id "$ASC_KEY_ID" \
+      --issuer "$ASC_ISSUER"
     return 0
   fi
 
