@@ -160,6 +160,7 @@ struct FeedPage: View {
     private var currentIndex: Int? { stops.firstIndex { Self.key($0) == moment } }
 
     var body: some View {
+        let _ = RenderProbe.hit("feed.page")
         ZStack {
             // Behind the cards while they travel: the channel's own colour,
             // darkened. Pure black here read as a black bar flicking past on
@@ -188,6 +189,7 @@ struct FeedPage: View {
             .modifier(SwipeProgressReader(progress: $swipeProgress))
             .scrollTargetBehavior(.paging)
             .scrollPosition(id: $moment)
+            .reportsScrolling()
             .modifier(SettleReader(moment: moment, settled: $settledMoment, scrolling: $scrolling))
             .scrollIndicators(.hidden)
             .ignoresSafeArea()

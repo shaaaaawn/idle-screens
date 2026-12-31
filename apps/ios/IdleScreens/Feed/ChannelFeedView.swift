@@ -119,6 +119,7 @@ struct ChannelFeedView: View {
             .scrollPosition(id: Binding(get: { selection },
                                         set: { selection = FeedSelection.reported($0, keeping: selection) }))
             .scrollIndicators(.hidden)
+            .reportsScrolling()
             // ↑ ↓ on an iPad keyboard flip channel (the page on screen has
             // focus and passes these up; it keeps ← → for its history).
             .onKeyPress(.downArrow) { step(+1, reader: reader); return .handled }

@@ -37,6 +37,7 @@ struct GalleryView: View {
     }
 
     var body: some View {
+        let _ = RenderProbe.hit("wall")
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 28) {
@@ -54,6 +55,7 @@ struct GalleryView: View {
                     GeometryReader { geo in Color.clear.preference(key: GridWidthKey.self, value: geo.size.width) }
                 }
             }
+            .reportsScrolling()
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Channels, tags, artists, models")
             .autocorrectionDisabled()
@@ -342,6 +344,7 @@ private struct OnNowRail: View {
                 }
                 .padding(.horizontal, DeviceScale.margin(scale))
             }
+            .reportsScrolling()
         }
         .reportChannelFlow(isPresented: $showReport,
                            channelLabel: target?.displayLabel ?? "",
@@ -397,6 +400,7 @@ private struct YourChannelsRail: View {
                 }
                 .padding(.horizontal, DeviceScale.margin(scale))
             }
+            .reportsScrolling()
         }
     }
 }
@@ -534,6 +538,7 @@ private struct ShelfGridView: View {
                 .padding(.horizontal, DeviceScale.margin(scale))
                 .padding(.vertical, 12)
             }
+            .reportsScrolling()
         }
         .background(Color.appBackground.ignoresSafeArea())
         .refreshable { await app.loadGallery() }
