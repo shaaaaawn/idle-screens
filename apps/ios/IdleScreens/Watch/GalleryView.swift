@@ -840,6 +840,9 @@ struct ChannelPreviewTile: View {
         .onChange(of: GalleryAutoplay.shared.focusedTile) { _, focused in
             Task { await claimIfFocused(focused) }
         }
+        .onChange(of: PreviewBudget.shared.throttleReason) { _, _ in
+            if !GalleryAutoplay.allowsMotion() { giveBack() }
+        }
         .onAppear { Task { await claimIfFocused(GalleryAutoplay.shared.focusedTile) } }
         .onDisappear {
             GalleryAutoplay.shared.leave(tileId)

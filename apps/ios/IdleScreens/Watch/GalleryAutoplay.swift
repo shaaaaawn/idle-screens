@@ -26,6 +26,21 @@ final class GalleryAutoplay {
 
     private var candidates: [String: Candidate] = [:]
     private var settle: Task<Void, Never>?
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NotificationCenter.default
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange,
+                     ProcessInfo.thermalStateDidChangeNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    if !Self.allowsMotion() { self.scrolling() }
+                    else { self.schedule() }
+                }
+            })
+        }
+    }
 
     /// A tile reports how far its centre is from the screen's centre.
     func report(tile: String, channelId: String, distance: CGFloat, visible: Bool) {
