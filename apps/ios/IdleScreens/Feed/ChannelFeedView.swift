@@ -67,6 +67,17 @@ struct ChannelFeedView: View {
     /// Longer than a programmatic page scroll takes to start moving, so a
     /// `select` on its way to its page is never mistaken for a mismatch.
     static let settleGrace: Duration = .milliseconds(500)
+    /// The one page that runs: the page selected AND come to rest. `selection`
+    /// names the next page as soon as a swipe crosses halfway, with both pages
+    /// still in view; starting one and stopping the other there swapped the
+    /// picture under the finger and stalled the glide.
+    @State private var activePage: String?
+    /// The size the pages were last anchored at. Different from the size being
+    /// laid out = the phone is turning (or a window resizing): the scroll view
+    /// keeps its offset in points, which in the new page height is some other
+    /// page, or the seam between two. What it reports then is not a swipe.
+    @State private var anchoredSize: CGSize?
+    @State private var turn: Task<Void, Never>?
 
     /// The caller's channels, in the held order, minus any this person hid —
     /// a shelf opened from the Channels tab holds its own copy of the list,
@@ -79,6 +90,7 @@ struct ChannelFeedView: View {
         self.showsBack = showsBack
         self.onRefresh = onRefresh
         _selection = State(initialValue: start ?? channels.first?.id)
+        _activePage = State(initialValue: start ?? channels.first?.id)
     }
 
     var body: some View {
@@ -87,6 +99,10 @@ struct ChannelFeedView: View {
         // everything inside it. Each page's chrome pads by these instead.
         GeometryReader { proxy in
             let insets = proxy.safeAreaInsets
+            // The whole window, whatever bars come and go; rounded, so only a
+            // real change of size counts as one.
+            let size = CGSize(width: (proxy.size.width + insets.leading + insets.trailing).rounded(),
+                              height: (proxy.size.height + insets.top + insets.bottom).rounded())
             ScrollViewReader { reader in
             ScrollView(.vertical) {
                 LazyVStack(spacing: 0) {
@@ -94,12 +110,15 @@ struct ChannelFeedView: View {
                         FeedPage(channel: channel,
                                  // Exactly one page holds a web view and a socket.
                                  isActive: isOnScreen && !parked
-                                     && channel.id == selection,
+                                     && channel.id == activePage,
                                  showsBack: showsBack,
+                                 pageSize: size,
                                  refreshToken: refreshToken,
                                  chromeHidden: $chromeHidden)
                             .environment(\.viewerChromeInsets, insets)
                             .containerRelativeFrame([.horizontal, .vertical])
+                            .heldThroughTurn(isTurning(to: size), axis: .vertical,
+                                             isCurrent: channel.id == (activePage ?? selection))
                             .onGeometryChange(for: Bool.self) { proxy in
                                 FeedSelection.fills(proxy.frame(in: .scrollView))
                             } action: { fills in
@@ -117,8 +136,13 @@ struct ChannelFeedView: View {
             // every pull deactivated the page you were on (closing its socket)
             // and started it again as the content sprang back.
             .scrollPosition(id: Binding(get: { selection },
-                                        set: { selection = FeedSelection.reported($0, keeping: selection) }))
+                                        set: {
+                                            guard !isTurning(to: size) else { return }
+                                            selection = FeedSelection.reported($0, keeping: selection)
+                                        }))
+            .onChange(of: size, initial: true) { _, now in anchor(at: now, reader: reader) }
             .scrollIndicators(.hidden)
+            .reportsScrolling()
             // ↑ ↓ on an iPad keyboard flip channel (the page on screen has
             // focus and passes these up; it keeps ← → for its history).
             .onKeyPress(.downArrow) { step(+1, reader: reader); return .handled }
@@ -150,14 +174,21 @@ struct ChannelFeedView: View {
             .onChange(of: order) { _, _ in resync(reader) }
             .onChange(of: selection) { _, id in
                 SwipeTiming.start("channel \(id ?? "-")")
+                updateActivePage()
                 checkSettled()
             }
             .onChange(of: selection, initial: true) { _, id in prefetchScenes(around: id) }
-            .onChange(of: settledPage) { _, _ in checkSettled() }
+            .onChange(of: settledPage) { _, _ in
+                updateActivePage()
+                checkSettled()
+            }
             // A pending check holds the page list from the view it was started
             // in. A refresh, reorder or hide that drops a page must restart it,
             // or it could select a page that is no longer in the feed.
-            .onChange(of: pages.map(\.id)) { _, _ in checkSettled() }
+            .onChange(of: pages.map(\.id)) { _, _ in
+                updateActivePage()
+                checkSettled()
+            }
             // Hid the channel on screen: move on to the next one (else the
             // one before), or leave a shelf that has nothing left to show.
             .onChange(of: app.hidden.ids) { _, hidden in
@@ -258,6 +289,8 @@ struct ChannelFeedView: View {
             OrientationPolicy.feedDisappeared()
             autoHide?.cancel()
             settleCheck?.cancel()
+            // `anchoredSize` stays, and a turn under way finishes: on the way
+            // back the size may be the same, and nothing would set it again.
         }
     }
 
@@ -283,6 +316,40 @@ struct ChannelFeedView: View {
         guard let id else { return }
         if animated { withAnimation { selection = id } } else { selection = id }
         resync(reader)
+    }
+
+    private func isTurning(to size: CGSize) -> Bool {
+        FeedSelection.isTurning(anchored: anchoredSize, to: size)
+    }
+
+    /// Keep the page you were watching on screen through a turn. Once as the
+    /// new size is laid out, so the turn animates one page and not two halves,
+    /// and again when it is over, for a lazy stack that had not placed the
+    /// page yet. Only then do reported positions count again. Until then no
+    /// size is the anchored one, so turning straight back starts over instead
+    /// of leaving the first turn to finish on a size that is gone.
+    private func anchor(at size: CGSize, reader: ScrollViewProxy) {
+        turn?.cancel()
+        turn = nil
+        guard isTurning(to: size), let page = activePage ?? selection else { anchoredSize = size; return }
+        anchoredSize = FeedSelection.midTurn
+        selection = page
+        reader.scrollTo(page, anchor: .top)
+        turn = Task { @MainActor in
+            for pause in [16, 120, 300] {
+                try? await Task.sleep(for: .milliseconds(pause))
+                guard !Task.isCancelled else { return }
+                reader.scrollTo(page, anchor: .top)
+            }
+            anchoredSize = size
+            turn = nil
+            checkSettled()
+        }
+    }
+
+    private func updateActivePage() {
+        activePage = FeedSelection.active(activePage, selected: selection, settled: settledPage,
+                                          among: pages.map(\.id))
     }
 
     /// The scenes of the pages a swipe reaches next, before it reaches them:
@@ -319,8 +386,14 @@ struct ChannelFeedView: View {
         settleCheck?.cancel()
         settleCheck = Task { @MainActor in
             try? await Task.sleep(for: Self.settleGrace)
-            guard !Task.isCancelled, isOnScreen,
-                  let onScreen = FeedSelection.correction(selected: selection, settled: settledPage,
+            guard !Task.isCancelled, isOnScreen else { return }
+            // Still under a finger: the end of the swipe asks again.
+            await ScrollActivity.shared.settled(within: .seconds(30))
+            guard !Task.isCancelled, isOnScreen, turn == nil else { return }
+            // Settled somewhere layout never confirmed: run what is selected
+            // rather than nothing.
+            if settledPage == nil, let selection { activePage = selection }
+            guard let onScreen = FeedSelection.correction(selected: selection, settled: settledPage,
                                                           among: pages.map(\.id))
             else { return }
             SwipeTiming.mark("on screen \(onScreen) but selected \(selection ?? "-"): selecting it")
@@ -331,6 +404,14 @@ struct ChannelFeedView: View {
 
 /// Which page the feed treats as the one you are watching.
 enum FeedSelection {
+    /// The size a page is anchored to while it turns: no size is this one.
+    static let midTurn = CGSize(width: -1, height: -1)
+
+    /// Whether positions reported at `size` are of a layout still turning.
+    static func isTurning(anchored: CGSize?, to size: CGSize) -> Bool {
+        anchored.map { $0 != size } ?? false
+    }
+
     /// What a position the scroll view reports means. nil is the content
     /// sitting between pages (a pull to refresh drags the first page down off
     /// its slot), not a new page: keep the one you are on.
@@ -342,6 +423,16 @@ enum FeedSelection {
     /// viewport: the scroll is at rest on it.
     static func fills(_ frame: CGRect) -> Bool {
         frame.height > 1 && abs(frame.minY) < 1
+    }
+
+    /// The page that runs. It changes only once the selected page has come to
+    /// rest filling the screen; until then the one being left keeps running,
+    /// unless it is no longer in the feed.
+    static func active(_ current: String?, selected: String?, settled: String?,
+                       among pages: [String]) -> String? {
+        if let settled, settled == selected, pages.contains(settled) { return settled }
+        if let current, pages.contains(current) { return current }
+        return selected
     }
 
     /// The page to select instead, when the page filling the screen is not the
@@ -372,6 +463,24 @@ enum FeedOrder {
         guard let at = order.firstIndex(of: id) else { return remaining.first }
         return order[(at + 1)...].first(where: left.contains)
             ?? order[..<at].last(where: left.contains)
+    }
+}
+
+extension View {
+    /// One page of a pager while the phone turns. The pager's offset and its
+    /// pages' places move to the new size separately, and the neighbours slid
+    /// through the picture between the two. So for the turn the current page is
+    /// pinned to the viewport, wherever the offset is, and no other is drawn.
+    func heldThroughTurn(_ turning: Bool, axis: Axis, isCurrent: Bool) -> some View {
+        visualEffect { content, proxy in
+            let frame = proxy.frame(in: .scrollView)
+            let held = turning && isCurrent
+            return content.offset(x: held && axis == .horizontal ? -frame.minX : 0,
+                                  y: held && axis == .vertical ? -frame.minY : 0)
+        }
+        // At once: the turn's own animation would fade the neighbours out
+        // while they cross.
+        .animation(nil) { $0.opacity(turning && !isCurrent ? 0 : 1) }
     }
 }
 

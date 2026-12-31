@@ -300,6 +300,10 @@ final class ChannelDetails {
         guard flush == nil else { return }
         flush = Task { [weak self] in
             try? await Task.sleep(for: Self.coalesce)
+            // A write to `channels` re-evaluates the whole wall. Mid-scroll
+            // that is a visible hitch, once per handful of tiles; the tiles
+            // show the server's picture until then.
+            await ScrollActivity.shared.settled()
             guard let self else { return }
             let batch = arrived
             arrived = [:]

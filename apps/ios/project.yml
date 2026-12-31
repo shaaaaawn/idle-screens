@@ -54,6 +54,8 @@ targets:
           - StackSansNotch-SemiBold.ttf
           - StackSansNotch-Bold.ttf
         UIUserInterfaceStyle: Dark
+        # Without it a 120 Hz iPhone runs the app's own animations at 60.
+        CADisableMinimumFrameDurationOnPhone: true
         # iPhone: sideways is allowed so the feed can turn; OrientationPolicy
         # (App/Orientation.swift) narrows it to portrait everywhere else.
         UISupportedInterfaceOrientations:
@@ -140,8 +142,6 @@ targets:
           - AgentHandoff.swift
       - path: IdleScreens/Theme
       - path: IdleScreens/Render
-      # MetricKit crash/hang capture. The rest of App/ is iPhone-only
-      # (AppState, orientation); this file is the shared reporter.
       - path: IdleScreens/App/CrashReporter.swift
       - path: IdleScreens/Assets.xcassets
       # The app writes the hidden channels the Top Shelf reads.

@@ -268,9 +268,6 @@ struct ScreenSaverView: View {
             // animating behind a fullscreen scene, and the TV should stay
             // awake for as long as anything is playing.
             PreviewBudget.shared.enterFullscreen()
-            CrashReporter.shared.noteRendering(
-                channelId: app.selectedChannelId,
-                entityCount: app.compiledScene.reduce(0) { $0 + $1.entities.count })
             if LaunchOptions.has("-options") {
                 openPanel(.info)
             } else {
@@ -282,8 +279,9 @@ struct ScreenSaverView: View {
             hideTask?.cancel()
             bannerTask?.cancel()
             PreviewBudget.shared.exitFullscreen()
-            PathRaster.purge()
         }
+        // A jetsam kill leaves no trace, so note how much memory is in use
+        // while a scene plays: the next launch's report carries the last value.
         .task {
             while !Task.isCancelled {
                 CrashReporter.shared.noteMemory()

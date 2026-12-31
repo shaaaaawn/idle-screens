@@ -131,31 +131,17 @@ enum PathRaster {
         let scale: CGFloat
     }
 
-    /// 256 MB on a phone, which only draws tiles; a TV plays whole scenes.
-    /// tvOS used to allow 512 MB and let a playing scene go over that: one
-    /// path-heavy channel already holds ~90–190 MB of 4K rasters, and surfing
-    /// a few of them jetsams the box. 48 MB plus idle eviction keeps the
-    /// working set to the scene on screen.
+    /// 256 MB on a phone, which only draws tiles. A TV plays whole scenes,
+    /// but 512 MB of rasters plus the rest of the renderer jetsams the box:
+    /// keep the working set near 96 MB and never cross 128 MB.
     #if os(tvOS)
-    static let byteLimit = min(48 << 20, Int(ProcessInfo.processInfo.physicalMemory / 32))
-    private static let cache = RasterCache(limit: byteLimit, evictIdle: true)
-    #else
-    static let byteLimit = 256 << 20
-    private static let cache = RasterCache(limit: byteLimit)
-    #endif
-
-    /// Bytes currently held by path rasters. Diagnostics and tests.
-    static var residentBytes: Int { cache.bytes }
-
-    /// Drop every raster that is not on screen this instant, then the rest
-    /// once nothing draws them. Memory warnings and leaving a channel.
-    static func purge() { cache.trim(to: 0) }
-
-    /// Longest image side, px — a screen-spanning drawing stays bounded.
-    /// 4096² RGBA is 64 MB, which a TV cannot hold even once; 2048² is 16 MB.
-    #if os(tvOS)
+    private static let cache = RasterCache(limit: 96 << 20, hardLimit: 128 << 20, keepFor: 0.4)
+    /// Longest image side, px. 4096 let one screen-spanning drawing cost
+    /// ~48 MB; 2048 keeps a heavy path scene inside the tvOS budget.
     static let maxSide: CGFloat = 2048
     #else
+    private static let cache = RasterCache(limit: 256 << 20, hardLimit: 384 << 20)
+    /// Longest image side, px — a screen-spanning drawing at 4K stays bounded.
     static let maxSide: CGFloat = 4096
     #endif
 
@@ -208,6 +194,12 @@ enum PathRaster {
         cache.store(out, for: key, cost: cgImage.bytesPerRow * cgImage.height)
         return out
     }
+
+    /// Bytes currently held by the shared raster cache.
+    static var cacheBytes: Int { cache.bytes }
+
+    /// Drop every cached raster. The next frame redraws what is on screen.
+    static func purgeCache() { cache.trim(to: 0, force: true) }
 
     /// drawPathUnit: parts back to front, the entity position at the context origin.
     static func draw(_ d: PathDrawing, in cg: CGContext, color: String,

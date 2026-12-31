@@ -51,6 +51,13 @@ struct ClassicSaverView: View {
     /// Steered scene params (classic track) — the aquarium reads
     /// `environment` and `fishMix`; the line-field savers ignore them.
     var params: [String: String] = [:]
+    /// Hold the current frame, and carry on from it.
+    var paused: Bool = false
+    /// Also hold it while anything scrolls.
+    var restsWhileScrolling: Bool = false
+    @State private var hold = ClockHold()
+
+    private var isHeld: Bool { paused || (restsWhileScrolling && ScrollActivity.shared.isScrolling) }
 
     /// Poster frame time: far enough in that the field looks populated
     /// rather than caught mid-spawn.
@@ -61,15 +68,17 @@ struct ClassicSaverView: View {
             if live {
                 // t2 halves the frame rate as well as the field: 30fps is the
                 // same budget the GPU sprite tier targets.
-                TimelineView(.animation(minimumInterval: tier == .t3 ? nil : 1.0 / 30.0)) { timeline in
+                TimelineView(.animation(minimumInterval: tier == .t3 ? SceneFrameRate.full : 1.0 / 30.0,
+                                        paused: isHeld)) { timeline in
                     Canvas { ctx, size in
                         // Bounded so the ms clock keeps double precision over
                         // a screensaver's (indefinite) run.
-                        let t = timeline.date.timeIntervalSinceReferenceDate
+                        let t = hold.date(timeline.date).timeIntervalSinceReferenceDate
                             .truncatingRemainder(dividingBy: 100_000) * 1000
                         draw(&ctx, size, t)
                     }
                 }
+                .onChange(of: isHeld, initial: true) { _, held in hold.set(held, now: Date()) }
             } else {
                 Canvas { ctx, size in draw(&ctx, size, Self.posterT) }
             }
@@ -129,6 +138,10 @@ struct ClassicPosterImage: View {
                 }
             }
             .task(id: key(for: geo.size)) {
+                if let drawn = Self.cache.object(forKey: key(for: geo.size) as NSString) { image = drawn; return }
+                // Drawn on the main thread: not while the wall is moving.
+                await ScrollActivity.shared.settled()
+                guard !Task.isCancelled else { return }
                 image = render(size: geo.size)
             }
         }

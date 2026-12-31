@@ -120,8 +120,8 @@ struct SettingsView: View {
         return "\(short) (\(build))"
     }
 
-    /// MetricKit delivers the previous run's crash on the next launch; this
-    /// is the only place a viewer (or a support mail) can read it.
+    /// The newest stored report. This is the only place a viewer (or a
+    /// support mail) can read it.
     private var lastDiagnostic: String {
         guard let report = CrashReporter.shared.storedReports().first else { return "None captured" }
         let type = report["type"] as? String ?? "crash"

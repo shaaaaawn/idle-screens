@@ -82,7 +82,7 @@ struct ThumbImage<Fallback: View>: View {
         return ["image/jpeg", "image/png", "image/webp"].contains { type.hasPrefix($0) }
     }
 
-    private nonisolated static func decoded(_ data: Data, maxPixels: Int) -> UIImage? {
+    nonisolated static func decoded(_ data: Data, maxPixels: Int) -> UIImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                   kCGImageSourceCreateThumbnailFromImageAlways: true,

@@ -52,9 +52,9 @@ struct IdleScreensTVApp: App {
             .environment(appState)
             .preferredColorScheme(.dark)
             .task {
-                // Crash/hang capture: MetricKit delivers the previous
-                // run's diagnostics shortly after launch. Jetsam kills
-                // leave no other trace on this target.
+                // Crash capture: tvOS has no MetricKit, so the previous
+                // run's pending exception, signal, or unclean-exit report
+                // is read from disk at launch.
                 CrashReporter.shared.start()
                 if LaunchOptions.has("-print-diagnostics") {
                     CrashReporter.shared.printReports()
@@ -109,16 +109,12 @@ struct IdleScreensTVApp: App {
             }
             .onChange(of: scenePhase) {
                 appState.scenePhaseChanged(active: scenePhase == .active)
-                if scenePhase == .active {
-                    CrashReporter.shared.markRunning()
-                } else {
-                    CrashReporter.shared.markBackgrounded()
-                }
             }
+            // The path raster cache drops itself on a warning; the field
+            // backgrounds' latest rasters do not.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                PathRaster.purge()
-                FieldRaster.purge()
                 CrashReporter.shared.noteMemory()
+                FieldRaster.purge()
             }
             // Top Shelf deep links: idlescreens://channel/<id> from the home
             // screen goes straight into that channel fullscreen.

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import QuartzCore
 import SwiftUI
 import TVServices
 
@@ -67,7 +68,24 @@ final class TVAppState {
     var viewers: Int?
     var overlayText: String?
     var currentSpecJSON: JSONValue?
-    var compiledScene: [CompiledLayer] = []
+    /// Last breadcrumb sample. Morphs assign `compiledScene` every frame;
+    /// the channel and entity count rarely change, so the scan waits.
+    private var breadcrumbChannel: String?
+    private var breadcrumbAt: TimeInterval = 0
+    var compiledScene: [CompiledLayer] = [] {
+        didSet {
+            let now = CACurrentMediaTime()
+            let channelChanged = selectedChannelId != breadcrumbChannel
+            // A crash report only needs the channel and a recent load.
+            // Scanning every entity on every morph frame does not.
+            guard channelChanged || now - breadcrumbAt >= 1 else { return }
+            breadcrumbChannel = selectedChannelId
+            breadcrumbAt = now
+            CrashReporter.shared.noteRendering(
+                channelId: selectedChannelId,
+                entityCount: compiledScene.reduce(0) { $0 + $1.entities.count })
+        }
+    }
     var specBackground: SpecSubset.Background?
     /// 0…1 frame persistence declared by the scene (motion smear).
     var specGhosting: Double = 0
@@ -1022,8 +1040,6 @@ final class TVAppState {
         stopKeyframes()
         resetTimeline()
         rotationTask?.cancel()
-        PathRaster.purge()
-        CrashReporter.shared.noteRendering(channelId: nil, entityCount: 0)
         // Stay reachable: keep a socket on the last channel so a paired phone
         // can still push a switch while this TV sits on the grid.
         openSocket(channelId: lastChannelId, watching: false)
@@ -1402,9 +1418,6 @@ final class TVAppState {
         setGround(spec, seed: seed)
         complexityCap = SceneComplexity.precap(for: compiledScene, renderClass: renderClass)
         startKeyframes(json, seed: seed)
-        CrashReporter.shared.noteRendering(
-            channelId: selectedChannelId,
-            entityCount: compiledScene.reduce(0) { $0 + $1.entities.count })
     }
 
     // MARK: Sequence playback

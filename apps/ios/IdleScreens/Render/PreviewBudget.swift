@@ -64,6 +64,20 @@ final class PreviewBudget {
         PreviewBudget(ceiling: ceiling, recovery: recovery, observePressure: false)
     }
 
+    /// A slot, once there is one that may animate: for a tile that fetches its
+    /// scene only to animate it. Asks again rather than once, because slots
+    /// come free as other tiles leave, and never mid-scroll. Nil when cancelled, holding nothing.
+    func slotWhenFree(every pause: Duration = .milliseconds(500)) async -> Int? {
+        while !Task.isCancelled {
+            // Slots above the allowance were revoked: they are held, not used.
+            let usable = min(ceiling, allowance)
+            if !ScrollActivity.shared.isScrolling, occupied.filter({ $0 < usable }).count < usable,
+               let slot = claimSlot() { return slot }
+            try? await Task.sleep(for: pause)
+        }
+        return nil
+    }
+
     /// Take the lowest free slot number, or nil if the gallery is already full.
     /// Numbered rather than counted so the budget stays *revocable*: when
     /// pressure drops the allowance to N, every holder above N stops animating

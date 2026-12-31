@@ -35,6 +35,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan the pairing code shown on your Apple TV.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
 	<key>UIAppFonts</key>
 	<array>
 		<string>StackSansNotch-SemiBold.ttf</string>
