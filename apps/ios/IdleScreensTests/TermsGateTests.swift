@@ -75,9 +75,13 @@ final class TermsGateTests: XCTestCase {
     private struct Harness: View {
         @Bindable var sheets: Sheets
         var body: some View {
-            Color.black.sheet(isPresented: $sheets.list) {
-                Color.black.sheet(isPresented: $sheets.form) {
-                    Color.black.termsGate()
+            // The tabs matter: only with them does the root try to present
+            // over the open sheets, and close them, as it does in the app.
+            TabView {
+                Color.black.sheet(isPresented: $sheets.list) {
+                    Color.black.sheet(isPresented: $sheets.form) {
+                        Color.black.termsGate()
+                    }
                 }
             }
         }
