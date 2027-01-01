@@ -179,7 +179,10 @@ enum PastSceneStills {
             return image(of: ZStack {
                 ForEach(Array(pose.parts.enumerated()), id: \.offset) { i, part in
                     NativeSceneView(layers: part.drawable.layers, background: part.moment.spec.background,
-                                    tier: .t2,
+                                    // One frame, so the full renderer: below
+                                    // t3 a multiply layer covers the picture
+                                    // instead of shading it.
+                                    tier: .t3,
                                     referenceSize: CGSize(width: 1920, height: 1080),
                                     staticFrame: true, staticTime: part.moment.ms / 1000,
                                     transparentGround: i > 0, seed: part.moment.seed)

@@ -187,6 +187,22 @@ final class PlayerViewSmokeTests: XCTestCase {
         XCTAssertNotNil(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
     }
 
+    /// A multiply layer shades what is under its shape, and nothing else:
+    /// its bounding box around a diamond stays the ground's colour.
+    func testAMultiplyLayerShadesTheCardInsteadOfCoveringIt() async throws {
+        let scene = try recorded(##"{"id":2,"spec":{"background":{"type":"solid","color":"#ff8080"},"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"blend":"multiply","sprite":{"kind":"polygon","radius":[0.3,0.3],"color":"#8080ff","parts":[{"path":"M 0 -1 L 1 0 L 0 1 L -1 0 Z"}]},"motion":{"type":"static"}}]}}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        let middle = try centre(still)
+        XCTAssertEqual(Double(middle[0]), 128, accuracy: 12)
+        XCTAssertEqual(Double(middle[1]), 64, accuracy: 12)
+        // 400 x 225: the diamond's box spans 132...268 by 45...180.
+        let inBox = try XCTUnwrap(still.cgImage?.cropping(to: CGRect(x: 140, y: 52, width: 4, height: 4)))
+        let ground = try centre(UIImage(cgImage: inBox))
+        XCTAssertEqual(Double(ground[0]), 255, accuracy: 12)
+        XCTAssertEqual(Double(ground[1]), 128, accuracy: 12)
+    }
+
     func testAPastSceneThisTVCannotDrawHasNoPicture() async throws {
         let unknown = try recorded(##"{"id":3,"spec":{"id":"flying-toasters"}}"##)
         let pose = await PastSceneStills.pose(of: unknown)
