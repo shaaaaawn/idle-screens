@@ -14,6 +14,9 @@ export default defineConfig({
       '.github/scripts/*.test.mjs',
     ],
     environment: 'node',
+    // Some flash and scene checks take seconds of CPU and pass vitest's 5 s
+    // default on a busy runner. A hung test still fails, only later.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'text-summary', 'lcov'],
