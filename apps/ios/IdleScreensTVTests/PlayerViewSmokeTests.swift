@@ -177,8 +177,8 @@ final class PlayerViewSmokeTests: XCTestCase {
     func testTheRowLoadsAStillFromTheServersSceneAndNoneForAMissingOne() async {
         let app = makeApp()
         let drawn = await PastSceneStills.still(channelId: "tide", sceneId: 2, gallery: app.gallery, scale: 1)
-        XCTAssertNotNil(drawn)
+        guard case .picture = drawn else { return XCTFail("no picture: \(drawn)") }
         let missing = await PastSceneStills.still(channelId: "tide", sceneId: 99, gallery: app.gallery, scale: 1)
-        XCTAssertNil(missing)
+        guard case .unreachable = missing else { return XCTFail("answered: \(missing)") }
     }
 }

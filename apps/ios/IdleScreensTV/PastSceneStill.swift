@@ -35,12 +35,20 @@ struct PastSceneStill: View {
         .task(id: "\(channelId)#\(sceneId)") {
             image = nil
             failed = false
-            let drawn = await PastSceneStills.still(channelId: channelId, sceneId: sceneId,
-                                                    gallery: app.gallery, scale: displayScale)
-            // Scrolled away mid-load: coming back asks again.
-            guard !Task.isCancelled else { return }
-            image = drawn
-            failed = drawn == nil
+            // A request that failed may be a blip: ask twice more before
+            // saying there is no picture.
+            for wait in [3, 10, 0] {
+                let answer = await PastSceneStills.still(channelId: channelId, sceneId: sceneId,
+                                                         gallery: app.gallery, scale: displayScale)
+                // Scrolled away mid-load: coming back asks again.
+                guard !Task.isCancelled else { return }
+                switch answer {
+                case .picture(let drawn): image = drawn; return
+                case .undrawable: failed = true; return
+                case .unreachable: if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                }
+            }
+            failed = !Task.isCancelled
         }
         // The cache is bounded; cards scrolled out of sight must not hold
         // their pictures outside it.
@@ -57,14 +65,22 @@ enum PastSceneStills {
         return cache
     }()
 
+    enum Answer {
+        case picture(UIImage)
+        /// The scene arrived, and this TV has nothing to show for it.
+        case undrawable
+        /// The scene did not arrive.
+        case unreachable
+    }
+
     /// Scenes load side by side and are drawn one at a time.
     private static var chain: Task<UIImage?, Never>?
 
-    static func still(channelId: String, sceneId: Int, gallery: GalleryClient, scale: CGFloat) async -> UIImage? {
+    static func still(channelId: String, sceneId: Int, gallery: GalleryClient, scale: CGFloat) async -> Answer {
         let key = "\(gallery.baseURL.absoluteString)|\(channelId)#\(sceneId)@\(scale)" as NSString
-        if let hit = cache.object(forKey: key) { return hit }
+        if let hit = cache.object(forKey: key) { return .picture(hit) }
         guard let scene = try? await gallery.fetchScene(channelId: channelId, sceneId: sceneId),
-              !Task.isCancelled else { return nil }
+              !Task.isCancelled else { return .unreachable }
         let posed = await pose(of: scene)
 
         let previous = chain
@@ -80,11 +96,10 @@ enum PastSceneStills {
         }
         chain = task
         let image = await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
-        if let image {
-            let pixels = image.size.width * image.scale * image.size.height * image.scale
-            cache.setObject(image, forKey: key, cost: Int(pixels) * 4)
-        }
-        return image
+        guard let image else { return .undrawable }
+        let pixels = image.size.width * image.scale * image.size.height * image.scale
+        cache.setObject(image, forKey: key, cost: Int(pixels) * 4)
+        return .picture(image)
     }
 
     /// A schema scene at the moment that stands for it, compiled.
@@ -111,9 +126,8 @@ enum PastSceneStills {
     nonisolated static func moment(of scene: RecordedScene) -> (spec: SpecSubset, ms: Double)? {
         guard let spec = scene.spec else { return nil }
         if let raw = scene.rawSpec, let sequence = envelope(raw),
-           let poster = sequence.posterSegment,
-           let index = sequence.segments.firstIndex(of: poster),
-           sequence.rawScenes.indices.contains(index) {
+           let index = sequence.posterIndex, sequence.rawScenes.indices.contains(index) {
+            let poster = sequence.segments[index]
             let rawScene = sequence.rawScenes[index]
             var ms = StillTime.milliseconds(spec: poster.scene, raw: rawScene)
             if let duration = poster.duration, duration > 0 { ms = min(ms, duration / 2) }
