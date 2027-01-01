@@ -112,6 +112,7 @@ struct PlayerControlsView: View {
             Image(systemName: app.playMode.symbol)
                 .font(.system(.title3, weight: .semibold))
                 .frame(width: 56, height: 56)
+                .foregroundStyle(focus.wrappedValue == .mode ? .black : .white)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
@@ -128,6 +129,7 @@ struct PlayerControlsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(.title3, weight: .semibold))
                 .frame(width: 56, height: 56)
+                .foregroundStyle(focus.wrappedValue == .more ? .black : .white)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
