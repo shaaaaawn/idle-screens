@@ -40,7 +40,10 @@ struct PastSceneStill: View {
             // saying there is no picture.
             for wait in [3, 10, 0] {
                 let answer = await PastSceneStills.still(channelId: channelId, sceneId: sceneId,
-                                                         gallery: app.gallery, scale: displayScale)
+                                                         gallery: app.gallery, scale: displayScale,
+                                                         entities: app.lightweightGallery
+                                                            ? app.renderClass.previewEntityBudget
+                                                            : SpecSubset.Budget.preview.entities)
                 // Scrolled away mid-load: coming back asks again.
                 guard !Task.isCancelled else { return }
                 switch answer {
@@ -79,7 +82,8 @@ enum PastSceneStills {
     /// Scenes load side by side, and are posed and drawn one at a time.
     private static var chain: Task<UIImage?, Never>?
 
-    static func still(channelId: String, sceneId: Int, gallery: GalleryClient, scale: CGFloat) async -> Answer {
+    static func still(channelId: String, sceneId: Int, gallery: GalleryClient, scale: CGFloat,
+                      entities: Int = SpecSubset.Budget.preview.entities) async -> Answer {
         let key = "\(gallery.baseURL.absoluteString)|\(channelId)#\(sceneId)@\(scale)" as NSString
         if let hit = cache.object(forKey: key) { return .picture(hit) }
         guard let scene = try? await gallery.fetchScene(channelId: channelId, sceneId: sceneId),
@@ -93,7 +97,7 @@ enum PastSceneStills {
             try? await Task.sleep(for: .milliseconds(150))
             await ScrollActivity.shared.settled()
             guard !Task.isCancelled else { return nil }
-            let posed = await pose(of: scene)
+            let posed = await pose(of: scene, entities: entities)
             guard !Task.isCancelled else { return nil }
             return draw(scene, pose: posed, channelId: channelId, scale: scale)
         }
@@ -123,12 +127,13 @@ enum PastSceneStills {
 
     /// nil for a classic saver, which has no spec. Off the main actor: a
     /// drawn scene runs to 100 KB of paths.
-    nonisolated static func pose(of scene: RecordedScene) async -> Pose? {
+    nonisolated static func pose(of scene: RecordedScene,
+                                 entities: Int = SpecSubset.Budget.preview.entities) async -> Pose? {
         guard let posed = moments(of: scene) else { return nil }
         var parts: [Pose.Part] = []
         for moment in posed {
             let drawable = await DrawableScene.compiled(moment.spec, seed: moment.seed,
-                                                        budget: SpecSubset.Budget.preview)
+                                                        budget: (SpecSubset.Budget.preview.layers, entities))
             parts.append(Pose.Part(moment: moment, drawable: drawable))
         }
         return Pose(parts: parts)
