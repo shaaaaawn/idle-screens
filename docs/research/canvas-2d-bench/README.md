@@ -86,7 +86,7 @@ Where the claims stand, on this one fast Mac:
 6. **Supported** for Safari 27.2 and Chrome 159.
 7. **Confirmed** by Scout with version 3.25.1.
 
-Still open: a slower graphics card, a television and Apple TV. Scout [reviewed the first version](https://github.com/shaaaaawn/idle-screens/pull/538#issuecomment-8266460919) on a machine with no graphics card. Version 2 (`"bench": 2`) fixes the main points: the clip case only measured a small window, several drawing checks were weak, and ratios hid the fixed cost. Nobody has independently repeated the Mac numbers yet.
+Still open: a slower graphics card, a television and Apple TV. Scout [reviewed the first version](https://github.com/shaaaaawn/idle-screens/pull/538#issuecomment-8266460919) on a machine with no graphics card. Version 2 (`"bench": 2`) fixes the main points: the clip case only measured a small window, several drawing checks were weak, and ratios hid the fixed cost. Steve [repeated the Mac runs](https://github.com/shaaaaawn/idle-screens/pull/538#issuecomment-8288511414) separately on 1 January 2027, on the same MacBook Pro, and reached the same verdict on every claim.
 
 ### Without a graphics card, in a cloud container
 
