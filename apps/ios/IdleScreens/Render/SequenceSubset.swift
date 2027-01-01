@@ -10,11 +10,14 @@ struct SequenceSubset: Decodable, Equatable, Sendable {
     /// spends longest in. The first is the wrong pick for timed pieces — an
     /// ident opens dark ("eclipse · sun") and rests on its card; a
     /// durationless tail holds forever, so it wins outright.
-    var posterSegment: Segment? {
+    var posterSegment: Segment? { posterIndex.map { segments[$0] } }
+
+    /// Its place, for what is kept beside the segments (`rawScenes`).
+    var posterIndex: Int? {
         segments.enumerated().max { a, b in
             let da = a.element.duration ?? .infinity, db = b.element.duration ?? .infinity
             return da == db ? a.offset < b.offset : da < db
-        }?.element
+        }?.offset
     }
 
     /// The poster as one still: the poster segment drawn over the bed, on

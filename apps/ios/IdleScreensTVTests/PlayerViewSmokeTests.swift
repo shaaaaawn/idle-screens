@@ -125,4 +125,98 @@ final class PlayerViewSmokeTests: XCTestCase {
         app.returnToLive()
         render(app)
     }
+
+    // MARK: - The Scenes row's pictures
+
+    private func recorded(_ text: String) throws -> RecordedScene {
+        try JSONDecoder().decode(RecordedScene.self, from: Data(text.utf8))
+    }
+
+    /// The centre pixel of a still, 0…255 RGB.
+    private func centre(_ image: UIImage) throws -> [UInt8] {
+        let cg = try XCTUnwrap(image.cgImage)
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(cg, in: CGRect(x: -cg.width / 2, y: -cg.height / 2, width: cg.width, height: cg.height))
+        return px
+    }
+
+    /// A red disc that fades in over the first second of a 10 s loop.
+    private let opensEmpty = ##"{"seed":1,"background":{"type":"solid","color":"#101010"},"layers":[{"key":"d","count":1,"position":{"x":0.5,"y":0.5},"opacity":0,"sprite":{"kind":"circle","radius":[0.3,0.3],"color":"#ff0000"},"motion":{"type":"static"}}],"timeline":{"duration":10000,"keys":[{"t":1000,"path":"layers.0.opacity","value":1,"dur":1000}]}}"##
+
+    func testAPastSceneIsItsOwnPicturePastAnEmptyOpening() async throws {
+        let scene = try recorded(##"{"id":2,"label":"Disc","seed":1,"spec":\##(opensEmpty)}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        XCTAssertEqual(pose?.parts.map(\.moment.ms), [5000], "the middle of the loop, not its empty first frame")
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        XCTAssertEqual(still.size, PastSceneStill.size)
+        let px = try centre(still)
+        XCTAssertGreaterThan(px[0], 200)
+        XCTAssertLessThan(px[1], 60)
+    }
+
+    func testAPastSequenceIsItsLongestSegmentPosed() async throws {
+        let scene = try recorded(##"{"id":2,"seed":1,"spec":{"format":"idle-sequence","segments":[{"key":"a","duration":1000,"scene":{"layers":[]}},{"key":"b","duration":8000,"scene":\##(opensEmpty)}]}}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        XCTAssertEqual(pose?.parts.map(\.moment.ms), [4000], "never later than the middle of the segment")
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        XCTAssertGreaterThan(try centre(still)[0], 200)
+    }
+
+    /// The bed keeps its own seed, units and clock under the segment.
+    func testAPastSequenceOverABedKeepsEachScenesSettings() async throws {
+        let scene = try recorded(##"{"id":2,"seed":7,"spec":{"format":"idle-sequence","seed":100,"bed":{"units":"px","background":{"type":"solid","color":"#0000ff"},"layers":[]},"segments":[{"key":"a","duration":1000,"scene":{"layers":[]}},{"key":"b","duration":8000,"scene":{"background":{"type":"solid","color":"#00ff00"},"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"sprite":{"kind":"circle","radius":[0.1,0.1],"color":"#ff0000"},"motion":{"type":"static"}}]}}]}}"##)
+        let made = await PastSceneStills.pose(of: scene)
+        let pose = try XCTUnwrap(made)
+        XCTAssertEqual(pose.parts.map(\.moment.seed), [124, 101])
+        XCTAssertEqual(pose.parts.map(\.moment.ms), [1000, 0], "the bed is on the sequence's clock")
+        XCTAssertEqual(pose.parts.first?.moment.spec.units, .px)
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        XCTAssertGreaterThan(try centre(still)[0], 200, "the segment's disc")
+        let corner = try XCTUnwrap(still.cgImage?.cropping(to: CGRect(x: 0, y: 0, width: 4, height: 4)))
+        let px = try centre(UIImage(cgImage: corner))
+        XCTAssertGreaterThan(px[2], 200, "the bed's ground, not the segment's")
+        XCTAssertLessThan(px[1], 60)
+    }
+
+    func testDarkMarksOverABedAreAPicture() async throws {
+        let scene = try recorded(##"{"id":2,"spec":{"format":"idle-sequence","bed":{"background":{"type":"solid","color":"#505050"},"layers":[]},"segments":[{"key":"a","duration":8000,"scene":{"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"sprite":{"kind":"circle","radius":[0.2,0.2],"color":"#000000"},"motion":{"type":"static"}}]}}]}}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        XCTAssertNotNil(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+    }
+
+    /// A multiply layer shades what is under its shape, and nothing else:
+    /// its bounding box around a diamond stays the ground's colour.
+    func testAMultiplyLayerShadesTheCardInsteadOfCoveringIt() async throws {
+        let scene = try recorded(##"{"id":2,"spec":{"background":{"type":"solid","color":"#ff8080"},"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"blend":"multiply","sprite":{"kind":"polygon","radius":[0.3,0.3],"color":"#8080ff","parts":[{"path":"M 0 -1 L 1 0 L 0 1 L -1 0 Z"}]},"motion":{"type":"static"}}]}}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        let middle = try centre(still)
+        XCTAssertEqual(Double(middle[0]), 128, accuracy: 12)
+        XCTAssertEqual(Double(middle[1]), 64, accuracy: 12)
+        // 400 x 225: the diamond's box spans 132...268 by 45...180.
+        let inBox = try XCTUnwrap(still.cgImage?.cropping(to: CGRect(x: 140, y: 52, width: 4, height: 4)))
+        let ground = try centre(UIImage(cgImage: inBox))
+        XCTAssertEqual(Double(ground[0]), 255, accuracy: 12)
+        XCTAssertEqual(Double(ground[1]), 128, accuracy: 12)
+    }
+
+    func testAPastSceneThisTVCannotDrawHasNoPicture() async throws {
+        let unknown = try recorded(##"{"id":3,"spec":{"id":"flying-toasters"}}"##)
+        let pose = await PastSceneStills.pose(of: unknown)
+        XCTAssertNil(pose)
+        XCTAssertNil(PastSceneStills.draw(unknown, pose: pose, channelId: "tide", scale: 1))
+        let warp = try recorded(##"{"id":1,"spec":{"id":"warp"}}"##)
+        XCTAssertNotNil(PastSceneStills.draw(warp, pose: nil, channelId: "tide", scale: 1))
+    }
+
+    func testTheRowLoadsAStillFromTheServersSceneAndNoneForAMissingOne() async {
+        let app = makeApp()
+        let drawn = await PastSceneStills.still(channelId: "tide", sceneId: 2, gallery: app.gallery, scale: 1)
+        guard case .picture = drawn else { return XCTFail("no picture: \(drawn)") }
+        let missing = await PastSceneStills.still(channelId: "tide", sceneId: 99, gallery: app.gallery, scale: 1)
+        guard case .unreachable = missing else { return XCTFail("answered: \(missing)") }
+    }
 }

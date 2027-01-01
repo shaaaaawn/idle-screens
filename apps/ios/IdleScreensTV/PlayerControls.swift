@@ -112,6 +112,7 @@ struct PlayerControlsView: View {
             Image(systemName: app.playMode.symbol)
                 .font(.system(.title3, weight: .semibold))
                 .frame(width: 56, height: 56)
+                .foregroundStyle(focus.wrappedValue == .mode ? .black : .white)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
@@ -128,6 +129,7 @@ struct PlayerControlsView: View {
             Image(systemName: "ellipsis")
                 .font(.system(.title3, weight: .semibold))
                 .frame(width: 56, height: 56)
+                .foregroundStyle(focus.wrappedValue == .more ? .black : .white)
         }
         .buttonStyle(.bordered)
         .buttonBorderShape(.circle)
@@ -273,7 +275,9 @@ struct PlayerPanelView: View {
         VStack(alignment: .leading, spacing: 32) {
             HStack(spacing: 16) {
                 ForEach(PlayerPanelTab.allCases, id: \.self) { t in
-                    Button(t.title) { tab = t }
+                    Button { tab = t } label: {
+                        Text(t.title).foregroundStyle(ink(.tab(t)))
+                    }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                         .focused(focus, equals: .tab(t))
@@ -315,6 +319,9 @@ struct PlayerPanelView: View {
         .task { await app.loadHistoryForPanel() }
     }
 
+    /// A focused button turns near-white, and the panel's white words with it.
+    private func ink(_ button: PlayerFocus) -> Color { focus.wrappedValue == button ? .black : .white }
+
     private var channel: PublicChannel? { app.channels.first { $0.id == app.selectedChannelId } }
 
     private var trailingNote: String {
@@ -343,13 +350,14 @@ struct PlayerPanelView: View {
                            meta: nil, accent: false,
                            marker: app.timeline == .past(i) ? "PLAYING" : nil,
                            action: { onPlayStop(i) }) {
-                        ProceduralChannelArt(channelId: "\(app.selectedChannelId ?? "")#\(stop.sceneId)")
+                        PastSceneStill(channelId: app.selectedChannelId ?? "", sceneId: stop.sceneId)
                     }
                 }
             }
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
+        .reportsScrolling()
     }
 
     private var shelf: (title: String, channels: [PublicChannel]) {
@@ -391,7 +399,9 @@ struct PlayerPanelView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 16) {
-                Button(action: onReport) { Label("Report this channel…", systemImage: "flag") }
+                Button(action: onReport) {
+                    Label("Report this channel…", systemImage: "flag").foregroundStyle(ink(.report))
+                }
                     .focused(focus, equals: .report)
                 Button(role: .destructive, action: onHide) { Label("Hide this channel", systemImage: "eye.slash") }
                     .focused(focus, equals: .hide)
