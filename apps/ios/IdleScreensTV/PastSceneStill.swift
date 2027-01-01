@@ -152,12 +152,14 @@ enum PastSceneStills {
         var segment = Moment(spec: StillTime.posed(spec: poster.scene, raw: rawScene, at: ms), ms: ms,
                              seed: sequence.renderSeed(index, fallback: hostSeed))
         guard let bed = sequence.bed else { return [segment] }
-        // Over a bed, a segment's own ground is ignored.
-        segment.spec.background = nil
         let bedMs = sequence.segmentStart(index) * 1000 + ms
         let rawBed: JSONValue? = if case .object(let root) = raw { root["bed"] } else { nil }
-        return [Moment(spec: StillTime.posed(spec: bed, raw: rawBed, at: bedMs), ms: bedMs,
-                       seed: sequence.bedSeed(fallback: hostSeed)), segment]
+        let ground = Moment(spec: StillTime.posed(spec: bed, raw: rawBed, at: bedMs), ms: bedMs,
+                            seed: sequence.bedSeed(fallback: hostSeed))
+        // Over a bed a segment's own ground is not painted; the bed's is what
+        // its marks show up against (`SceneVisibility`).
+        segment.spec.background = ground.spec.background
+        return [ground, segment]
     }
 
     private nonisolated static func envelope(_ raw: JSONValue) -> SequenceSubset? {
