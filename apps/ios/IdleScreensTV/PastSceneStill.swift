@@ -46,10 +46,12 @@ struct PastSceneStill: View {
                 switch answer {
                 case .picture(let drawn): image = drawn; return
                 case .undrawable: failed = true; return
-                case .unreachable: if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                case .unreachable:
+                    if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                    guard !Task.isCancelled else { return }
                 }
             }
-            failed = !Task.isCancelled
+            failed = true
         }
         // The cache is bounded; cards scrolled out of sight must not hold
         // their pictures outside it.
@@ -74,7 +76,7 @@ enum PastSceneStills {
         case unreachable
     }
 
-    /// Scenes load side by side and are drawn one at a time.
+    /// Scenes load side by side, and are posed and drawn one at a time.
     private static var chain: Task<UIImage?, Never>?
 
     static func still(channelId: String, sceneId: Int, gallery: GalleryClient, scale: CGFloat) async -> Answer {
@@ -82,8 +84,6 @@ enum PastSceneStills {
         if let hit = cache.object(forKey: key) { return .picture(hit) }
         guard let scene = try? await gallery.fetchScene(channelId: channelId, sceneId: sceneId),
               !Task.isCancelled else { return .unreachable }
-        let posed = await pose(of: scene)
-
         let previous = chain
         let task = Task { @MainActor () -> UIImage? in
             _ = await previous?.value
@@ -92,6 +92,8 @@ enum PastSceneStills {
             // own between two cards, and wait while the row moves.
             try? await Task.sleep(for: .milliseconds(150))
             await ScrollActivity.shared.settled()
+            guard !Task.isCancelled else { return nil }
+            let posed = await pose(of: scene)
             guard !Task.isCancelled else { return nil }
             return draw(scene, pose: posed, channelId: channelId, scale: scale)
         }
