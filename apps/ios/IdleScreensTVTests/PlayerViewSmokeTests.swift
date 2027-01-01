@@ -181,6 +181,12 @@ final class PlayerViewSmokeTests: XCTestCase {
         XCTAssertLessThan(px[1], 60)
     }
 
+    func testDarkMarksOverABedAreAPicture() async throws {
+        let scene = try recorded(##"{"id":2,"spec":{"format":"idle-sequence","bed":{"background":{"type":"solid","color":"#505050"},"layers":[]},"segments":[{"key":"a","duration":8000,"scene":{"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"sprite":{"kind":"circle","radius":[0.2,0.2],"color":"#000000"},"motion":{"type":"static"}}]}}]}}"##)
+        let pose = await PastSceneStills.pose(of: scene)
+        XCTAssertNotNil(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+    }
+
     func testAPastSceneThisTVCannotDrawHasNoPicture() async throws {
         let unknown = try recorded(##"{"id":3,"spec":{"id":"flying-toasters"}}"##)
         let pose = await PastSceneStills.pose(of: unknown)
