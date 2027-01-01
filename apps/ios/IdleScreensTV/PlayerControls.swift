@@ -343,13 +343,14 @@ struct PlayerPanelView: View {
                            meta: nil, accent: false,
                            marker: app.timeline == .past(i) ? "PLAYING" : nil,
                            action: { onPlayStop(i) }) {
-                        ProceduralChannelArt(channelId: "\(app.selectedChannelId ?? "")#\(stop.sceneId)")
+                        PastSceneStill(channelId: app.selectedChannelId ?? "", sceneId: stop.sceneId)
                     }
                 }
             }
             .padding(.vertical, 24)
         }
         .scrollClipDisabled()
+        .reportsScrolling()
     }
 
     private var shelf: (title: String, channels: [PublicChannel]) {

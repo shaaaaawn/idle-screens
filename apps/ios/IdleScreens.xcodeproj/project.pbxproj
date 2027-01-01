@@ -110,6 +110,7 @@
 		57953B22A04B7B0D5DB83E8B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BE66C1790A533FA14463C9 /* SettingsView.swift */; };
 		58AB2272E4A2495ED5DBB775 /* state-swan-lake-2026-11-16.json in Resources */ = {isa = PBXBuildFile; fileRef = E9301D7D15EF1CFFDF094AA7 /* state-swan-lake-2026-11-16.json */; };
 		5925D0A938C67252D51E7242 /* TileStill.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE9C4DADD5B8C89AE677FA0C /* TileStill.swift */; };
+		9D2F6B31E8C74A05B6F1C3E4 /* PastSceneStill.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E1A7D2905B4F6E8A13D7B2 /* PastSceneStill.swift */; };
 		5AFCC406CF814CF76E76275C /* PlayerControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = F90EA05467FD7F788607DFF1 /* PlayerControls.swift */; };
 		5B39A4C25EA48C08331090AE /* PlayerViewSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43610D5D8AFA67CE47D9BA1B /* PlayerViewSmokeTests.swift */; };
 		5C880D12C2CE432304C63FB0 /* IdleScreensWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CCA9519E3D5720195FC4AA52 /* IdleScreensWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -659,6 +660,7 @@
 		F75E101275D2605B4DC98F26 /* WebSceneView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSceneView.swift; sourceTree = "<group>"; };
 		F7DFD7B40CC2612E723C2D9D /* Mulberry32Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Mulberry32Tests.swift; sourceTree = "<group>"; };
 		F89EA7A8B8F55814E1624C25 /* Spec39Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spec39Tests.swift; sourceTree = "<group>"; };
+		C4E1A7D2905B4F6E8A13D7B2 /* PastSceneStill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PastSceneStill.swift; sourceTree = "<group>"; };
 		F90EA05467FD7F788607DFF1 /* PlayerControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerControls.swift; sourceTree = "<group>"; };
 		FA087ACB9CE0F9D09CC7854A /* SteerLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SteerLine.swift; sourceTree = "<group>"; };
 		FAB1826693F09BA9A26F848A /* AppState+VJ.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+VJ.swift"; sourceTree = "<group>"; };
@@ -1110,6 +1112,7 @@
 				ADFAB638A3244FDF7750559F /* IdleScreensTVApp.swift */,
 				86B91FEC3CA3ACD9A83E05DA /* Info.plist */,
 				28B72E150FD50FD2B4798EF0 /* PairView.swift */,
+				C4E1A7D2905B4F6E8A13D7B2 /* PastSceneStill.swift */,
 				729774281AA6172319ED64B5 /* PlayerChrome.swift */,
 				F90EA05467FD7F788607DFF1 /* PlayerControls.swift */,
 				CB8961D3C4F6D107D5B1DA6B /* PrivacyInfo.xcprivacy */,
@@ -1554,6 +1557,7 @@
 				FAA24B135B3D42596FE624FA /* PerceptionView.swift in Sources */,
 				7FBE48BE387930055158048D /* PerfMeter.swift in Sources */,
 				B28F6F1599309C06090DEFBF /* PlayerChrome.swift in Sources */,
+				9D2F6B31E8C74A05B6F1C3E4 /* PastSceneStill.swift in Sources */,
 				5AFCC406CF814CF76E76275C /* PlayerControls.swift in Sources */,
 				95558A07E0F8D8B1B8622B10 /* PosterCaption.swift in Sources */,
 				40B56C74787367A4E4B1BA76 /* PosterWords.swift in Sources */,
