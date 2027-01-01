@@ -149,7 +149,7 @@ final class PlayerViewSmokeTests: XCTestCase {
     func testAPastSceneIsItsOwnPicturePastAnEmptyOpening() async throws {
         let scene = try recorded(##"{"id":2,"label":"Disc","seed":1,"spec":\##(opensEmpty)}"##)
         let pose = await PastSceneStills.pose(of: scene)
-        XCTAssertEqual(pose?.seconds, 5, "the middle of the loop, not its empty first frame")
+        XCTAssertEqual(pose?.parts.map(\.moment.ms), [5000], "the middle of the loop, not its empty first frame")
         let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
         XCTAssertEqual(still.size, PastSceneStill.size)
         let px = try centre(still)
@@ -160,9 +160,25 @@ final class PlayerViewSmokeTests: XCTestCase {
     func testAPastSequenceIsItsLongestSegmentPosed() async throws {
         let scene = try recorded(##"{"id":2,"seed":1,"spec":{"format":"idle-sequence","segments":[{"key":"a","duration":1000,"scene":{"layers":[]}},{"key":"b","duration":8000,"scene":\##(opensEmpty)}]}}"##)
         let pose = await PastSceneStills.pose(of: scene)
-        XCTAssertEqual(pose?.seconds, 4, "never later than the middle of the segment")
+        XCTAssertEqual(pose?.parts.map(\.moment.ms), [4000], "never later than the middle of the segment")
         let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
         XCTAssertGreaterThan(try centre(still)[0], 200)
+    }
+
+    /// The bed keeps its own seed, units and clock under the segment.
+    func testAPastSequenceOverABedKeepsEachScenesSettings() async throws {
+        let scene = try recorded(##"{"id":2,"seed":7,"spec":{"format":"idle-sequence","seed":100,"bed":{"units":"px","background":{"type":"solid","color":"#0000ff"},"layers":[]},"segments":[{"key":"a","duration":1000,"scene":{"layers":[]}},{"key":"b","duration":8000,"scene":{"background":{"type":"solid","color":"#00ff00"},"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"sprite":{"kind":"circle","radius":[0.1,0.1],"color":"#ff0000"},"motion":{"type":"static"}}]}}]}}"##)
+        let made = await PastSceneStills.pose(of: scene)
+        let pose = try XCTUnwrap(made)
+        XCTAssertEqual(pose.parts.map(\.moment.seed), [124, 101])
+        XCTAssertEqual(pose.parts.map(\.moment.ms), [1000, 0], "the bed is on the sequence's clock")
+        XCTAssertEqual(pose.parts.first?.moment.spec.units, .px)
+        let still = try XCTUnwrap(PastSceneStills.draw(scene, pose: pose, channelId: "tide", scale: 1))
+        XCTAssertGreaterThan(try centre(still)[0], 200, "the segment's disc")
+        let corner = try XCTUnwrap(still.cgImage?.cropping(to: CGRect(x: 0, y: 0, width: 4, height: 4)))
+        let px = try centre(UIImage(cgImage: corner))
+        XCTAssertGreaterThan(px[2], 200, "the bed's ground, not the segment's")
+        XCTAssertLessThan(px[1], 60)
     }
 
     func testAPastSceneThisTVCannotDrawHasNoPicture() async throws {

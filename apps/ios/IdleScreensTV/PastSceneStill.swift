@@ -4,8 +4,9 @@ import UIKit
 /// One past scene's picture, for the player's Scenes row.
 ///
 /// The server keeps no picture of a scene that has left the air, but it keeps
-/// the scene, and the format is deterministic: this is the picture that plays
-/// when the card is chosen. Drawn once into an image, because a scene is
+/// the scene, and the format is deterministic: this is the scene itself, as
+/// it aired. (Choosing a past sequence still plays its poster segment only,
+/// without the timeline this poses: `TVAppState.show`.) Drawn once into an image, because a scene is
 /// already playing behind the panel and a canvas per card would redraw beside
 /// it. Nothing stands in for a scene that cannot be drawn: invented art under
 /// a real title reads as that scene.
@@ -102,44 +103,61 @@ enum PastSceneStills {
         return .picture(image)
     }
 
-    /// A schema scene at the moment that stands for it, compiled.
+    /// One scene posed for a still: a plain scene is one of these, a sequence
+    /// with a bed is two, the bed first.
+    struct Moment: Sendable {
+        var spec: SpecSubset
+        var ms: Double
+        var seed: Int
+    }
+
     struct Pose: Sendable {
-        let drawable: DrawableScene
-        let background: SpecSubset.Background?
-        let seconds: TimeInterval
-        let seed: Int
+        struct Part: Sendable {
+            let moment: Moment
+            let drawable: DrawableScene
+        }
+        let parts: [Part]
     }
 
     /// nil for a classic saver, which has no spec. Off the main actor: a
     /// drawn scene runs to 100 KB of paths.
     nonisolated static func pose(of scene: RecordedScene) async -> Pose? {
-        guard let (spec, ms) = moment(of: scene) else { return nil }
-        // The player's own order (`TVAppState.show`), so card and scene match.
-        let seed = scene.spec?.seed ?? scene.seed ?? 42
-        let drawable = await DrawableScene.compiled(spec, seed: seed, budget: SpecSubset.Budget.preview)
-        return Pose(drawable: drawable, background: spec.background, seconds: ms / 1000, seed: seed)
+        guard let posed = moments(of: scene) else { return nil }
+        var parts: [Pose.Part] = []
+        for moment in posed {
+            let drawable = await DrawableScene.compiled(moment.spec, seed: moment.seed,
+                                                        budget: SpecSubset.Budget.preview)
+            parts.append(Pose.Part(moment: moment, drawable: drawable))
+        }
+        return Pose(parts: parts)
     }
 
-    /// The spec posed at its still time (ms): what the server's thumbnails
-    /// use, so a piece that opens on an empty stage is not a blank card. A
-    /// sequence is its poster segment, posed on that segment's own timeline.
-    nonisolated static func moment(of scene: RecordedScene) -> (spec: SpecSubset, ms: Double)? {
+    /// The spec posed at its still time: what the server's thumbnails use, so
+    /// a piece that opens on an empty stage is not a blank card. A sequence is
+    /// its poster segment, posed on that segment's own timeline and seed, over
+    /// the bed at the same instant of the sequence's clock.
+    nonisolated static func moments(of scene: RecordedScene) -> [Moment]? {
         guard let spec = scene.spec else { return nil }
-        if let raw = scene.rawSpec, let sequence = envelope(raw),
-           let index = sequence.posterIndex, sequence.rawScenes.indices.contains(index) {
-            let poster = sequence.segments[index]
-            let rawScene = sequence.rawScenes[index]
-            var ms = StillTime.milliseconds(spec: poster.scene, raw: rawScene)
-            if let duration = poster.duration, duration > 0 { ms = min(ms, duration / 2) }
-            var posed = StillTime.posed(spec: poster.scene, raw: rawScene, at: ms)
-            if let bed = sequence.bed {
-                posed.background = bed.background
-                posed.layers = bed.layers + posed.layers
-            }
-            return (posed, ms)
+        // The player's own order for a plain scene (`TVAppState.show`).
+        let plainSeed = spec.seed ?? scene.seed ?? 42
+        guard let raw = scene.rawSpec, let sequence = envelope(raw),
+              let index = sequence.posterIndex, sequence.rawScenes.indices.contains(index) else {
+            let ms = StillTime.milliseconds(spec: spec, raw: scene.rawSpec)
+            return [Moment(spec: StillTime.posed(spec: spec, raw: scene.rawSpec, at: ms), ms: ms, seed: plainSeed)]
         }
-        let ms = StillTime.milliseconds(spec: spec, raw: scene.rawSpec)
-        return (StillTime.posed(spec: spec, raw: scene.rawSpec, at: ms), ms)
+        let poster = sequence.segments[index], rawScene = sequence.rawScenes[index]
+        let hostSeed = scene.seed ?? 42
+        var ms = StillTime.milliseconds(spec: poster.scene, raw: rawScene)
+        if let duration = poster.duration, duration > 0 { ms = min(ms, duration / 2) }
+        var segment = Moment(spec: StillTime.posed(spec: poster.scene, raw: rawScene, at: ms), ms: ms,
+                             seed: sequence.renderSeed(index, fallback: hostSeed))
+        guard let bed = sequence.bed else { return [segment] }
+        // Over a bed, a segment's own ground is ignored.
+        segment.spec.background = nil
+        let bedMs = sequence.segmentStart(index) * 1000 + ms
+        let rawBed: JSONValue? = if case .object(let root) = raw { root["bed"] } else { nil }
+        return [Moment(spec: StillTime.posed(spec: bed, raw: rawBed, at: bedMs), ms: bedMs,
+                       seed: sequence.bedSeed(fallback: hostSeed)), segment]
     }
 
     private nonisolated static func envelope(_ raw: JSONValue) -> SequenceSubset? {
@@ -153,12 +171,17 @@ enum PastSceneStills {
     static func draw(_ scene: RecordedScene, pose: Pose?, channelId: String, scale: CGFloat) -> UIImage? {
         let size = PastSceneStill.size
         if let pose {
-            guard pose.drawable.isVisible else { return nil }
-            return image(of: NativeSceneView(layers: pose.drawable.layers, background: pose.background,
-                                             tier: .t2,
-                                             referenceSize: CGSize(width: 1920, height: 1080),
-                                             staticFrame: true, staticTime: pose.seconds, seed: pose.seed)
-                .frame(width: size.width, height: size.height), scale: scale)
+            guard pose.parts.contains(where: \.drawable.isVisible) else { return nil }
+            return image(of: ZStack {
+                ForEach(Array(pose.parts.enumerated()), id: \.offset) { i, part in
+                    NativeSceneView(layers: part.drawable.layers, background: part.moment.spec.background,
+                                    tier: .t2,
+                                    referenceSize: CGSize(width: 1920, height: 1080),
+                                    staticFrame: true, staticTime: part.moment.ms / 1000,
+                                    transparentGround: i > 0, seed: part.moment.seed)
+                }
+            }
+            .frame(width: size.width, height: size.height), scale: scale)
         }
         guard let kind = ClassicSaverKind.supported(id: scene.classicSaverId) else { return nil }
         return image(of: ClassicSaverView(kind: kind, seed: ClassicSaverKind.seed(forChannel: channelId),
