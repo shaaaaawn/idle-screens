@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Canvas 2D feature bench</title>
+<style>body{font:15px/1.5 system-ui;margin:24px;max-width:960px}canvas{width:480px;height:270px;background:#000}td,th{padding:4px 12px;text-align:left}</style>
+<h1>Canvas 2D feature bench</h1>
+<p id="status">Running. Keep this tab in front.</p>
+<canvas id="c" width="1920" height="1080"></canvas>
+<table id="out"></table>
+<script type="module">
+import { run } from './bench.js';
+const q = new URLSearchParams(location.search);
+const status = document.getElementById('status');
+try {
+  const r = await run(document.getElementById('c'), { frames: Number(q.get('frames') ?? 40), rounds: Number(q.get('rounds') ?? 5) });
+  document.getElementById('out').innerHTML = '<tr><th>Case<th>Typical ms<th>Slow (95th) ms<th>Added ms<th>Against its base<th>Drawn right</tr>'
+    + r.cases.map((c) => `<tr><td>${c.name}<td>${c.typical}<td>${c.p95}<td>${c.added ?? ''}<td>${c.base ? `${c.ratio}x ${c.base}` : 'base'}<td>${c.drawn}</tr>`).join('');
+  status.textContent = 'Done.';
+  window.__result = r;
+} catch (e) {
+  status.textContent = `Failed: ${e.message}`;
+  window.__result = { error: String(e.stack ?? e) };
+}
+// run.mjs --app waits for this, since it can't look inside an ordinary browser.
+if (q.has('report')) await fetch('/result', { method: 'POST', body: JSON.stringify(window.__result) });
+</script>
+</html>
