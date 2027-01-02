@@ -327,7 +327,9 @@ final class CompiledSpriteScene: SKScene {
                     switch layer.blend {
                     case "lighter": node.blendMode = .add
                     case "screen": node.blendMode = .screen
-                    case "multiply": node.blendMode = .multiply
+                    // Plain .multiply ignores alpha: a shape's clear texels
+                    // black out the box around it.
+                    case "multiply": node.blendMode = .multiplyAlpha
                     default: node.blendMode = .alpha
                     }
                     addChild(node)
