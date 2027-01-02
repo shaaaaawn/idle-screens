@@ -69,4 +69,34 @@ final class SpriteTierParityTests: XCTestCase {
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
         XCTAssertGreaterThan(Int(px[0]) + Int(px[2]), 60, "the middle band (#3a0b5c), not black")
     }
+
+    /// A multiply layer shades what is under its shape, by its alpha, and
+    /// leaves the box around the shape alone.
+    func testAMultiplyLayerShadesOnlyItsShape() throws {
+        for (alpha, middle) in [(1.0, (128.0, 64.0)), (0.5, (191.0, 96.0))] {
+            let scene = try present("""
+            {"background":{"type":"solid","color":"#ff8080"},"layers":[{"count":1,"position":{"x":0.5,"y":0.5},"alpha":[\(alpha),\(alpha)],"blend":"multiply","motion":{"type":"static"},"sprite":{"kind":"polygon","radius":[0.3,0.3],"color":"#8080ff","span":"box","path":"M 0 -1 L 1 0 L 0 1 L -1 0 Z"}}]}
+            """)
+            scene.update(0)
+            let frame = try XCTUnwrap(scene.view?.texture(from: scene)?.cgImage())
+            let inside = try pixel(frame, x: 0.5, y: 0.5)
+            XCTAssertEqual(inside.red, middle.0, accuracy: 12, "alpha \(alpha)")
+            XCTAssertEqual(inside.green, middle.1, accuracy: 12, "alpha \(alpha)")
+            // The diamond's box spans 0.33...0.67 by 0.2...0.8.
+            let corner = try pixel(frame, x: 0.36, y: 0.25)
+            XCTAssertEqual(corner.red, 255, accuracy: 12, "the box stays the ground's colour")
+            XCTAssertEqual(corner.green, 128, accuracy: 12, "the box stays the ground's colour")
+        }
+    }
+
+    private func pixel(_ image: CGImage, x: Double, y: Double) throws -> (red: Double, green: Double) {
+        let spot = CGRect(x: Int(Double(image.width) * x), y: Int(Double(image.height) * y), width: 1, height: 1)
+        let crop = try XCTUnwrap(image.cropping(to: spot))
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (Double(px[0]), Double(px[1]))
+    }
 }
